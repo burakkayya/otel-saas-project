@@ -1,11 +1,11 @@
 {% extends "partials/auth_layout.html" %}
 {% block title %}Otelinizi seçin{% endblock %}
 {% block card_class %}wide{% endblock %}
-{% block side_quote %}Otelinizi OTA kayıtlarıyla eşleştirelim.{% endblock %}
-{% block side_sub %}Doğru kaydı seçerseniz kendi fiyatlarınızı da izleyebilir, önerileri mevcut fiyatınızla karşılaştırabiliriz.{% endblock %}
+{% block side_quote %}Son adım: otelinizi seçin.{% endblock %}
+{% block side_sub %}Doğru kayıt, önerileri kendi fiyatınızla karşılaştırmamızı sağlar.{% endblock %}
 {% block content %}
 <h1>Bu otel siz misiniz?</h1>
-<p class="sub">Adım 2 / 2: “{{ form.hotel_name }}” için {{ form.province }} bölgesinde bulduğumuz kayıtlar</p>
+<p class="sub">Adım 2 / 2. “{{ form.hotel_name }}” için bulduğumuz kayıtlar</p>
 {{ ui.errors_box(errors) }}
 <form class="form" method="post" action="/kayit/tamamla" style="margin-top:16px">
   {{ ui.csrf() }}

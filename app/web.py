@@ -235,10 +235,10 @@ templates.env.globals.update(settings=settings, today=date.today, rationale_driv
                              AUDIT_LABELS=AUDIT_LABELS, EVENT_CATEGORY_LABELS=EVENT_CATEGORY_LABELS)
 
 
-def _sample_radar():
-    from app.routers.public import sample_radar
+def _sample_horizon():
+    from app.routers.public import sample_horizon
 
-    return sample_radar()
+    return sample_horizon()
 
 
 # ----------------------------------------------------------------------------- yetki
@@ -330,8 +330,8 @@ def render(request: Request, template: str, status_code: int = 200, **ctx) -> HT
         "path": request.url.path,
         "is_demo": settings.is_demo,
     }
-    if template.startswith("public/") and "radar_sample" not in ctx:
-        base["radar_sample"] = _sample_radar()
+    if template.startswith("public/") and "horizon" not in ctx:
+        base["horizon"] = _sample_horizon()
     base.update(ctx)
     return templates.TemplateResponse(request, template, base, status_code=status_code)
 

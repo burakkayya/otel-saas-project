@@ -1,23 +1,26 @@
 {% extends "partials/app_layout.html" %}
 {% block title %}Hesabım{% endblock %}
 {% block page_title %}Hesabım{% endblock %}
+{% block crumbs %}<div class="crumbs">{{ user.email }}</div>{% endblock %}
+{% block content_class %}narrow{% endblock %}
 {% block content %}
-<div class="grid g-2">
-  <div class="panel"><div class="panel-head"><div><h2>Profil ve parola</h2><p>{{ user.email }}</p></div></div>
-    <div class="panel-body">
-      {{ ui.errors_box(errors) }}
-      <form class="form" method="post" action="/panel/hesap" style="margin-top:{{ '14px' if errors else '0' }}">{{ ui.csrf() }}
-        <div class="field"><label for="full_name">Ad soyad</label><input id="full_name" type="text" name="full_name" value="{{ form.full_name if form else user.full_name }}" required autocomplete="name"{{ ui.invalid(fe, 'full_name') }}>{{ ui.field_error(fe, 'full_name') }}</div>
-        <hr style="margin:6px 0">
-        <div class="field"><label for="current_password">Mevcut parola</label><input id="current_password" type="password" name="current_password" autocomplete="current-password"{{ ui.invalid(fe, 'current_password') }}>{{ ui.field_error(fe, 'current_password') }}</div>
-        <div class="field"><label for="new_password">Yeni parola</label><input id="new_password" type="password" name="new_password" autocomplete="new-password"{{ ui.invalid(fe, 'new_password') }}>{{ ui.field_error(fe, 'new_password') }}<div class="hint">En az 8 karakter; en az bir harf ve bir rakam. Değiştirmek istemiyorsanız boş bırakın.</div></div>
-        <button class="btn primary" type="submit">Kaydet</button>
-      </form>
-    </div></div>
-  <div class="panel soft"><div class="panel-body small ink-2">
-    <h3 style="margin-bottom:8px">Verileriniz</h3>
-    <p>Hesabınızda yalnızca ad soyad ve e-posta adresiniz tutulur. Otelinizin iç sistemlerinden veri almıyoruz.</p>
-    <p style="margin:0">Son giriş: {{ user.last_login_at|dt('datetime') if user.last_login_at else '—' }}. KVKK kapsamındaki talepleriniz için <a href="/yasal/kvkk">aydınlatma metnine</a> bakın.</p>
+{{ ui.errors_box(errors) }}
+<form method="post" action="/panel/hesap">{{ ui.csrf() }}
+  <div class="panel"><div class="panel-body form">
+    <div class="field"><label for="full_name">Ad soyad</label><input id="full_name" type="text" name="full_name" value="{{ form.full_name if form else user.full_name }}" required autocomplete="name"{{ ui.invalid(fe, 'full_name') }}>{{ ui.field_error(fe, 'full_name') }}</div>
   </div></div>
-</div>
+  <div class="more-group">
+  {% call ui.more("Parolayı değiştir", open=fe and (fe.get('current_password') or fe.get('new_password'))) %}
+    <div class="form">
+      <div class="field"><label for="current_password">Mevcut parola</label><input id="current_password" type="password" name="current_password" autocomplete="current-password"{{ ui.invalid(fe, 'current_password') }}>{{ ui.field_error(fe, 'current_password') }}</div>
+      <div class="field"><label for="new_password">Yeni parola</label><input id="new_password" type="password" name="new_password" autocomplete="new-password"{{ ui.invalid(fe, 'new_password') }}>{{ ui.field_error(fe, 'new_password') }}<div class="hint">En az 8 karakter; en az bir harf ve bir rakam.</div></div>
+    </div>
+  {% endcall %}
+  {% call ui.more("Verileriniz") %}
+    <p>Hesabınızda yalnızca ad soyad ve e-posta adresiniz tutulur. Otelinizin iç sistemlerinden veri almıyoruz. KVKK talepleriniz için <a href="/yasal/kvkk">aydınlatma metnine</a> bakın.</p>
+    <p class="note">Son giriş: {{ user.last_login_at|dt('datetime') if user.last_login_at else '—' }}</p>
+  {% endcall %}
+  </div>
+  <div class="form-end"><button class="btn primary lg" type="submit">Kaydet</button></div>
+</form>
 {% endblock %}

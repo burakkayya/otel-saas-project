@@ -19,9 +19,9 @@ MARK = """<circle cx="16" cy="16" r="12.3" fill="none" stroke="{ring}" stroke-wi
 
 
 def favicon() -> str:
-    mark = MARK.format(ring="#ffffff", sweep="#3d8fe6", dot="#f2b84b")
+    mark = MARK.format(ring="#ffffff", sweep="#7fb0ff", dot="#ff6f4e")
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
-            f'<rect width="32" height="32" rx="7.5" fill="#0f2b3d"/><g transform="translate(3.2 3.2) scale(.8)">{mark}</g></svg>\n')
+            f'<rect width="32" height="32" rx="7.5" fill="#0a1848"/><g transform="translate(3.2 3.2) scale(.8)">{mark}</g></svg>\n')
 
 
 def contours(w: int = 1600, h: int = 900, levels: int = 13) -> str:

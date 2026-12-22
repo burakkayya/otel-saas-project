@@ -1,49 +1,54 @@
 {% extends "partials/app_layout.html" %}
 {% block title %}Fiyat önerileri{% endblock %}
 {% block page_title %}Fiyat önerileri{% endblock %}
-{% block crumbs %}<div class="crumbs">Her oda tipi ve konaklama tarihi için önerilen fiyat, taban, tavan ve gerekçe.</div>{% endblock %}
-{% block top_actions %}
-<form method="post" action="/panel/oneriler/yenile" class="inline">{{ ui.csrf() }}<button class="btn" type="submit">{{ ui.icon('refresh') }}Yeniden hesapla</button></form>
-<a class="btn" href="/panel/raporlar/oneriler.csv?gun={{ gun }}">{{ ui.icon('download') }}CSV</a>
-{% endblock %}
+{% block top_actions %}{% call ui.menu() %}
+  <form method="post" action="/panel/oneriler/yenile">{{ ui.csrf() }}<button type="submit">{{ ui.icon('refresh') }}Yeniden hesapla</button></form>
+  <a href="/panel/raporlar/oneriler.csv?gun={{ gun }}">{{ ui.icon('download') }}CSV indir</a>
+{% endcall %}{% endblock %}
 {% block content %}
-{% set q = "&gun=" ~ gun ~ ("&sadece=onemli" if sadece else "") ~ "&gorunum=" ~ gorunum %}
-<div class="row between" style="margin-bottom:16px">
-  <div class="row">
-    <div class="seg" role="group" aria-label="Oda kategorisi">
-      {% for c in cats %}<a class="{{ 'on' if c == cat }}"{% if c == cat %} aria-current="true"{% endif %} href="?kategori={{ c }}{{ q }}">{{ CATEGORY_LABELS[c] }}</a>{% endfor %}
-    </div>
-    <div class="seg" role="group" aria-label="Dönem">
-      {% for g in [14, 30, 60] %}<a class="{{ 'on' if g == gun }}"{% if g == gun %} aria-current="true"{% endif %} href="?kategori={{ cat }}&gun={{ g }}{{ '&sadece=onemli' if sadece }}&gorunum={{ gorunum }}">{{ g }} gün</a>{% endfor %}
-    </div>
-    <a class="btn sm {{ 'primary' if sadece }}" href="?kategori={{ cat }}&gun={{ gun }}&gorunum={{ gorunum }}{{ '' if sadece else '&sadece=onemli' }}">{{ ui.icon('alert') }}Yalnızca değişiklik gerekenler ({{ counts.raise + counts.lower }})</a>
+{% set only = '&sadece=onemli' if sadece else '' %}
+<div class="toolbar">
+  {% if cats|length > 1 %}
+  <div class="seg" role="group" aria-label="Oda kategorisi">
+    {% for c in cats %}<a class="{{ 'on' if c == cat }}"{% if c == cat %} aria-current="true"{% endif %} href="?kategori={{ c }}&gun={{ gun }}{{ only }}&gorunum={{ gorunum }}">{{ CATEGORY_LABELS[c] }}</a>{% endfor %}
   </div>
-  <div class="seg" role="group" aria-label="Görünüm">
-    <a class="{{ 'on' if gorunum == 'liste' }}"{% if gorunum == 'liste' %} aria-current="true"{% endif %} href="?kategori={{ cat }}&gun={{ gun }}{{ '&sadece=onemli' if sadece }}&gorunum=liste">Liste</a>
-    <a class="{{ 'on' if gorunum == 'takvim' }}"{% if gorunum == 'takvim' %} aria-current="true"{% endif %} href="?kategori={{ cat }}&gun={{ gun }}{{ '&sadece=onemli' if sadece }}&gorunum=takvim">Takvim</a>
+  {% endif %}
+  <form method="get">
+    <input type="hidden" name="kategori" value="{{ cat or '' }}">{% if sadece %}<input type="hidden" name="sadece" value="onemli">{% endif %}<input type="hidden" name="gorunum" value="{{ gorunum }}">
+    <select name="gun" class="input-sm" aria-label="Dönem" data-autosubmit>{% for g in [14, 30, 60] %}<option value="{{ g }}" {{ 'selected' if g == gun }}>{{ g }} gün</option>{% endfor %}</select>
+    <noscript><button class="btn sm" type="submit">Uygula</button></noscript>
+  </form>
+  <div class="seg push" role="group" aria-label="Görünüm">
+    <a class="{{ 'on' if gorunum == 'liste' }}"{% if gorunum == 'liste' %} aria-current="true"{% endif %} href="?kategori={{ cat }}&gun={{ gun }}{{ only }}&gorunum=liste">Liste</a>
+    <a class="{{ 'on' if gorunum == 'takvim' }}"{% if gorunum == 'takvim' %} aria-current="true"{% endif %} href="?kategori={{ cat }}&gun={{ gun }}{{ only }}&gorunum=takvim">Takvim</a>
   </div>
 </div>
 
 {% if not rows %}
   <div class="panel"><div class="panel-body">{{ ui.empty("Bu filtreyle öneri yok", "Farklı bir kategori veya dönem seçin.") }}</div></div>
-{% elif gorunum == 'takvim' %}
-  <div class="panel"><div class="panel-body">
-    <div class="row between" style="margin-bottom:14px">
-      <p class="small ink-2" style="margin:0">Renk, önerinin mevcut fiyatınıza göre farkını gösterir. Begonvil: fiyat artırma fırsatı, gri-mavi: öneri mevcut fiyatınızın altında.</p>
-      <div class="cal-legend">−%15<div class="scale"><span style="background:color-mix(in srgb,var(--cal-down) 45%,var(--div-mid))"></span><span style="background:color-mix(in srgb,var(--cal-down) 22%,var(--div-mid))"></span><span style="background:var(--div-mid)"></span><span style="background:color-mix(in srgb,var(--cal-up) 22%,var(--div-mid))"></span><span style="background:color-mix(in srgb,var(--cal-up) 45%,var(--div-mid))"></span></div>+%15</div>
-    </div>
+{% else %}
+<div class="panel">
+  <div class="panel-head">
+    <div><h2>{% if counts.raise or counts.lower %}{% if counts.raise %}{{ counts.raise }} gün yükseltin{% endif %}{{ ', ' if counts.raise and counts.lower }}{% if counts.lower %}{{ counts.lower }} gün indirin{% endif %}{% elif counts.hold %}Fiyatlarınız yerinde{% else %}Önerilen fiyatlar{% endif %}</h2>
+      {% if counts.hold and (counts.raise or counts.lower) %}<p>{{ counts.hold }} gün fiyatınız yerinde.</p>{% endif %}</div>
+    <div class="actions"><a class="btn sm" href="?kategori={{ cat }}&gun={{ gun }}&gorunum={{ gorunum }}{{ '' if sadece else '&sadece=onemli' }}">{{ 'Tüm günleri göster' if sadece else 'Yalnız değişecek günler' }}</a></div>
+  </div>
+{% if gorunum == 'takvim' %}
+  <div class="panel-body">
     {% for (y, m), items in months.items() %}
-      <h2 class="h3" style="margin:18px 0 10px">{{ items[0].date|dt('month') }}</h2>
+      <h3 class="cal-month">{{ items[0].date|dt('month') }}</h3>
       <div class="cal">
         {% for d in ['Pzt','Sal','Çar','Per','Cum','Cmt','Paz'] %}<div class="dow">{{ d }}</div>{% endfor %}
-        {% set first = items[0].date %}
-        {% for _ in range(first.weekday()) %}<div class="day blank"></div>{% endfor %}
         {% set seen = [] %}
-        {% for r in items %}{% if r.date not in seen %}{% set _ = seen.append(r.date) %}
+        {% for r in items %}{% if r.date not in seen %}
+          {% set prev = seen[-1].day if seen else 0 %}
+          {% if not seen %}{% for _ in range(r.date.weekday()) %}<div class="day blank"></div>{% endfor %}
+          {% else %}{% for _ in range(r.date.day - prev - 1) %}<div class="day blank"></div>{% endfor %}{% endif %}
+          {% set _ = seen.append(r.date) %}
           {% set c = r.change if r.change is not none else 0 %}
           {% set strength = [45, (c|abs) / 15 * 45]|min %}
           {% set base = 'var(--cal-up)' if c > 0 else 'var(--cal-down)' %}
-          <a class="day" href="/panel/oneriler/{{ r.id }}" title="{{ r.date|dt('day') }}: öneri {{ r.suggested|eur }}, mevcut {{ r.own|eur }}"
+          <a class="day" href="/panel/oneriler/{{ r.id }}" title="{{ r.date|dt('day') }}: öneri {{ r.suggested|eur }}, şu an {{ r.own|eur }}"
              style="background: color-mix(in srgb, {{ base }} {{ strength|round|int }}%, var(--div-mid))">
             <span class="d">{{ r.date.day }}</span>
             <span class="p">{{ r.suggested|eur }}</span>
@@ -52,30 +57,34 @@
         {% endif %}{% endfor %}
       </div>
     {% endfor %}
-  </div></div>
-{% else %}
-  <div class="panel">
-    <div class="panel-head"><div><h2>{{ counts.raise }} gün yükseltin, {{ counts.lower }} gün indirin, {{ counts.hold }} gün koruyun</h2><p>Fiyatınızı kendi sisteminizde değiştirmeniz yeterli. Sistem her taramada satış kanalındaki fiyatınızı öneriyle karşılaştırır ve ±%{{ tolerance|num(0) }} içindeyse “Uygulandı” sayar.</p></div><div class="actions">{{ ui.range_legend() }}</div></div>
-    <div class="panel-body flush"><div class="table-wrap"><table class="data stack-sm">
-      <thead><tr><th>Tarih</th><th>Ne yapmalı</th><th class="num">Mevcut</th><th class="num">Öneri</th><th>Bant</th><th>Neden</th><th>Uygulama</th></tr></thead>
-      <tbody>
-      {% for r in rows %}
-        <tr class="{{ 'is-hold' if r.action == 'hold' }}">
-          <td class="nowrap cell-head"><b>{{ r.date|dt('day') }}</b><div class="small muted">{{ r.room_type.raw_name }}</div></td>
-          <td class="nowrap" data-label="Ne yapmalı">{{ ui.action_chip(r.action, r.change) }}</td>
-          <td class="num" data-label="Mevcut">{% if r.own %}{{ r.own|eur }}{% elif r.own_available == 0 %}<span class="badge">Kapalı</span>{% else %}<span class="muted">—</span>{% endif %}</td>
-          <td class="num cell-strong cell-key" data-label="Öneri">{{ r.suggested|eur }}</td>
-          <td class="band-cell cell-wide" data-label="Bant">{{ ui.range_bar(r.floor, r.ceiling, r.suggested, r.own, r.median, true) }}<div class="small muted num" style="text-align:left">{{ r.floor|eur }} – {{ r.ceiling|eur }}</div></td>
-          <td class="cell-wide" data-label="Neden">{% set dr = rationale_drivers(r.rationale, 2, true) %}<div class="why-cell" title="{{ r.text }}"><b>{{ r.headline or (dr|map(attribute="text")|first) or r.text }}</b>{% if r.headline and dr %}<span>{{ dr|map(attribute="text")|join(" · ") }}</span>{% endif %}</div></td>
-          <td class="num cell-actions">
-            <div class="row" style="gap:4px;flex-wrap:nowrap">
-            {{ ui.outcome_badge(r.outcome) }}
-            <a class="btn sm ghost" href="/panel/oneriler/{{ r.id }}" aria-label="Detay">{{ ui.icon('eye') }}</a>
-            </div>
-          </td>
-        </tr>
-      {% endfor %}
-      </tbody></table></div></div>
+    <p class="note">Yüzde, önerinin şu anki fiyatınıza farkıdır. Mercan günlerde yükseltin, mavi günlerde indirin.</p>
   </div>
+{% else %}
+  {% set top = (rows|map(attribute='suggested')|list + rows|map(attribute='own')|select|list)|max %}
+  <div class="nights" role="group" aria-label="Gecelere göre öneri ve şu anki fiyat">
+    {% for r in rows %}<a class="{{ r.action if r.own else 'none' }}" href="/panel/oneriler/{{ r.id }}" style="--n:{{ loop.index0 }};--h:{{ (r.suggested / top * 100)|round(1) }}%;--o:{{ ((r.own or 0) / top * 100)|round(1) }}%" aria-label="{{ r.date|dt('day') }}, öneri {{ r.suggested|eur }}{% if r.own %}, şu an {{ r.own|eur }}{% endif %}"><i></i><span>{{ r.date|dt('day') }}, {{ r.suggested|eur }}</span></a>{% endfor %}
+  </div>
+  <div class="nights-axis"><span>{{ rows[0].date|dt('day') }}</span><span>Çubuk öneri, üzerindeki çizgi şu anki fiyatınız</span><span class="nights-end">{{ rows[-1].date|dt('day') }}</span></div>
+  <div class="panel-body flush"><div class="table-wrap"><table class="data rows-link sug">
+    <thead><tr><th>Tarih</th><th>Ne yapmalı</th><th class="num">Şu an</th><th class="num">Öneri</th><th>Neden</th><th><span class="sr-only">Ayrıntı</span></th></tr></thead>
+    <tbody>
+    {% for r in rows %}{% set st = r.outcome.status if r.outcome else none %}
+      <tr class="{{ 'is-hold' if r.action == 'hold' }}">
+        <td class="nowrap cell-head"><a class="row-link" href="/panel/oneriler/{{ r.id }}">{{ r.date|dt('day') }}</a></td>
+        <td class="nowrap" data-label="Ne yapmalı">{{ ui.action_chip(r.action) }}{% if r.own and st in ('applied', 'partial') %} {{ ui.outcome_badge(r.outcome) }}{% endif %}</td>
+        <td class="num" data-label="Şu an">{% if r.own %}{{ r.own|eur }}{% elif r.own_available == 0 %}Kapalı{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="num cell-strong cell-key" data-label="Öneri">{{ r.suggested|eur }}</td>
+        <td class="cell-wide" data-label="Neden"><span class="why-cell">{{ r.headline or (rationale_drivers(r.rationale, 1, true)|map(attribute="text")|first) or r.text }}</span></td>
+        <td class="cell-go">{{ ui.icon('chevron-right') }}</td>
+      </tr>
+    {% endfor %}
+    </tbody></table></div></div>
+{% endif %}
+</div>
+<div class="more-group">
+{% call ui.more("Öneriyi uyguladığımı sistem nasıl anlıyor?") %}
+  <p>Fiyatınızı kendi sisteminizde değiştirmeniz yeterli. Her taramada satış kanalındaki fiyatınız öneriyle karşılaştırılır; fark ±%{{ tolerance|num(0) }} içindeyse gün “Uygulandı” sayılır. Bu sınırı <a href="/panel/ayarlar#gelismis">Fiyat kuralları</a> ekranından değiştirebilirsiniz.</p>
+{% endcall %}
+</div>
 {% endif %}
 {% endblock %}

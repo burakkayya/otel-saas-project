@@ -317,3 +317,23 @@ Ayrıntı: `docs/CANLI_TEST_2026-11-24.md` (2. bölüm).
 
 Testler: 343 birim/entegrasyon, 11 E2E.
 
+## 17. Sade arayüz (22 Aralık 2026)
+
+Amaç: her ekranda önce cevap, ayrıntı isteyene. Kurallar `DESIGN.md` içinde ("Sadelik kuralı", `ui.more`, `ui.menu`, `ui.facts`).
+- **Menü:** otelde 5, yönetimde 6 öğe; diğer ekranlar bölüm içi sekmelerde, bildirimler üstteki zilde.
+- **Bugün:** öneri, diğer oda tipleri, "Önce bunlara bakın" listesi. Doluluk ve 60 günlük fiyat grafiği kapalı bölümde.
+  "Sade / Ayrıntılı" seçimi kaldırıldı; tek görünüm var.
+- **Diğer ekranlar:** grafik, puan, yöntem, geçmiş, gelişmiş ayar ve ekleme formları kapalı bölümlerde. Tekrarlanan rakip
+  tablosu, rakam kartları, eğilim çizgileri ve fiyat bandı göstergesi kaldırıldı.
+- **Tanıtım:** kısaltıldı; ürün görüntüleri yeni arayüzden üretildi.
+- **Dil:** P25/P90, MAPE, DiD, RevPAR vekili gibi terimler yerine gündelik karşılıklar.
+
+## 18. "Ufuk" arayüzü (22 Aralık 2026)
+
+Bütün ekranların görünümü yenilendi; kurallar `DESIGN.md` içinde.
+- **Kabuk:** kenar menü kalktı. Menü gökyüzünün üstünde, telefonda altta; hesap, tema ve çıkış sağ üst menüde.
+- **Bugün:** 60 gecelik etkileşimli ufuk (`app/static/js/horizon.js`); fare, dokunma ve klavyeyle gezilir.
+- **Yeni görseller:** geceler şeridi, fiyat aralığı, bu gecenin fiyat sıralaması, uygulanan/uygulanmayan gün karşılaştırması,
+  strateji eğrileri, yönetimde gelir kuleleri.
+- **Tanıtım, giriş, kayıt:** açılıştaki radarın yerini örnek veriyle çalışan ufuk aldı.
+- **Hareket:** sayfa geçişi, bölüm açılışı ve çubuklar; azaltılmış hareket tercihinde kapalı.

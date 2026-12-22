@@ -1,8 +1,8 @@
 {% extends "partials/public_layout.html" %}
 {% block title %}{{ title }}{% endblock %}
+{% block hero %}<div class="site-title"><h1>{{ title }}</h1></div>{% endblock %}
 {% block content %}
-<article class="prose" style="padding:40px 0">
-  <h1>{{ title }}</h1>
+<article class="prose site-prose">
   <div class="alert warning" style="margin:16px 0 24px">{{ ui.icon('alert') }}<span>Bu metin bir taslaktır ve yayına alınmadan önce bir hukukçu tarafından gözden geçirilmelidir.</span></div>
   {% if slug == 'kvkk' %}
     <h2>Veri sorumlusu</h2><p>{{ settings.app_name }} hizmeti kapsamında, otel yetkilisinin ad soyad ve e-posta bilgileri hesabın oluşturulması ve hizmetin sunulması amacıyla işlenir.</p>

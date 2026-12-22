@@ -1,28 +1,39 @@
 {% extends "partials/app_layout.html" %}
-{% block title %}Pazar fiyatları{% endblock %}
-{% block page_title %}Pazar fiyatları{% endblock %}
-{% block crumbs %}<div class="crumbs">Rakiplerinizin OTA'da bugün gözlenen fiyatları ve kalan odaları. Fiyatlar EUR'a çevrilmiştir.</div>{% endblock %}
-{% block top_actions %}<a class="btn" href="/panel/raporlar/pazar.csv?kategori={{ cat }}&gun={{ gun }}">{{ ui.icon('download') }}CSV</a>{% endblock %}
+{% block title %}Rakip fiyatları{% endblock %}
+{% block page_title %}Rakip fiyatları{% endblock %}
+{% block content_class %}wide{% endblock %}
+{% block top_actions %}{% call ui.menu() %}<a href="/panel/raporlar/pazar.csv?kategori={{ cat }}&gun={{ gun }}">{{ ui.icon('download') }}CSV indir</a>{% endcall %}{% endblock %}
 {% block content %}
-<div class="row between" style="margin-bottom:16px">
-  <div class="row">
-    <div class="seg" role="group">{% for c in cats %}<a class="{{ 'on' if c == cat }}"{% if c == cat %} aria-current="true"{% endif %} href="?kategori={{ c }}&gun={{ gun }}&veri={{ veri }}">{{ CATEGORY_LABELS[c] }}</a>{% endfor %}</div>
-    <div class="seg" role="group">{% for g in [7, 14, 30] %}<a class="{{ 'on' if g == gun }}"{% if g == gun %} aria-current="true"{% endif %} href="?kategori={{ cat }}&gun={{ g }}&veri={{ veri }}">{{ g }} gün</a>{% endfor %}</div>
-  </div>
-  <div class="seg" role="group"><a class="{{ 'on' if veri == 'fiyat' }}"{% if veri == 'fiyat' %} aria-current="true"{% endif %} href="?kategori={{ cat }}&gun={{ gun }}&veri=fiyat">Fiyat</a><a class="{{ 'on' if veri == 'oda' }}"{% if veri == 'oda' %} aria-current="true"{% endif %} href="?kategori={{ cat }}&gun={{ gun }}&veri=oda">Kalan oda</a></div>
+<div class="toolbar">
+  {% if cats|length > 1 %}<div class="seg" role="group" aria-label="Oda kategorisi">{% for c in cats %}<a class="{{ 'on' if c == cat }}"{% if c == cat %} aria-current="true"{% endif %} href="?kategori={{ c }}&gun={{ gun }}&veri={{ veri }}">{{ CATEGORY_LABELS[c] }}</a>{% endfor %}</div>{% endif %}
+  <form method="get"><input type="hidden" name="kategori" value="{{ cat }}"><input type="hidden" name="veri" value="{{ veri }}">
+    <select name="gun" class="input-sm" aria-label="Dönem" data-autosubmit>{% for g in [7, 14, 30] %}<option value="{{ g }}" {{ 'selected' if g == gun }}>{{ g }} gün</option>{% endfor %}</select>
+    <noscript><button class="btn sm" type="submit">Uygula</button></noscript></form>
+  <div class="seg push" role="group" aria-label="Gösterilen veri"><a class="{{ 'on' if veri == 'fiyat' }}"{% if veri == 'fiyat' %} aria-current="true"{% endif %} href="?kategori={{ cat }}&gun={{ gun }}&veri=fiyat">Fiyat</a><a class="{{ 'on' if veri == 'oda' }}"{% if veri == 'oda' %} aria-current="true"{% endif %} href="?kategori={{ cat }}&gun={{ gun }}&veri=oda">Kalan oda</a></div>
 </div>
 
+{% set me = grid.rows[0].cells[0].price if grid.rows and grid.rows[0].cells else none %}
+{% set line = [] %}{% for row in grid.rows if not row.is_self and row.cells and row.cells[0].price %}{% set _ = line.append((row.cells[0].price, row.hotel.name)) %}{% endfor %}
+{% if veri == 'fiyat' and line|length > 1 %}
+{% set line = line|sort %}{% set prices = line|map('first')|list %}
+{% set lo = (prices + ([me] if me else []))|min %}{% set hi = (prices + ([me] if me else []))|max %}{% set k = 100 / ([hi - lo, 1]|max) %}
+{% set over = prices|select('gt', me)|list|length if me else 0 %}{% set under = prices|select('lt', me)|list|length if me else 0 %}
+<section class="panel" aria-labelledby="lineup-title">
+  <div class="panel-head"><div><h2 id="lineup-title" class="answer">{% if not me %}Bu gece rakipler {{ lo|eur }} ile {{ hi|eur }} arasında{% elif not under %}Bu gece en ucuz sizsiniz{% elif not over %}Bu gece en pahalı sizsiniz{% else %}Bu gece {{ over }} rakip sizden pahalı, {{ under }} rakip sizden ucuz{% endif %}</h2></div></div>
+  <div class="panel-body"><div class="lineup" role="img" aria-label="Bu gecenin fiyatları: en ucuz {{ lo|eur }}, en pahalı {{ hi|eur }}{% if me %}, siz {{ me|eur }}{% endif %}">
+    {% for p, name in line %}<span style="--x:{{ ((p - lo) * k)|round(1) }}%" title="{{ name }}: {{ p|eur }}">{% if loop.first or loop.last %}<small>{{ p|eur }}</small>{% endif %}</span>{% endfor %}
+    {% if me %}<span class="self" style="--x:{{ ((me - lo) * k)|round(1) }}%"><small>Siz {{ me|eur }}</small></span>{% endif %}
+  </div></div>
+</section>
+{% endif %}
 <div class="panel">
-  <div class="panel-head"><div><h2>{{ CATEGORY_LABELS[cat] }}: {{ 'fiyat ızgarası' if veri == 'fiyat' else 'kalan oda ızgarası' }}</h2>
-    <p>{% if veri == 'fiyat' %}Hücre rengi rakibin fiyatınıza göre farkını gösterir. Küçük rakam son 7 gündeki fiyat değişimi.{% else %}Kalan oda azalması satış kanıtı değildir; oda kapatma ve başka kanal satışı da aynı görüntüyü verir.{% endif %}</p></div>
-    {% if veri == 'fiyat' %}<div class="actions"><div class="cal-legend">Sizden ucuz<div class="scale"><span style="background:color-mix(in srgb,var(--div-neg) 55%,transparent)"></span><span style="background:color-mix(in srgb,var(--div-neg) 25%,transparent)"></span><span style="background:var(--surface-3)"></span><span style="background:color-mix(in srgb,var(--div-pos) 25%,transparent)"></span><span style="background:color-mix(in srgb,var(--div-pos) 55%,transparent)"></span></div>Sizden pahalı</div></div>{% endif %}</div>
-  <div class="panel-body flush"><div class="table-wrap">
+  <div class="table-wrap">
     <table class="rate-grid">
       <caption class="sr-only">{{ 'Rakip fiyatları' if veri == 'fiyat' else 'Rakiplerde kalan oda' }}, {{ CATEGORY_LABELS[cat] }}, {{ gun }} gün</caption>
       <thead><tr><th scope="col" class="hname">Otel</th>{% for d in grid.dates %}<th scope="col" class="{{ 'we' if d.weekday() >= 4 and d.weekday() <= 5 }}">{{ d|dt('day') }}</th>{% endfor %}</tr></thead>
       <tbody>
       {% for row in grid.rows %}
-        <tr class="{{ 'self' if row.is_self }}"><th scope="row" class="hname" title="{{ row.hotel.name }}"><div class="hotel-cell">{{ ui.avatar(row.hotel.name, 'sm') }}<span>{{ row.hotel.name }}{% if row.is_self %} <span class="muted small">(siz)</span>{% endif %}</span></div></th>
+        <tr class="{{ 'self' if row.is_self }}"><th scope="row" class="hname" title="{{ row.hotel.name }}">{{ row.hotel.name }}{% if row.is_self %} (siz){% endif %}</th>
         {% for c in row.cells %}{% set own = grid.rows[0].cells[loop.index0].price %}
           {% if veri == 'oda' %}
             <td class="num {{ 'closed' if c.available == 0 }}">{{ c.available if c.available is not none else '—' }}</td>
@@ -30,24 +41,30 @@
           {% elif c.price is none %}<td class="muted">—</td>
           {% else %}
             {% set diff = ((c.price / own - 1) * 100) if (own and not row.is_self) else none %}
-            <td class="num heat" {% if diff is not none %}style="background: {{ ui.heat_color(diff) }}"{% endif %} title="{% if diff is not none %}Sizden {{ diff|pct(0, true) }}{% endif %}">
+            <td class="num" {% if diff is not none %}style="background: {{ ui.heat_color(diff) }}" title="Sizden {{ diff|pct(0, true) }}"{% endif %}>
               {{ c.price|eur }}{% if c.change is not none and c.change|abs >= 1 %}<span class="chg">{{ c.change|pct(0, true) }}</span>{% endif %}</td>
           {% endif %}
         {% endfor %}</tr>
       {% endfor %}
       {% if veri == 'fiyat' %}
-      <tr class="median"><th scope="row" class="hname">Rakip medyanı</th>{% for m in grid.median %}<td class="num">{{ m|eur }}</td>{% endfor %}</tr>
+      <tr class="median"><th scope="row" class="hname">Rakiplerin ortası</th>{% for m in grid.median %}<td class="num">{{ m|eur }}</td>{% endfor %}</tr>
       {% endif %}
       </tbody>
     </table>
-  </div></div>
+  </div>
+  <div class="panel-foot">
+    {% if veri == 'fiyat' %}
+    <div class="cal-legend">Sizden ucuz<div class="scale"><span style="background:color-mix(in srgb,var(--div-neg) 55%,transparent)"></span><span style="background:color-mix(in srgb,var(--div-neg) 25%,transparent)"></span><span style="background:var(--surface-3)"></span><span style="background:color-mix(in srgb,var(--div-pos) 25%,transparent)"></span><span style="background:color-mix(in srgb,var(--div-pos) 55%,transparent)"></span></div>Sizden pahalı</div>
+    <label class="check"><input type="checkbox" data-toggle-class="show-chg" data-target=".rate-grid"><span>Son 7 günün değişimini göster</span></label>
+    {% else %}<span class="muted small">Kalan oda azalması satış kanıtı değildir; oda kapatılmış ya da başka kanaldan satılmış olabilir.</span>{% endif %}
+  </div>
 </div>
 
-<div class="panel" style="margin-top:18px">
-  <div class="panel-head"><div><h2>Fiyatınız ve piyasa</h2><p>Rakip medyanı ve orta %50'lik aralık</p></div></div>
-  <div class="panel-body">
-    <div class="legend"><span><i style="background:var(--series-3)"></i>Rakip medyanı</span><span><i class="band" style="background:var(--series-3)"></i>Rakip P25–P75</span><span><i class="dash" style="background:var(--series-2);color:var(--series-2)"></i>Mevcut fiyatınız</span></div>
-    {{ ui.chart("price", {"labels": grid.dates|map('string')|list, "median": grid.median, "p25": grid.p25, "p75": grid.p75, "own": grid.own, "suggested": []}, "market-line", "", "Fiyatınız ve rakip medyanı") }}
-  </div>
+<div class="more-group">
+{% call ui.more("Grafikte görün", "Sizin fiyatınız ve rakiplerin ortası") %}
+  <div class="legend"><span><i style="background:var(--series-3)"></i>Rakiplerin ortası</span><span><i class="band" style="background:var(--series-3)"></i>Rakiplerin orta yarısı</span><span><i class="dash" style="background:var(--series-2);color:var(--series-2)"></i>Şu anki fiyatınız</span></div>
+  {{ ui.chart("price", {"labels": grid.dates|map('string')|list, "median": grid.median, "p25": grid.p25, "p75": grid.p75, "own": grid.own, "suggested": []}, "market-line", "", "Fiyatınız ve rakiplerin ortası") }}
+  <p class="note">Fiyatlar satış kanalında bugün görünen fiyatlardır ve avroya çevrilmiştir.</p>
+{% endcall %}
 </div>
 {% endblock %}

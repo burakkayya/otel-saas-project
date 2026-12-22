@@ -87,8 +87,8 @@
     price: function (d) {
       var s1 = color("series-1"), s2 = color("series-2"), s3 = color("series-3");
       var ds = [
-        { label: "Rakip P25", data: d.p25, borderWidth: 0, pointRadius: 0, fill: false, hideInTooltip: true, spanGaps: true },
-        { label: "Rakip P25–P75 aralığı", data: d.p75, borderWidth: 0, pointRadius: 0, backgroundColor: alpha(s3, 0.14),
+        { label: "Rakip alt sınır", data: d.p25, borderWidth: 0, pointRadius: 0, fill: false, hideInTooltip: true, spanGaps: true },
+        { label: "Rakiplerin orta yarısı", data: d.p75, borderWidth: 0, pointRadius: 0, backgroundColor: alpha(s3, 0.14),
           fill: "-1", hideInTooltip: true, spanGaps: true },
         { label: "Rakip medyanı", data: d.median, borderColor: s3, borderWidth: 2, pointRadius: 0, tension: .25, spanGaps: true },
         { label: "Mevcut fiyatınız", data: d.own, borderColor: s2, borderWidth: 2, pointRadius: 0, borderDash: [5, 4], tension: .25, spanGaps: true },
@@ -119,13 +119,13 @@
     },
     /* Genel çizgi: {labels, unit, series:[{label, data, color, dash, fill}]} */
     line: function (d) {
-      var ds = d.series.map(function (s) {
-        var c = color(s.color || "series-1");
-        var ds = { label: s.label, data: s.data, borderColor: c, backgroundColor: alpha(c, .12), borderWidth: s.width || 2,
+      var ds = d.series.map(function (s, i) {
+        var c = color(s.color || "series-1"), area = s.fill || (!i && !s.dash);
+        var ds = { label: s.label, data: s.data, borderColor: c, backgroundColor: alpha(c, .12), borderWidth: s.width || 2.5,
           pointRadius: s.points ? 3 : 0, pointHoverRadius: 5, borderDash: s.dash ? [5, 4] : [], tension: .25,
-          fill: !!s.fill, spanGaps: true, unit: s.unit,
+          fill: area ? "start" : false, spanGaps: true, unit: s.unit,
           pointHoverBorderColor: css("--surface"), pointHoverBorderWidth: 2 };
-        if (s.fill) ds.backgroundColor = function (cx) { return vgrad(cx.chart, c, .22, 0); };
+        if (area) ds.backgroundColor = function (cx) { return vgrad(cx.chart, c, .22, 0); };
         return ds;
       });
       var lo = baseOptions(d.unit, { zero: d.zero, max: d.max, hardMax: d.hardMax });
@@ -144,7 +144,7 @@
             return seq[Math.max(0, Math.min(4, Math.floor((v || 0) / max * 5)))];
           });
         }
-        return { label: s.label, data: s.data, backgroundColor: bg, borderRadius: 4, borderSkipped: "start",
+        return { label: s.label, data: s.data, backgroundColor: bg, borderRadius: 6, borderSkipped: "start",
           borderColor: css("--surface"), borderWidth: d.stacked ? { top: 2 } : 0, maxBarThickness: 28, unit: s.unit };
       });
       var o = baseOptions(d.unit, { stacked: d.stacked, horizontal: d.horizontal, zero: true, max: d.max, hardMax: d.hardMax });
@@ -246,6 +246,21 @@
     return g;
   }
 
+  /* Kapalı ayrıntı bölümündeki grafik, bölüm ilk açıldığında çizilir (kapalıyken genişliği sıfırdır). */
+  function draw(cv) {
+    var kind = cv.getAttribute("data-chart");
+    var src = document.getElementById(cv.getAttribute("data-source"));
+    if (!src || !builders[kind] || cv.closest("details:not([open])") || Chart.getChart(cv)) return;
+    try {
+      var data = JSON.parse(src.textContent);
+      var cfg = builders[kind](data);
+      cfg.options.plugins = cfg.options.plugins || {};
+      cfg.options.plugins.orGuides = { todayIndex: data.todayIndex, threshold: data.threshold };
+      instances.push(new Chart(cv.getContext("2d"), cfg));
+    } catch (e) {
+      if (window.console) console.error("Grafik çizilemedi", kind, e);
+    }
+  }
   function render() {
     instances.forEach(function (c) { c.destroy(); });
     instances = [];
@@ -253,21 +268,11 @@
     Chart.defaults.font.family = css("--font-ui") || "system-ui";
     if (!render._registered) { Chart.register(guidePlugin); render._registered = true; }
     Chart.defaults.color = css("--ink-2");
-    document.querySelectorAll("canvas[data-chart]").forEach(function (cv) {
-      var kind = cv.getAttribute("data-chart");
-      var src = document.getElementById(cv.getAttribute("data-source"));
-      if (!src || !builders[kind]) return;
-      try {
-        var data = JSON.parse(src.textContent);
-        var cfg = builders[kind](data);
-        cfg.options.plugins = cfg.options.plugins || {};
-        cfg.options.plugins.orGuides = { todayIndex: data.todayIndex, threshold: data.threshold };
-        instances.push(new Chart(cv.getContext("2d"), cfg));
-      } catch (e) {
-        if (window.console) console.error("Grafik çizilemedi", kind, e);
-      }
-    });
+    document.querySelectorAll("canvas[data-chart]").forEach(draw);
   }
+  document.addEventListener("toggle", function (e) {
+    if (window.Chart && e.target.open && e.target.querySelectorAll) e.target.querySelectorAll("canvas[data-chart]").forEach(draw);
+  }, true);
   document.addEventListener("DOMContentLoaded", render);
   document.addEventListener("themechange", function () { setTimeout(render, 30); });
   if (window.matchMedia) {

@@ -1,75 +1,67 @@
 {% extends "partials/app_layout.html" %}
-{% block title %}Uyum ve etki{% endblock %}
-{% block page_title %}Uyum ve etki{% endblock %}
-{% block crumbs %}<div class="crumbs">Sistemin ne kadar kullanıldığı ve tahmini etkisi. Hiçbir rakam kesin gelir iddiası değildir.</div>{% endblock %}
+{% block title %}Etki{% endblock %}
+{% block page_title %}Etki{% endblock %}
+{% block crumbs %}<div class="crumbs">Buradaki rakamlar tahminidir; kesin gelir iddiası değildir.</div>{% endblock %}
 {% block content %}
-<div class="grid g-4">
-  <div class="kpi good"><div class="row" style="gap:16px;flex-wrap:nowrap;align-items:center">
-    {{ ui.ring(uptake.rate, "uyum", 92, "series-3") }}
-    <div><div class="kpi-label">Öneriye uyum (90 gün)</div><div class="kpi-foot" style="margin-top:6px">Fiyatınızın önerinin ±%{{ tolerance|num(0) }} bandında olduğu gözlemler</div></div>
-  </div></div>
-  {{ ui.kpi("Değerlendirilen gözlem", uptake.total|num, "eye", uptake.within|num ~ " tanesi bant içinde", uptake.weekly|map(attribute='total')|list, "series-1") }}
-  {{ ui.kpi("Uygulanan öneri (tespit)", outcome.applied_rate|pct(0) if outcome.applied_rate is not none else "—", "check",
-            (outcome.counts.applied|num) ~ " uygulandı, " ~ (outcome.counts.partial|num) ~ " kısmen, " ~ (outcome.counts.not_applied|num) ~ " uygulanmadı", None, "series-1", "hot") }}
-  {{ ui.kpi("Kontrol grubu", (roi.control_group_size if roi else 0)|num ~ " otel", "users", "Bölge başına en az 10-15 gerekli", None, "series-1", "aqua") }}
-</div>
-
-<section class="panel" style="margin-top:18px" aria-labelledby="rgi-title">
-  <div class="panel-head"><div><h2 id="rgi-title">Uyguladığınız günler kazandırdı mı?</h2><p>Geçmiş konaklama günlerinde RevPAR endeksiniz: sizin gelir/odanız ÷ rakiplerin gelir/odası. 1,00 üzeri rakiplerden iyi demektir.</p></div>{{ ui.conf_badge(outcome.confidence) }}</div>
+{% set up = outcome.uplift_pct %}
+<section class="panel" aria-labelledby="rgi-title">
+  {% if outcome.index_applied is not none or outcome.index_other is not none %}
+  <div class="panel-head"><div><h2 id="rgi-title" class="answer">{% if up is none %}Karşılaştırma için henüz yeterli gün yok{% elif up|abs < 1 %}Öneriyi uyguladığınız günler, diğer günlerle aynı düzeyde{% elif up > 0 %}Öneriyi uyguladığınız günler, rakiplere göre tahmini {{ up|abs|pct(0) }} daha iyi geçti{% else %}Öneriyi uyguladığınız günler, rakiplere göre tahmini {{ up|abs|pct(0) }} daha zayıf geçti{% endif %}</h2></div><div class="actions">{{ ui.conf_badge(outcome.confidence) }}</div></div>
   <div class="panel-body">
-    {% if outcome.index_applied is not none or outcome.index_other is not none %}
-    <div class="occ-kpis">
-      <div class="occ-kpi"><span class="lbl">Öneriyi uyguladığınız günler</span><b>{{ outcome.index_applied|num(2) if outcome.index_applied is not none else '—' }}</b><small>{{ outcome.n_applied|num }} gün{% if outcome.pickup_applied is not none %} · rakiplere göre doluluk {{ outcome.pickup_applied|pct(1, true) }}{% endif %}</small></div>
-      <div class="occ-kpi"><span class="lbl">Uygulamadığınız günler</span><b>{{ outcome.index_other|num(2) if outcome.index_other is not none else '—' }}</b><small>{{ outcome.n_other|num }} gün{% if outcome.pickup_other is not none %} · rakiplere göre doluluk {{ outcome.pickup_other|pct(1, true) }}{% endif %}</small></div>
-      <div class="occ-kpi"><span class="lbl">Tahmini fark</span><b>{{ outcome.uplift_pct|pct(1, true) if outcome.uplift_pct is not none else '—' }}</b><small>uygulanan günlerin endeks üstünlüğü</small></div>
-    </div>
-    <p class="small ink-2" style="margin-top:12px">Gelir/oda, gözlenen fiyatınız ile satış kanalı envanterinden tahmin edilen doluluğun çarpımıdır. Uygulanan ve uygulanmayan günler farklı talep koşullarında olabilir; fark nedensellik kanıtı değildir. Sistem bu sonuçlarla motor ağırlıklarını haftalık olarak ayarlar.</p>
-    {% else %}{{ ui.empty("Henüz sonuçlanmış gün yok", "Öneri verilen konaklama günleri geçtikçe sonuçları burada görürsünüz.") }}{% endif %}
-  </div>
+  {% set ia, io = outcome.index_applied, outcome.index_other %}
+  {% if ia is not none and io is not none %}{% set top = [ia, io, 1]|max * 1.12 %}
+  <div class="versus" style="--ref:{{ (100 / top)|round(1) }}%" role="img" aria-label="Rakiplere göre oda başına gelir: uyguladığınız günler {{ ia|num(2) }}, uygulamadığınız günler {{ io|num(2) }}, rakiplerin düzeyi 1,00">
+    <div><span>Uyguladığınız günler</span><span class="vb"><i style="--w:{{ (ia / top * 100)|round(1) }}%;--c:var(--brand-fill)"></i><b style="--on:#fff">{{ ia|num(2) }}</b></span></div>
+    <div><span>Uygulamadığınız günler</span><span class="vb"><i style="--w:{{ (io / top * 100)|round(1) }}%;--c:var(--line-3)"></i><b style="--on:#0b1b3a">{{ io|num(2) }}</b></span></div>
+  </div>{% endif %}
+  {% set both = ia is not none and io is not none %}
+  {{ ui.facts([
+      ("Uygulanan öneri", outcome.applied_rate|pct(0) if outcome.applied_rate is not none else "—", (outcome.observed|num) ~ " günde fiyatınız gözlendi"),
+      ("Uyguladığınız", (outcome.n_applied|num) ~ " gün", none if both or ia is none else "rakiplere göre " ~ ia|num(2)),
+      ("Uygulamadığınız", (outcome.n_other|num) ~ " gün", none if both or io is none else "rakiplere göre " ~ io|num(2)),
+  ]) }}
+  <p class="note">Kesik çizgi 1,00: rakiplerle aynı; üzeri rakiplerden iyi demektir (oda başına gelir). Fark nedensellik kanıtı değildir.</p></div>
+  {% else %}<div class="panel-body">{{ ui.empty("Henüz sonuçlanmış gün yok", "Öneri verilen konaklama günleri geçtikçe tahmini sonuçları burada görürsünüz.") }}</div>{% endif %}
 </section>
 
-<div class="grid g-2" style="margin-top:18px">
-  <div class="panel">
-    <div class="panel-head"><div><h2>Haftalık uyum oranı</h2><p>OTA'da gözlenen fiyatınızın tolerans bandına girme oranı</p></div></div>
-    <div class="panel-body">
-      {% if uptake.weekly %}
-      {{ ui.chart("bar", {"labels": uptake.weekly|map(attribute='week')|list, "unit": "pct", "hardMax": 100, "series": [{"label": "Uyum oranı", "data": uptake.weekly|map(attribute='rate')|list, "color": "series-1"}]}, "uptake-bar", "", "Haftalık uyum oranı", true, "Hafta") }}
-      {% else %}{{ ui.empty("Henüz uyum verisi yok", "Önerilerden sonra OTA'daki fiyatınız gözlendikçe burada görünür.") }}{% endif %}
-    </div>
-  </div>
-  <div class="panel">
-    <div class="panel-head"><div><h2>Tahmini etki: kontrol grubu</h2><p>Fark-içinde-fark: abonelik öncesi ve sonrası, benzer abone olmayan otellere göre</p></div>{% if roi %}{{ ui.conf_badge(roi.confidence) }}{% endif %}</div>
-    <div class="panel-body">
-      {% if roi and roi.details and roi.details.did %}{% set d = roi.details.did %}
-        <div class="legend"><span><i style="background:var(--series-1)"></i>Oteliniz</span><span><i class="dash" style="background:var(--series-3);color:var(--series-3)"></i>Kontrol grubu ortalaması</span></div>
-        {{ ui.chart("line", {"labels": roi.details.series|map(attribute='week')|list, "unit": "eur", "series": [
-          {"label": "Oteliniz (gelir/oda vekili)", "data": roi.details.series|map(attribute='subscriber')|list, "color": "series-1", "points": true},
-          {"label": "Kontrol grubu", "data": roi.details.series|map(attribute='control')|list, "color": "series-3", "dash": true}]}, "did-line", "short", "Gelir/oda vekili", true, "Hafta") }}
-        <table class="data" style="margin-top:12px"><thead><tr><th>Ölçüt</th><th class="num">Sizdeki değişim</th><th class="num">Kontrol değişimi</th><th class="num">Tahmini fark</th></tr></thead><tbody>
-          <tr><td>Ortalama fiyat (ADR vekili)</td><td class="num">{{ d.adr.subscriber_change|eur(1) }}</td><td class="num">{{ d.adr.control_change|eur(1) }}</td><td class="num cell-strong">{{ d.adr.did|eur(1) }}</td></tr>
-          <tr><td>Doluluk vekili</td><td class="num">{{ (d.occ.subscriber_change * 100)|pct(1, true) }}</td><td class="num">{{ (d.occ.control_change * 100)|pct(1, true) }}</td><td class="num cell-strong">{{ (d.occ.did * 100)|pct(1, true) }}</td></tr>
-          <tr><td>Gelir/oda vekili (RevPAR)</td><td class="num">{{ d.revpar.subscriber_change|eur(1) }}</td><td class="num">{{ d.revpar.control_change|eur(1) }}</td><td class="num cell-strong">{{ d.revpar.did|eur(1) }}</td></tr>
-        </tbody></table>
-        <p class="small ink-2" style="margin-top:12px">Dönem: {{ roi.details.pre[0]|dt }} – {{ roi.details.pre[1]|dt }} öncesi, {{ roi.period_start|dt }} – {{ roi.period_end|dt }} sonrası. Tahmini toplam fark {{ roi.estimated_revenue_delta|eur }} ({{ hotel.room_count or 20 }} oda × {{ roi.details.post_days }} gün varsayımıyla).
-          {% if not roi.details.significant %}<b>Fark istatistiksel olarak anlamlı değil</b>; kontrol grubundaki doğal oynaklık içinde kalıyor.{% endif %}</p>
-      {% else %}{{ ui.empty("Henüz tahmin yok", "Abonelik sonrası en az 7 günlük veri ve bölgede benzer kontrol otelleri gerekiyor.") }}{% endif %}
-    </div>
-  </div>
-</div>
+<div class="more-group">
+{% call ui.more("Benzer otellerle karşılaştırma", (("Fark anlamlı" if roi.details.significant else "Henüz anlamlı bir fark yok") if roi and roi.details and roi.details.did else "Henüz tahmin yok")) %}
+  {% if roi and roi.details and roi.details.did %}{% set d = roi.details.did %}
+    <p>Abonelik öncesi ve sonrası değişiminiz, abone olmayan {{ roi.control_group_size }} benzer otelin değişimiyle karşılaştırılır.{% if not roi.details.significant %} Şu anki fark, otellerin doğal oynaklığından ayırt edilemiyor.{% endif %} {{ ui.conf_badge(roi.confidence) }}</p>
+    <div class="legend"><span><i style="background:var(--series-1)"></i>Oteliniz</span><span><i class="dash" style="background:var(--series-3);color:var(--series-3)"></i>Benzer oteller</span></div>
+    {{ ui.chart("line", {"labels": roi.details.series|map(attribute='week')|list, "unit": "eur", "series": [
+      {"label": "Oteliniz", "data": roi.details.series|map(attribute='subscriber')|list, "color": "series-1", "points": true},
+      {"label": "Benzer oteller", "data": roi.details.series|map(attribute='control')|list, "color": "series-3", "dash": true}]}, "did-line", "short", "Oda başına tahmini gelir", true, "Hafta") }}
+    <div class="table-wrap"><table class="data"><thead><tr><th>Ölçüt (tahmini)</th><th class="num">Sizde değişim</th><th class="num">Benzer otellerde</th><th class="num">Fark</th></tr></thead><tbody>
+      <tr><td>Ortalama fiyat</td><td class="num">{{ d.adr.subscriber_change|eur(1) }}</td><td class="num">{{ d.adr.control_change|eur(1) }}</td><td class="num cell-strong">{{ d.adr.did|eur(1) }}</td></tr>
+      <tr><td>Doluluk</td><td class="num">{{ (d.occ.subscriber_change * 100)|pct(1, true) }}</td><td class="num">{{ (d.occ.control_change * 100)|pct(1, true) }}</td><td class="num cell-strong">{{ (d.occ.did * 100)|pct(1, true) }}</td></tr>
+      <tr><td>Oda başına gelir</td><td class="num">{{ d.revpar.subscriber_change|eur(1) }}</td><td class="num">{{ d.revpar.control_change|eur(1) }}</td><td class="num cell-strong">{{ d.revpar.did|eur(1) }}</td></tr>
+    </tbody></table></div>
+    <p class="note">Öncesi {{ roi.details.pre[0]|dt }} – {{ roi.details.pre[1]|dt }}, sonrası {{ roi.period_start|dt }} – {{ roi.period_end|dt }}. Tahmini toplam fark {{ roi.estimated_revenue_delta|eur }} ({{ hotel.room_count or 20 }} oda ve {{ roi.details.post_days }} gün varsayımıyla).</p>
+  {% else %}{{ ui.empty("Henüz tahmin yok", "Abonelik sonrası en az 7 günlük veri ve bölgede benzer oteller gerekiyor.") }}{% endif %}
+{% endcall %}
 
-<div class="panel" style="margin-top:18px">
-  <div class="panel-head"><div><h2>Son uyum gözlemleri</h2><p>OTA'da gözlenen fiyatınız ve o andaki öneri</p></div><div class="actions"><a class="btn sm" href="/panel/raporlar/uyum.csv">{{ ui.icon('download') }}CSV</a></div></div>
-  <div class="panel-body flush"><div class="table-wrap"><table class="data">
-    <thead><tr><th>Gözlem</th><th>Oda</th><th>Konaklama</th><th class="num">Gözlenen fiyat</th><th class="num">Öneri</th><th>Sonuç</th></tr></thead>
+{% call ui.more("Fiyatınız önerilere ne kadar yakın?", ("Son 90 günde gözlemlerin " ~ uptake.rate|pct(0) ~ " kadarı yakın") if uptake.rate is not none else "Henüz veri yok") %}
+  <p>Satış kanalında gözlenen {{ uptake.total|num }} fiyatınızdan {{ uptake.within|num }} tanesi önerinin ±%{{ tolerance|num(0) }} yakınındaydı. Günlerde: {{ outcome.counts.applied|num }} uygulandı, {{ outcome.counts.partial|num }} kısmen, {{ outcome.counts.not_applied|num }} uygulanmadı.</p>
+  {% if uptake.weekly %}
+  {{ ui.chart("bar", {"labels": uptake.weekly|map(attribute='week')|list, "unit": "pct", "hardMax": 100, "series": [{"label": "Öneriye yakın", "data": uptake.weekly|map(attribute='rate')|list, "color": "series-1"}]}, "uptake-bar", "short", "Haftalık uyum oranı", true, "Hafta") }}
+  {% endif %}
+{% endcall %}
+
+{% call ui.more("Son gözlemler", recent|length ~ " kayıt", flush=True) %}
+  <div class="table-wrap"><table class="data">
+    <thead><tr><th>Gözlem</th><th>Oda</th><th>Konaklama</th><th class="num">Fiyatınız</th><th class="num">Öneri</th><th>Sonuç</th></tr></thead>
     <tbody>{% for a, name in recent %}
-      <tr><td>{{ a.observed_at|dt('datetime') }}</td><td class="small">{{ name }}</td><td>{{ a.stay_date|dt('day') }}</td><td class="num">{{ a.observed_price|eur }}</td><td class="num">{{ sugg_prices.get(a.suggestion_id)|eur }}</td>
-        <td>{% if a.within_tolerance %}<span class="badge good">{{ ui.icon('check') }}Bant içinde</span>{% else %}<span class="badge">Bant dışında</span>{% endif %}</td></tr>
-    {% else %}<tr><td colspan="6" class="muted">Henüz gözlem yok.</td></tr>{% endfor %}</tbody></table></div></div>
-</div>
+      <tr><td class="nowrap">{{ a.observed_at|dt('datetime') }}</td><td>{{ name }}</td><td class="nowrap">{{ a.stay_date|dt('day') }}</td><td class="num">{{ a.observed_price|eur }}</td><td class="num">{{ sugg_prices.get(a.suggestion_id)|eur }}</td>
+        <td>{% if a.within_tolerance %}<span class="badge good">{{ ui.icon('check') }}Yakın</span>{% else %}<span class="badge">Uzak</span>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">Henüz gözlem yok.</td></tr>{% endfor %}</tbody></table></div>
+  <p class="note pad"><a href="/panel/raporlar/uyum.csv">Tüm gözlemleri CSV indir</a></p>
+{% endcall %}
 
-<div class="panel soft" style="margin-top:18px"><div class="panel-body small ink-2">
-  <h3 style="margin-bottom:8px">Bu rakamları nasıl okumalı?</h3>
-  <p>Uygulama sizin işaretlemenize bağlı değildir: sistem satış kanalındaki fiyatınızı her taramada öneriyle karşılaştırır. Fiyatınızın öneriyle eşleşmesi tesadüf de olabilir.</p>
-  <p style="margin:0">Etki tahmini, otelinizin fiyat ve doluluk vekilindeki değişimi aynı bölgedeki benzer otellerin değişimiyle karşılaştırır. Doluluk vekili OTA'daki kalan oda değişiminden türetildiği için kesin doluluk değildir. Kendi satış verinizi paylaşmayı seçerseniz ileride kesin ölçüm yapılabilir.</p>
-</div></div>
+{% call ui.more("Bu rakamlar nasıl hesaplanıyor?") %}
+  <p>Sistem, satış kanalındaki fiyatınızı her taramada öneriyle karşılaştırır; bir işaretleme yapmanız gerekmez. Eşleşme tesadüf de olabilir.</p>
+  <p>Oda başına gelir, gözlenen fiyatınız ile kalan odadan tahmin edilen doluluğun çarpımıdır; sizin değeriniz rakiplerinkine bölünür. Uyguladığınız ve uygulamadığınız günlerin talebi farklı olabilir.</p>
+  <p>Sistem bu sonuçlara bakarak öneri ağırlıklarını haftalık olarak ayarlar.</p>
+{% endcall %}
+</div>
 {% endblock %}

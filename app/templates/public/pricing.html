@@ -2,40 +2,42 @@
 {% block title %}Paketler{% endblock %}
 {% block main_class %}site-full{% endblock %}
 {% macro yes() %}<span class="yes">{{ ui.icon('check') }}<span class="sr-only">Var</span></span>{% endmacro %}
+{% block sky_class %}sky-dusk sky-tall{% endblock %}
+{% block hero %}<div class="site-title"><h1>Tesisinize göre paket seçin.</h1>
+  <p>14 gün ücretsiz, kart istemez. Sözleşme yok; istediğiniz gün değiştirir ya da bırakırsınız.</p></div>{% endblock %}
 {% block content %}
-<section class="wrap page-head">
-  <h1>Bir gecelik oda fiyatına, bir ay boyunca fiyat istihbaratı.</h1>
-  <p>Her paket 14 gün ücretsiz başlar, kredi kartı istenmez. Sözleşme yok: paketinizi panelden istediğiniz gün değiştirir ya da bırakırsınız.</p>
+<section class="wrap plans-over">
   {{ ui.plan_cards(plans) }}
   <p class="fineprint">Fiyatlar aylıktır, KDV dahil değildir.</p>
 </section>
 
-<section class="band">
-  <div class="wrap">
-    <h2 class="band-title">Paketleri karşılaştırın.</h2>
+<section class="wrap compare-wrap">
+  <div>
+    <details class="compare-more"><summary>Tüm özellikleri karşılaştırın</summary>
     <div class="panel compare"><div class="table-wrap">
       <table class="data">
         <thead><tr><th>Özellik</th>{% for p in plans %}<th class="num">{{ p.name }}</th>{% endfor %}</tr></thead>
         <tbody>
           <tr><th scope="row">Rakip seti büyüklüğü</th>{% for p in plans %}<td class="num">{{ p.max_competitors }} otel</td>{% endfor %}</tr>
           <tr><th scope="row">Oda kategorisi</th>{% for p in plans %}<td class="num">{{ p.max_room_types }}</td>{% endfor %}</tr>
-          <tr><th scope="row">İleriye dönük öneri ufku</th>{% for p in plans %}<td class="num">{{ p.horizon_days }} gün</td>{% endfor %}</tr>
-          <tr><th scope="row">Günlük fiyat önerisi, taban, tavan ve gerekçe</th>{% for p in plans %}<td class="num">{{ yes() }}</td>{% endfor %}</tr>
-          <tr><th scope="row">Pazar fiyat ızgarası ve CSV raporlar</th>{% for p in plans %}<td class="num">{{ yes() }}</td>{% endfor %}</tr>
-          <tr><th scope="row">Geriye dönük test (backtest)</th>{% for p in plans %}<td class="num">{{ yes() }}</td>{% endfor %}</tr>
+          <tr><th scope="row">Kaç gün ilerisi için öneri</th>{% for p in plans %}<td class="num">{{ p.horizon_days }} gün</td>{% endfor %}</tr>
+          <tr><th scope="row">Günlük fiyat önerisi ve gerekçesi</th>{% for p in plans %}<td class="num">{{ yes() }}</td>{% endfor %}</tr>
+          <tr><th scope="row">Rakip fiyatları ve CSV raporlar</th>{% for p in plans %}<td class="num">{{ yes() }}</td>{% endfor %}</tr>
+          <tr><th scope="row">Geçmiş test</th>{% for p in plans %}<td class="num">{{ yes() }}</td>{% endfor %}</tr>
           <tr><th scope="row">Talep sinyalleri: uçuş, etkinlik, tatil</th>{% for p in plans %}<td class="num">{% if p.monthly_price_eur >= 100 %}{{ yes() }}{% else %}Özet{% endif %}</td>{% endfor %}</tr>
-          <tr><th scope="row">Kontrol grubuyla etki ölçümü</th>{% for p in plans %}<td class="num">{% if p.monthly_price_eur >= 300 %}{{ yes() }}{% else %}Uyum oranı{% endif %}</td>{% endfor %}</tr>
+          <tr><th scope="row">Benzer otellerle etki karşılaştırması</th>{% for p in plans %}<td class="num">{% if p.monthly_price_eur >= 300 %}{{ yes() }}{% else %}Uyum oranı{% endif %}</td>{% endfor %}</tr>
         </tbody>
       </table>
     </div></div>
+    </details>
   </div>
 </section>
 
 <section class="band band-tint">
   <div class="wrap">
-    <h2 class="band-title">Karar vermeden önce.</h2>
+    <h2 class="band-title">Sık sorulanlar</h2>
     <div class="faq">
-      <details open><summary>Otelimin sistemine bağlanıyor musunuz?</summary><p>Hayır, gerek de yok. {{ settings.app_name }} yalnızca halka açık fiyat ve envanter verisiyle çalışır. Önerilen fiyatı kendi PMS'inize ya da kanal yöneticinize siz girersiniz; kontrol her zaman sizdedir.</p></details>
+      <details><summary>Otelimin sistemine bağlanıyor musunuz?</summary><p>Hayır, gerek de yok. {{ settings.app_name }} yalnızca halka açık fiyat ve envanter verisiyle çalışır. Önerilen fiyatı kendi PMS'inize ya da kanal yöneticinize siz girersiniz; kontrol her zaman sizdedir.</p></details>
       <details><summary>Kurulum ne kadar sürer?</summary><p>Beş dakika. Otelinizin adını ve adresini yazar, önerdiğimiz rakip setini onaylarsınız. İlk önerileriniz aynı gün panelinizde olur.</p></details>
       <details><summary>Öneriler neye dayanıyor?</summary><p>Rakip setinizin aynı oda kategorisindeki fiyat dağılımına, rakiplerde kalan oda sayısına, bölgenizdeki talep skoruna ve mevsime. Her önerinin yanında onu oluşturan etkenler açıkça yazar.</p></details>
       <details><summary>İşe yaradığını nasıl bileceğim?</summary><p>Panelinizde üç ayrı ölçüm bulunur: geriye dönük test, öneriye uyum oranı ve aynı bölgedeki benzer otellerden oluşan kontrol grubuyla karşılaştırma. Etki rakamları tahmini olarak, güven düzeyiyle birlikte raporlanır.</p></details>
@@ -45,10 +47,10 @@
   </div>
 </section>
 
-<section class="band band-deep closing">
+<section class="band band-sky closing sky sky-dawn"><div class="sky-bg" aria-hidden="true">{{ ui.ridge() }}</div>
   <div class="wrap closing-grid">
     <div><h2 class="band-title">İlk 14 gün bizden. Fiyat kararı sizden.</h2></div>
-    <div><a class="btn lg primary closing-btn" href="/kayit">Ücretsiz denemeyi başlat</a></div>
+    <div><a class="btn lg primary" href="/kayit">Ücretsiz denemeyi başlat</a></div>
   </div>
 </section>
 {% endblock %}

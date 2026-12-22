@@ -1,42 +1,52 @@
 {% extends "partials/app_layout.html" %}
 {% block title %}Fiyat kuralları{% endblock %}
 {% block page_title %}Fiyat kuralları{% endblock %}
-{% block crumbs %}<div class="crumbs">Öneriler bu sınırların dışına hiçbir zaman çıkmaz.</div>{% endblock %}
+{% block content_class %}narrow{% endblock %}
 {% block content %}
 {% set f = form or {} %}
+{% set adv_err = fe and (fe.get('floor_below_p25_pct') or fe.get('ceiling_margin_pct') or fe.get('tolerance_pct')) %}
 {{ ui.errors_box(errors) }}
-<form class="form" method="post" action="/panel/ayarlar" style="margin-top:{{ '16px' if errors else '0' }}">
+<form method="post" action="/panel/ayarlar">
   {{ ui.csrf() }}
-  <div class="grid g-2">
-    <div class="panel"><div class="panel-head"><div><h2>Strateji</h2><p>Talep ve kalan oda sinyallerine ne kadar güçlü tepki verilsin?</p></div></div>
-      <div class="panel-body"><div class="choice">
-        {% for k, label in strategies.items() %}
-        <label><input type="radio" name="strategy" value="{{ k }}" {{ 'checked' if f.get('strategy', hs.strategy) == k }}><div><strong>{{ label }}</strong>
-          <div class="small muted">{{ {'conservative': 'Ayarlamalar %40 daha küçük; rakip medyanına yakın kalır.', 'balanced': 'Varsayılan; sinyallere ölçülü tepki.', 'aggressive': 'Ayarlamalar %40 daha büyük; talep yükseldiğinde daha cesur artış.'}[k] }}</div></div></label>
-        {% endfor %}
-      </div></div></div>
-    <div class="panel"><div class="panel-head"><div><h2>Mutlak sınırlar</h2><p>Boş bırakırsanız sınırlar rakip dağılımından hesaplanır.</p></div></div>
-      <div class="panel-body">
+  <div class="panel">
+    <div class="panel-body form">
+      <div>
+        <h2>Fiyat sınırlarınız</h2>
+        <p class="muted">Öneriler bu aralığın dışına çıkmaz. Boş bırakırsanız sınırı rakip fiyatları belirler.</p>
         <div class="two">
           <div class="field"><label for="min_price_eur">En düşük fiyat (€)</label><input id="min_price_eur" type="number" step="1" min="1" name="min_price_eur" value="{{ f['min_price_eur'] if 'min_price_eur' in f else (hs.min_price_eur|int if hs.min_price_eur else '') }}"{{ ui.invalid(fe, 'min_price_eur') }}>{{ ui.field_error(fe, 'min_price_eur') }}</div>
           <div class="field"><label for="max_price_eur">En yüksek fiyat (€)</label><input id="max_price_eur" type="number" step="1" min="1" name="max_price_eur" value="{{ f['max_price_eur'] if 'max_price_eur' in f else (hs.max_price_eur|int if hs.max_price_eur else '') }}"{{ ui.invalid(fe, 'max_price_eur') }}>{{ ui.field_error(fe, 'max_price_eur') }}</div>
         </div>
-        <div class="two" style="margin-top:14px">
-          <div class="field"><label for="floor_below_p25_pct">Taban: rakip P25'in yüzde kaç altı</label><input id="floor_below_p25_pct" type="number" step="0.5" min="0" max="50" name="floor_below_p25_pct" value="{{ f['floor_below_p25_pct'] if 'floor_below_p25_pct' in f else (hs.floor_below_p25_pct|float) }}"{{ ui.invalid(fe, 'floor_below_p25_pct') }}>{{ ui.field_error(fe, 'floor_below_p25_pct') }}</div>
-          <div class="field"><label for="ceiling_margin_pct">Tavan: rakip P90'ın yüzde kaç üstü</label><input id="ceiling_margin_pct" type="number" step="0.5" min="0" max="50" name="ceiling_margin_pct" value="{{ f['ceiling_margin_pct'] if 'ceiling_margin_pct' in f else (hs.ceiling_margin_pct|float) }}"{{ ui.invalid(fe, 'ceiling_margin_pct') }}>{{ ui.field_error(fe, 'ceiling_margin_pct') }}<div class="hint">Yüksek sezonda bu marj otomatik artar.</div></div>
-        </div>
-      </div></div>
-    <div class="panel"><div class="panel-head"><div><h2>Uyum ölçümü</h2><p>OTA'daki fiyatınız önerinin ne kadar yakınındaysa "uygulandı" sayılsın?</p></div></div>
-      <div class="panel-body"><div class="field"><label for="tolerance_pct">Tolerans (±%)</label><input id="tolerance_pct" type="number" step="0.5" min="1" max="25" name="tolerance_pct" value="{{ f['tolerance_pct'] if 'tolerance_pct' in f else (hs.tolerance_pct|float) }}"{{ ui.invalid(fe, 'tolerance_pct') }}>{{ ui.field_error(fe, 'tolerance_pct') }}</div></div></div>
-    <div class="panel"><div class="panel-head"><div><h2>Otel bilgileri</h2><p>Otomatik bulunan bilgileri düzeltebilirsiniz.</p></div></div>
-      <div class="panel-body">
-        <div class="two">
-          <div class="field"><label for="star_rating">Yıldız</label><select id="star_rating" name="star_rating"><option value="">—</option>{% for s in range(1, 6) %}<option value="{{ s }}" {{ 'selected' if (f.get('star_rating')|string if 'star_rating' in f else hotel.star_rating|string) == s|string }}>{{ s }}</option>{% endfor %}</select></div>
-          <div class="field"><label for="room_count">Toplam oda sayısı</label><input id="room_count" type="number" min="1" name="room_count" value="{{ f['room_count'] if 'room_count' in f else (hotel.room_count or '') }}"><div class="hint">Etki tahmininde kullanılır.</div></div>
-        </div>
-        <label class="check" style="margin-top:14px"><input type="checkbox" name="notify_email" value="1" {{ 'checked' if f.get('notify_email', hs.notify_email) }}><span>Önemli fiyat önerilerinde e-posta bildirimi al <span class="badge">Yakında</span><span class="hint" style="display:block">E-posta gönderimi henüz açılmadı; şimdilik bu öneriler panelde Bildirimler'e düşer.</span></span></label>
-      </div></div>
+      </div>
+      <fieldset class="choice pace"><legend><h2>Öneriler ne kadar cesur olsun?</h2></legend>
+        {% for k, label in strategies.items() %}
+        <label><input type="radio" name="strategy" value="{{ k }}" {{ 'checked' if f.get('strategy', hs.strategy) == k }}><svg viewBox="0 0 160 54" preserveAspectRatio="none" aria-hidden="true"><path class="base" d="M4 30H156"/><path d="{{ {'conservative': 'M4 34C40 34 50 24 80 24S120 34 156 34', 'balanced': 'M4 40C40 40 50 16 80 16S120 40 156 40', 'aggressive': 'M4 49C40 49 50 5 80 5S120 49 156 49'}[k] }}"/></svg><div><strong>{{ label }}</strong>
+          <div class="small muted">{{ {'conservative': 'Küçük değişiklikler; rakiplere yakın kalır.', 'balanced': 'Talebe ölçülü tepki verir. Çoğu otel için uygun.', 'aggressive': 'Talep değiştiğinde daha büyük adımlar atar.'}[k] }}</div></div></label>
+        {% endfor %}
+      </fieldset>
+    </div>
   </div>
-  <div class="row" style="justify-content:flex-end"><button class="btn primary lg" type="submit">Ayarları kaydet</button></div>
+
+  <div class="more-group">
+  {% call ui.more("Otel bilgileri", (hotel.star_rating ~ " yıldız" if hotel.star_rating else "Yıldız girilmedi") ~ ", " ~ (hotel.room_count ~ " oda" if hotel.room_count else "oda sayısı girilmedi")) %}
+    <div class="form"><div class="two">
+      <div class="field"><label for="star_rating">Yıldız</label><select id="star_rating" name="star_rating"><option value="">—</option>{% for s in range(1, 6) %}<option value="{{ s }}" {{ 'selected' if (f.get('star_rating')|string if 'star_rating' in f else hotel.star_rating|string) == s|string }}>{{ s }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="room_count">Toplam oda sayısı</label><input id="room_count" type="number" min="1" name="room_count" value="{{ f['room_count'] if 'room_count' in f else (hotel.room_count or '') }}"></div>
+    </div></div>
+  {% endcall %}
+  {% call ui.more("Bildirimler", "Panelde açık") %}
+    <label class="check"><input type="checkbox" name="notify_email" value="1" {{ 'checked' if f.get('notify_email', hs.notify_email) }}><span>Önemli fiyat önerilerinde e-posta bildirimi al <span class="badge">Yakında</span><span class="hint">E-posta gönderimi henüz açılmadı; bu öneriler şimdilik panelde Bildirimler'e düşer.</span></span></label>
+  {% endcall %}
+  {% call ui.more("Gelişmiş ayarlar", "Varsayılanlar çoğu otel için uygundur", open=adv_err, id="gelismis") %}
+    <div class="form">
+      <div class="two">
+        <div class="field"><label for="floor_below_p25_pct">Alt sınır payı (%)</label><input id="floor_below_p25_pct" type="number" step="0.5" min="0" max="50" name="floor_below_p25_pct" value="{{ f['floor_below_p25_pct'] if 'floor_below_p25_pct' in f else (hs.floor_below_p25_pct|float) }}"{{ ui.invalid(fe, 'floor_below_p25_pct') }}>{{ ui.field_error(fe, 'floor_below_p25_pct') }}<div class="hint">Öneri, en ucuz çeyrekteki rakiplerin en fazla bu kadar altına iner.</div></div>
+        <div class="field"><label for="ceiling_margin_pct">Üst sınır payı (%)</label><input id="ceiling_margin_pct" type="number" step="0.5" min="0" max="50" name="ceiling_margin_pct" value="{{ f['ceiling_margin_pct'] if 'ceiling_margin_pct' in f else (hs.ceiling_margin_pct|float) }}"{{ ui.invalid(fe, 'ceiling_margin_pct') }}>{{ ui.field_error(fe, 'ceiling_margin_pct') }}<div class="hint">Öneri, en pahalı rakiplerin en fazla bu kadar üstüne çıkar. Yüksek sezonda kendiliğinden artar.</div></div>
+      </div>
+      <div class="field"><label for="tolerance_pct">“Uygulandı” sayılma payı (±%)</label><input id="tolerance_pct" type="number" step="0.5" min="1" max="25" name="tolerance_pct" value="{{ f['tolerance_pct'] if 'tolerance_pct' in f else (hs.tolerance_pct|float) }}"{{ ui.invalid(fe, 'tolerance_pct') }}>{{ ui.field_error(fe, 'tolerance_pct') }}<div class="hint">Fiyatınız öneriye bu kadar yakınsa öneri uygulanmış sayılır.</div></div>
+    </div>
+  {% endcall %}
+  </div>
+  <div class="form-end"><button class="btn primary lg" type="submit">Kaydet</button></div>
 </form>
 {% endblock %}
