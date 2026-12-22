@@ -53,7 +53,7 @@ def test_dashboard_and_performance_show_occupancy_and_outcomes(hotel_browser):
     assert "kesin değer değildir" in html
     assert "Uyguladım" not in html
     perf = hotel_browser.get("/panel/performans").text
-    assert "Uygulanan öneri (tespit)" in perf and "RevPAR endeksiniz" in perf
+    assert "Uygulanan öneri" in perf and "Uygulamadığınız günler" in perf
     assert "Uyguladım işaretleri" not in perf
 
 

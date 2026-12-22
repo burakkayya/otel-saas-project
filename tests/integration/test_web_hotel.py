@@ -25,7 +25,7 @@ def test_hotel_pages_render(hotel_browser, url):
 
 def test_dashboard_has_recommendation_and_charts(hotel_browser):
     html = hotel_browser.get("/panel").text
-    assert "önerilen" in html and "Gerekçeyi incele" in html
+    assert "Önerilen" in html and "Gerekçeyi incele" in html
     assert html.count('data-chart="') >= 2
     assert 'id="dash-price"' in html
 

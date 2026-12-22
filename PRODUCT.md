@@ -55,9 +55,9 @@ Her rakam gerekçesiyle ve belirsizliğiyle birlikte gösterilir; ürün gelir v
 
 - Ürün adı **OtelRadar** (çalışma adı, tescil kontrolü yapılmadı).
 - Ton: **sakin, güven veren, Türkçe**. Abartı, aciliyet ve satış dili yok.
-- Görsel kimlik kullanıcı tarafından korunmak üzere sabitlendi: kireç beyazı zemin, liman laciverti kenar menü, Ege mavisi
-  aksiyon rengi, begonvil rengi yalnızca fırsat vurgusu için, Bricolage Grotesque + Instrument Sans, imza öğe rakip radarı.
-  Ayrıntılar `DESIGN.md` içinde.
+- Görsel kimlik (kullanıcı 22 Aralık 2026'da seçti): **"Ufuk"**. Bölüme göre renk değiştiren gökyüzü, 60 gecelik etkileşimli
+  fiyat ufku, eylem ve yükseltme için mercan, Bricolage Grotesque + Instrument Sans. Hareket dengeli: tanıtım ve Bugün
+  gösterişli, diğer ekranlar kısa ve akıcı. Ayrıntılar `DESIGN.md` içinde.
 
 ## Evidence on Hand
 

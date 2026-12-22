@@ -1,4 +1,4 @@
-/* Genel arayüz davranışları: tema, mobil menü, onay pencereleri, otomatik gönderim */
+/* Genel arayüz davranışları: tema, onay pencereleri, otomatik gönderim */
 (function () {
   "use strict";
   var root = document.documentElement;
@@ -23,30 +23,6 @@
         document.dispatchEvent(new CustomEvent("themechange"));
       });
     });
-
-    // Mobil menü: aria-expanded, dışarı tıklama ve Esc ile kapanma, kapanınca odak düğmeye döner
-    var menu = document.querySelector("[data-menu]");
-    if (menu) {
-      var setOpen = function (open, returnFocus) {
-        document.body.classList.toggle("nav-open", open);
-        menu.setAttribute("aria-expanded", open ? "true" : "false");
-        if (open) {
-          var first = document.querySelector(".sidebar a, .sidebar button");
-          if (first) setTimeout(function () { first.focus(); }, 50);
-        } else if (returnFocus) {
-          menu.focus();
-        }
-      };
-      menu.addEventListener("click", function () { setOpen(!document.body.classList.contains("nav-open"), false); });
-      document.addEventListener("click", function (e) {
-        if (document.body.classList.contains("nav-open") && !e.target.closest(".sidebar") && !e.target.closest("[data-menu]")) {
-          setOpen(false, false);
-        }
-      });
-      document.addEventListener("keydown", function (e) {
-        if (e.key === "Escape" && document.body.classList.contains("nav-open")) setOpen(false, true);
-      });
-    }
 
     document.querySelectorAll("form[data-confirm]").forEach(function (f) {
       f.addEventListener("submit", function (e) {
@@ -87,7 +63,7 @@
       var btn = t.querySelector("[data-toast-close]");
       if (btn) btn.addEventListener("click", hide);
       var calm = t.matches(".alert.success, .alert.info");
-      if (calm && t.closest(".main")) setTimeout(hide, 7000);
+      if (calm && t.closest(".content")) setTimeout(hide, 7000);
     });
 
     // Paneldeki öneri fiyatı için tek seferlik sayaç animasyonu
@@ -123,28 +99,36 @@
       }
     }
 
-    // Sade / ayrıntılı görünüm (panel): tercih tarayıcıda saklanır
-    var dens = document.querySelectorAll("[data-density]");
-    if (dens.length) {
-      dens.forEach(function (b) { if (b.parentNode) b.parentNode.hidden = false; });
-      var applyDensity = function (v) {
-        document.body.setAttribute("data-view", v);
-        dens.forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-density") === v ? "true" : "false"); });
-      };
-      var saved = null;
-      try { saved = localStorage.getItem("or-view"); } catch (e) { /* depolama kapalı */ }
-      // Kayıtlı tercih yoksa telefonda sade, geniş ekranda ayrıntılı açılır
-      var narrow = window.matchMedia && window.matchMedia("(max-width: 560px)").matches;
-      applyDensity(saved === "sade" || saved === "ayrinti" ? saved : (narrow ? "sade" : "ayrinti"));
-      dens.forEach(function (b) {
-        b.addEventListener("click", function () {
-          var v = b.getAttribute("data-density");
-          applyDensity(v);
-          try { localStorage.setItem("or-view", v); } catch (e) { /* depolama kapalı */ }
-          if (v === "ayrinti" && window.ORCharts) window.ORCharts.render();
-        });
-      });
+    // İşlem menüsü: dışarı tıklayınca ve Esc ile kapanır, Esc odağı düğmeye geri verir
+    document.addEventListener("click", function (e) {
+      document.querySelectorAll("details.menu[open]").forEach(function (m) { if (!m.contains(e.target)) m.open = false; });
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape") return;
+      document.querySelectorAll("details.menu[open]").forEach(function (m) { m.open = false; m.querySelector("summary").focus(); });
+    });
+
+    // Bağlantı bir ayrıntı bölümünü gösteriyorsa (#kimlik) bölüm açık gelir
+    function openTarget() {
+      var el = location.hash.length > 1 && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+      var box = el && el.closest("details");
+      if (box && !box.open) { box.open = true; el.scrollIntoView(); }
     }
+    openTarget();
+    window.addEventListener("hashchange", openTarget);
+
+    // Kapalı bölümdeki zorunlu alan boşsa bölüm açılır; yoksa tarayıcı hatayı gösteremez
+    document.addEventListener("invalid", function (e) {
+      for (var d = e.target.closest("details:not([open])"); d; d = d.parentElement.closest("details:not([open])")) d.open = true;
+    }, true);
+
+    // Onay kutusu ile bir öğeye sınıf ekleme (ör. pazar tablosunda 7 günlük değişim)
+    document.querySelectorAll("[data-toggle-class]").forEach(function (box) {
+      var target = document.querySelector(box.getAttribute("data-target"));
+      var sync = function () { if (target) target.classList.toggle(box.getAttribute("data-toggle-class"), box.checked); };
+      box.addEventListener("change", sync);
+      sync();
+    });
 
     // Çalışan iş varsa veri hattı bölgesini yokla: sayfa yenilenmez, odak ve kaydırma korunur
     (function poll() {
@@ -157,6 +141,10 @@
             if (!html) return;
             var fresh = new DOMParser().parseFromString(html, "text/html").getElementById(live.id);
             if (!fresh) return;
+            live.querySelectorAll("details[id][open]").forEach(function (d) { // açık bölüm yenilemede kapanmasın
+              var next = fresh.querySelector("#" + d.id);
+              if (next) next.open = true;
+            });
             live.innerHTML = fresh.innerHTML;
             if (fresh.hasAttribute("data-poll-while-running")) poll(); else live.removeAttribute("data-poll-while-running");
           })
@@ -165,3 +153,10 @@
     })();
   });
 })();
+
+// Kapalı bölümdeki seçimi başlığının yanında güncel tutar (ör. kayıtta paket)
+document.addEventListener("change", (e) => {
+  const hint = e.target.dataset && e.target.dataset.hint;
+  const el = hint && e.target.closest(".more")?.querySelector(".more-hint");
+  if (el) el.textContent = hint;
+});

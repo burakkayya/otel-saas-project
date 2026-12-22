@@ -1,12 +1,12 @@
 {% extends "partials/public_layout.html" %}
 {% block title %}Bu gecenin fiyatını bilin{% endblock %}
-{% block top_class %}on-dark{% endblock %}
+{% block sky_class %}sky-dusk has-hero{% endblock %}
 {% block main_class %}site-full{% endblock %}
 
 {% macro shot(file, alt, w, h, path) -%}
 <figure class="shot reveal">
   <figcaption><span class="shot-dot" aria-hidden="true"></span>{{ settings.app_name|lower }} / {{ path }}<span class="sample-chip">Örnek veri</span></figcaption>
-  <img src="/static/img/shots/{{ file }}?v=1" alt="{{ alt }}" width="{{ w }}" height="{{ h }}" loading="lazy" decoding="async">
+  <img src="/static/img/shots/{{ file }}?v=4" alt="{{ alt }}" width="{{ w }}" height="{{ h }}" loading="lazy" decoding="async">
 </figure>
 {%- endmacro %}
 
@@ -14,174 +14,104 @@
 <form class="start-form" action="/kayit" method="get">
   <label class="sr-only" for="{{ id }}">Otelinizin adı</label>
   <input id="{{ id }}" type="text" name="otel" placeholder="Otelinizin adı" autocomplete="organization" required minlength="3">
-  <button class="btn primary lg" type="submit">Ücretsiz başla{{ ui.icon('up', 'ico go') }}</button>
+  <button class="btn primary lg" type="submit">Ücretsiz başla{{ ui.icon('arrow-right', 'ico go') }}</button>
 </form>
 <p class="start-note">14 gün ücretsiz · Kart istemez · Kurulum 5 dakika</p>
 {%- endmacro %}
 
-{% block content %}
-<section class="hero">
-  <div class="wrap hero-grid">
+{% block hero %}
+{% set d0 = horizon.rooms[0].days[0] %}
+<section class="hero-rec landing-hero" data-horizon="ufuk-veri">
+  <div class="hz-heat"></div>
+  <div class="hz-copy">
     <div class="hero-copy">
-      <h1>Bu gecenin fiyatını tahmin etmeyin. <em>Bilin.</em></h1>
-      <p class="lede">{{ settings.app_name }} her sabah rakiplerinizin fiyatını, kalan odasını ve bölgenizdeki talebi tarar. Her oda tipi ve her gece için önerilen fiyatı, tabanı, tavanı ve gerekçesini masanıza koyar.</p>
+      <h1>Bu gecenin fiyatını tahmin etmeyin. Bilin.</h1>
+      <p class="lede">Rakiplerinizin fiyatını ve bölgenizdeki talebi her sabah tararız. Siz her gece için önerilen fiyatı ve nedenini görürsünüz.</p>
       {{ start_form('otel-ust') }}
-      <ul class="hero-facts">
-        <li>{{ ui.icon('check') }}PMS ve kanal yöneticisi entegrasyonu gerekmez</li>
-        <li>{{ ui.icon('check') }}Sizden doluluk ya da satış verisi istemez</li>
-        <li>{{ ui.icon('check') }}Her önerinin gerekçesi açıktır</li>
-      </ul>
     </div>
-
-    {# Odak anı: radar bir tur tarar, ışın her rakibe ulaştığında fiyatı belirir, ardından öneri oluşur. #}
-    <div class="scope" role="img" aria-label="Örnek tarama: 5 rakibin fiyatı €149 ile €186 arasında, rakip medyanı €161, mevcut fiyat €155, bu gece için önerilen fiyat €168, taban €139, tavan €192">
-      <svg viewBox="0 0 100 100" aria-hidden="true">
-        <defs>
-          <radialGradient id="sc-bg" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#1b4868"/><stop offset="100%" stop-color="#0d2536"/></radialGradient>
-          <linearGradient id="sc-beam" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#5fb4ee" stop-opacity="0"/><stop offset="100%" stop-color="#5fb4ee" stop-opacity=".5"/></linearGradient>
-        </defs>
-        <circle cx="50" cy="50" r="48" fill="url(#sc-bg)"/>
-        {% for ring in radar.rings %}<circle cx="50" cy="50" r="{{ ring.r }}" class="sc-ring"/><text x="51" y="{{ 50 + ring.r - 1 }}" class="sc-km">{{ ring.km }} km</text>{% endfor %}
-        <circle cx="50" cy="50" r="48" class="sc-edge"/>
-        <path d="M50 2v96M2 50h96" class="sc-axis"/>
-        <text x="50" y="7.4" text-anchor="middle" class="sc-n">K</text>
-        <g class="sc-beam"><path d="M50 50 L50 2 A48 48 0 0 1 83.9 16.1 Z" fill="url(#sc-beam)"/></g>
-        {% for p in radar.points %}<circle cx="{{ p.x }}" cy="{{ p.y }}" r="{{ 2 + p.score * 1.4 }}" class="sc-pt" style="--d: {{ p.delay }}s"/>{% endfor %}
-        <rect x="47.4" y="47.4" width="5.2" height="5.2" rx="1" transform="rotate(45 50 50)" class="sc-self"/>
-      </svg>
-      {% for p in radar.points %}<span class="sc-chip" style="left: {{ p.x }}%; top: {{ p.y }}%; --d: {{ p.delay }}s">€{{ p.price }}</span>{% endfor %}
-      <span class="sc-chip self" style="left: 50%; top: 50%">Oteliniz</span>
-      <div class="scope-card">
-        <p class="sc-label">Örnek öneri · Bu gece, Deluxe Deniz Manzaralı</p>
-        <p class="sc-price"><span data-count="168" data-count-delay="2700">€168</span><small>önerilen</small></p>
-        <p class="sc-why">Rakip medyanı €161 ve yükseliyor, talep yüksek. Mevcut fiyatınız €155.</p>
-        {{ ui.range_bar(139, 192, 168, 155, 161) }}
-      </div>
+    {# Ufuktaki işaretçi gezdikçe bu kart o gecenin örnek önerisini gösterir #}
+    <div class="live-card">
+      <p class="lc-top"><b>Örnek öneri</b><span data-hz="room">{{ horizon.rooms[0].name }}</span></p>
+      <p class="lc-do" data-hz="do">Bu gece için önerilen fiyat</p>
+      <p class="lc-price"><b data-hz="price">{{ d0.s|eur }}</b><s data-hz="own"><span class="sr-only">Şu anki fiyat </span><span data-hz="own-text">{{ d0.o|eur }}</span></s></p>
+      <p class="lc-why" data-hz="headline">{{ d0.h }}</p>
     </div>
   </div>
+  <div class="hz-stage"></div>
+  <div class="hz-foot"><div class="hz-legend"><span class="hint">Geceler arasında gezinin</span><span><i></i>Önerilen</span><span class="o"><i></i>Şu anki fiyat</span><span class="c"><i></i>Rakiplerin ortası</span><span class="s"><i></i>Talep</span></div></div>
+  <script type="application/json" id="ufuk-veri">{{ horizon|json }}</script>
 </section>
-
+{% endblock %}
+{% block content %}
 <section class="band" id="urun">
   <div class="wrap">
-    <h2 class="band-title">Fiyat kararının dört sorusu. Hepsinin cevabı tek ekranda.</h2>
+    <h2 class="band-title">Günün fiyat kararı tek ekranda.</h2>
+    <p class="band-lede">Ne yapmanız gerektiği en üstte yazar. Ayrıntılar bir tık uzakta durur.</p>
+    {{ shot('panel.jpg', 'Otel paneli: bu gecenin önerisi ve önce bakılması gereken günler', 2160, 1500, 'bugün') }}
 
     <div class="feature">
-      <div class="feature-copy">
-        <h3>Ne fiyat vermeliyim?</h3>
-        <p>Her gece için tek bir rakam, altında güvenle inebileceğiniz taban, üstüne çıkmamanız gereken tavan. Mevcut fiyatınız ve rakip medyanı aynı çizgide; nerede durduğunuzu bir bakışta görürsünüz.</p>
-        <ul class="ticks">
-          <li>{{ ui.icon('check') }}Oda tipi ve konaklama tarihi bazında öneri</li>
-          <li>{{ ui.icon('check') }}90 güne kadar ileriye dönük takvim</li>
-          <li>{{ ui.icon('check') }}Kendi taban ve tavan kurallarınız her zaman geçerli</li>
-        </ul>
-      </div>
-      <div class="feature-art">
-        <div class="panel live-panel reveal">
-          <div class="panel-head"><div><h4>Haftanın fiyat bantları</h4></div><span class="sample-chip">Örnek veri</span></div>
-          <div class="panel-body">
-            {{ ui.range_legend() }}
-            <table class="data week"><tbody>
-              {% for day, fl, ce, sg, ow, md, ch in [("Cuma", 118, 171, 152, 139, 147, 9), ("Cumartesi", 124, 182, 168, 155, 161, 8), ("Pazar", 105, 150, 121, 139, 128, -13), ("Pazartesi", 98, 141, 109, 112, 115, -3)] %}
-              <tr><td><b>{{ day }}</b></td><td class="num cell-strong">€{{ sg }}</td><td class="band-cell">{{ ui.range_bar(fl, ce, sg, ow, md, true) }}</td><td class="num">{{ ui.change_badge(ch) }}</td></tr>
-              {% endfor %}
-            </tbody></table>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="feature flip">
-      <div class="feature-copy">
-        <h3>Rakiplerim ne yapıyor?</h3>
-        <p>Rakip setinizdeki her otelin, aynı oda kategorisindeki fiyatı gün gün önünüzde. Kim fiyat kırdı, kim doldu, kim satışı kapattı: sabah kahvenizi bitirmeden bilirsiniz.</p>
-        <ul class="ticks">
-          <li>{{ ui.icon('check') }}Mesafe, yıldız, oda tipi ve fiyat bandına göre seçilen rakip seti</li>
-          <li>{{ ui.icon('check') }}Fiyat ve kalan oda ızgarası, CSV dışa aktarım</li>
-          <li>{{ ui.icon('check') }}Listeyi siz yönetirsiniz: ekleyin, çıkarın, onaylayın</li>
-        </ul>
-      </div>
-      <div class="feature-art">{{ shot('pazar.jpg', 'Pazar fiyat ızgarası: rakip otellerin gün gün fiyatları ve sizin fiyatınıza göre farkları', 1704, 684, 'pazar') }}</div>
-    </div>
-
-    <div class="feature">
-      <div class="feature-copy">
-        <h3>Talep nereye gidiyor?</h3>
-        <p>Uçuş talebi, etkinlikler, bayramlar ve okul tatilleri tek bir talep skorunda birleşir. Talebin yükseldiği geceyi haftalar öncesinden görür, fiyatı o gece gelmeden ayarlarsınız.</p>
-        <ul class="ticks">
-          <li>{{ ui.icon('check') }}0–100 talep skoru, bileşenleriyle birlikte</li>
-          <li>{{ ui.icon('check') }}Üç aylık talep takvimi ve etkinlik günleri</li>
-          <li>{{ ui.icon('check') }}Bölgenize özel mevsim katsayısı</li>
-        </ul>
-      </div>
-      <div class="feature-art">{{ shot('talep.jpg', 'Talep takvimi: önümüzdeki üç ayın gün gün talep skoru', 1704, 498, 'talep') }}</div>
-    </div>
-
-    <div class="feature flip">
       <div class="feature-copy">
         <h3>Neden bu fiyat?</h3>
-        <p>Kara kutu yok. Her önerinin yanında onu oluşturan etkenler yazar: rakip hareketi, talep, kalan oda, sezon ve fiyat konumunuz. Ekibinize ve yatırımcınıza kararı tek cümleyle anlatırsınız.</p>
-        <ul class="ticks">
-          <li>{{ ui.icon('check') }}En etkili üç etken, sade bir dille</li>
-          <li>{{ ui.icon('check') }}Adım adım fiyat oluşumu ve tüm girdiler</li>
-          <li>{{ ui.icon('check') }}Her öneride güven düzeyi</li>
-        </ul>
+        <p>Her önerinin gerekçesi ve güven düzeyi yanında yazar. Fiyatın nasıl oluştuğunu adım adım açabilirsiniz.</p>
       </div>
-      <div class="feature-art">{{ shot('oneri.jpg', 'Öneri ayrıntısı: fiyatın adım adım nasıl oluştuğunu gösteren şelale grafiği', 838, 617, 'oneriler') }}</div>
+      <div class="feature-art">{{ shot('oneri.jpg', 'Öneri ayrıntısı: önerilen fiyat ve gerekçesi', 1650, 1080, 'öneri') }}</div>
+    </div>
+    <div class="feature flip">
+      <div class="feature-copy">
+        <h3>Rakipler ne yapıyor?</h3>
+        <p>Rakiplerinizin aynı oda kategorisindeki fiyatlarını gün gün görürsünüz. Kimin rakip olduğuna siz karar verirsiniz.</p>
+      </div>
+      <div class="feature-art">{{ shot('pazar.jpg', 'Rakip otellerin gün gün fiyatları', 1650, 1080, 'rakip fiyatları') }}</div>
+    </div>
+    <div class="feature">
+      <div class="feature-copy">
+        <h3>Talep ne zaman artacak?</h3>
+        <p>Uçuş fiyatları, etkinlikler ve tatiller tek takvimde. Hareketli günleri haftalar öncesinden görürsünüz.</p>
+      </div>
+      <div class="feature-art">{{ shot('talep.jpg', 'Talep takvimi: önümüzdeki günlerin talep düzeyi', 1650, 1050, 'talep takvimi') }}</div>
     </div>
   </div>
 </section>
 
-<section class="band band-deep" id="panel">
+<section class="band band-sky sky sky-noon" id="nasil"><div class="sky-bg" aria-hidden="true">{{ ui.ridge() }}</div>
   <div class="wrap">
-    <h2 class="band-title">Sabah açtığınız ilk ekran. Günün fiyat kararı orada hazır.</h2>
-    <p class="band-lede">Önerilen fiyat, 60 günlük piyasa görünümü, haftanın bantları ve rakip radarı. Telefonda sade, masaüstünde ayrıntılı.</p>
-    {{ shot('panel.jpg', 'Otel paneli: bu gecenin önerisi, gerekçesi, 60 günlük öneri ve piyasa grafiği', 1788, 1290, 'panel') }}
-  </div>
-</section>
-
-<section class="band" id="nasil">
-  <div class="wrap">
-    <h2 class="band-title">Beş dakikada kurulur. İlk öneriniz aynı gün hazır.</h2>
-    <ol class="steps">
-      <li><h3>Otelinizi yazın</h3><p>Adını, ilini ve adresini girin. Konumunuzu ve rakip adaylarınızı biz buluruz.</p></li>
-      <li><h3>Rakiplerinizi onaylayın</h3><p>Size en çok benzeyen otelleri öneririz. Gerçek rakibiniz kimse listeyi ona göre düzeltirsiniz.</p></li>
-      <li><h3>Biz her gün tararız</h3><p>Fiyatlar, kalan odalar, uçuş fiyatları, etkinlikler ve tatiller her sabah güncellenir.</p></li>
-      <li><h3>Fiyatı siz uygularsınız</h3><p>Öneriyi kendi sisteminize girersiniz. Kontrol her zaman sizdedir.</p></li>
+    <h2 class="band-title">Beş dakikada kurulur.</h2>
+    <ol class="steps three">
+      <li><h3>Otelinizi yazın</h3><p>Rakip adaylarınızı biz buluruz. Sisteminize bağlanmayız, sizden satış verisi istemeyiz.</p></li>
+      <li><h3>Rakiplerinizi onaylayın</h3><p>Gerçek rakibiniz olmayanı listeden çıkarın.</p></li>
+      <li><h3>Fiyatı siz uygulayın</h3><p>Öneriler her sabah yenilenir. Kontrol her zaman sizdedir.</p></li>
     </ol>
   </div>
 </section>
 
-<section class="band band-tint" id="olcum">
+<section class="band" id="olcum">
   <div class="wrap measure">
     <div>
-      <h2 class="band-title">Sonuç iddia edilmez. Ölçülür.</h2>
-      <p class="band-lede">Bir fiyat aracına güvenmenin tek yolu, onu sınayabilmektir. {{ settings.app_name }} kendi önerilerini üç ayrı yöntemle sınar ve sonucu panelinizde, olduğu gibi gösterir.</p>
-      <a class="btn lg" href="/kayit">Kendi otelinizde sınayın</a>
+      <h2 class="band-title">Sonuç iddia edilmez, ölçülür.</h2>
+      <p class="band-lede">Önerilerin ne kadar isabetli olduğunu üç yoldan sınarız ve sonucu panelinizde olduğu gibi gösteririz.</p>
     </div>
-    <dl class="proofs">
-      <div><dt>Geriye dönük test</dt><dd>Geçmiş her gece için, yalnızca o gün bilinen veriyle öneri üretilir ve gerçekleşen piyasa fiyatıyla karşılaştırılır. Önerinin isabetini rakamla görürsünüz.</dd></div>
-      <div><dt>Öneriye uyum</dt><dd>Yayındaki fiyatınız önerinin tolerans bandında mı? Hangi gecelerde öneriyi izlediğiniz, hangilerinde ayrıldığınız kayıt altındadır.</dd></div>
-      <div><dt>Kontrol grubu</dt><dd>Gelişiminiz aynı bölgedeki benzer otellerle karşılaştırılır. Etki, güven düzeyi ve hata payıyla birlikte raporlanır; kalan oda düşüşü satış sayılmaz.</dd></div>
-    </dl>
+    <div class="faq">
+      <details><summary>Geçmiş test</summary><p>Geçmiş her gece için, yalnızca o gün bilinen veriyle öneri üretilir ve gerçekleşen piyasa fiyatıyla karşılaştırılır.</p></details>
+      <details><summary>Öneriye uyum</summary><p>Yayındaki fiyatınızın öneriye ne kadar yakın olduğu her taramada kaydedilir.</p></details>
+      <details><summary>Benzer otellerle karşılaştırma</summary><p>Değişiminiz aynı bölgedeki benzer otellerle karşılaştırılır. Sonuç tahmini olarak, güven düzeyi ve hata payıyla verilir; kalan oda düşüşü satış sayılmaz.</p></details>
+    </div>
   </div>
 </section>
 
-<section class="band" id="paketler">
+<section class="band band-tint" id="paketler">
   <div class="wrap">
-    <h2 class="band-title">Pansiyondan resorta, tesisinize göre paket.</h2>
-    <p class="band-lede">Her paket 14 gün ücretsiz başlar. Sözleşme yok; istediğiniz gün paket değiştirir ya da bırakırsınız.</p>
+    <h2 class="band-title">Tesisinize göre paket.</h2>
+    <p class="band-lede">14 gün ücretsiz. Sözleşme yok, istediğiniz gün bırakırsınız.</p>
     {{ ui.plan_cards(plans) }}
-    <p class="fineprint">Fiyatlara KDV dahil değildir. <a href="/fiyatlar">Paketleri ayrıntılı karşılaştırın</a></p>
+    <p class="fineprint">Fiyatlara KDV dahil değildir. <a href="/fiyatlar">Paketleri karşılaştırın</a></p>
   </div>
 </section>
 
-<section class="band band-deep closing">
+<section class="band band-sky closing sky sky-dawn"><div class="sky-bg" aria-hidden="true">{{ ui.ridge() }}</div>
   <div class="wrap closing-grid">
-    <div>
-      <h2 class="band-title">Yarın sabahın fiyatı bugünden hazır olsun.</h2>
-      <p class="band-lede">Otelinizin adını yazın; rakip setiniz ve ilk önerileriniz dakikalar içinde ekranınızda.</p>
-    </div>
+    <h2 class="band-title">Yarının fiyatı bugünden hazır olsun.</h2>
     <div>{{ start_form('otel-alt') }}</div>
   </div>
 </section>
 {% endblock %}
+{% block scripts %}<script src="/static/js/horizon.js?v=2" defer></script>{% endblock %}

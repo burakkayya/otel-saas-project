@@ -1,8 +1,7 @@
 {% extends "partials/auth_layout.html" %}
 {% block title %}Giriş{% endblock %}
 {% block content %}
-<h1>Tekrar hoş geldiniz</h1>
-<p class="sub">Bugünün fiyat önerileri panelinizde hazır.</p>
+<h1>Giriş yapın</h1>
 {% if error %}<div class="alert error" role="alert" style="margin-bottom:16px">{{ ui.icon('alert') }}<span>{{ error }}</span></div>{% endif %}
 <form class="form" method="post" action="/giris">
   {{ ui.csrf() }}
@@ -13,10 +12,9 @@
   <div class="row between small"><a href="/sifremi-unuttum">Parolamı unuttum</a><span class="muted">Hesabınız yok mu? <a href="/kayit">Ücretsiz deneyin</a></span></div>
 </form>
 {% if is_demo %}
-<div class="panel soft" style="margin-top:28px"><div class="panel-body small">
-  <b>Demo hesapları</b>
-  <dl class="kv" style="margin-top:8px"><dt>Otel</dt><dd><code>otel@otelradar.local</code> / <code>Demo1234!</code></dd>
+<div class="more-group" style="margin-top:28px">{% call ui.more("Demo hesapları") %}
+  <dl class="kv"><dt>Otel</dt><dd><code>otel@otelradar.local</code> / <code>Demo1234!</code></dd>
   <dt>Yönetici</dt><dd><code>{{ settings.admin_email }}</code> / <code>.env</code> içindeki parola</dd></dl>
-</div></div>
+{% endcall %}</div>
 {% endif %}
 {% endblock %}

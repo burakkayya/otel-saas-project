@@ -3,13 +3,12 @@
 {% block page_title %}Faturalar{% endblock %}
 {% block crumbs %}<div class="crumbs">Ödeme altyapısı henüz bağlı değil; durumlar elle güncellenir.</div>{% endblock %}
 {% block content %}
-<div class="grid g-4" style="margin-bottom:18px">
-  {{ ui.stat("Tahsil edilen", totals.get('paid', 0)|eur, "Ödendi durumundaki faturalar", "check") }}
-  {{ ui.stat("Açık", totals.get('open', 0)|eur, "Ödeme bekleyen", "receipt") }}
-  {{ ui.stat("Başarısız", totals.get('failed', 0)|eur, "Tahsilat hatası", "alert") }}
-  {{ ui.stat("Geçersiz", totals.get('void', 0)|eur, "İptal edilen faturalar", "x") }}
-</div>
-<div class="row" style="margin-bottom:16px"><div class="seg" role="group">{% for k, v in [('', 'Tümü'), ('open', 'Açık'), ('paid', 'Ödendi'), ('failed', 'Başarısız'), ('void', 'Geçersiz')] %}<a class="{{ 'on' if durum == k }}"{% if durum == k %} aria-current="true"{% endif %} href="?durum={{ k }}">{{ v }}</a>{% endfor %}</div></div>
+<div class="panel"><div class="panel-body">{{ ui.facts([
+  ("Açık", totals.get('open', 0)|eur, "ödeme bekliyor"),
+  ("Tahsil edilen", totals.get('paid', 0)|eur, none),
+  ("Başarısız", totals.get('failed', 0)|eur, "tahsilat hatası"),
+]) }}</div></div>
+<div class="toolbar"><div class="seg" role="group">{% for k, v in [('', 'Tümü'), ('open', 'Açık'), ('paid', 'Ödendi'), ('failed', 'Başarısız'), ('void', 'Geçersiz')] %}<a class="{{ 'on' if durum == k }}"{% if durum == k %} aria-current="true"{% endif %} href="?durum={{ k }}">{{ v }}</a>{% endfor %}</div></div>
 <div class="panel"><div class="panel-body flush"><div class="table-wrap"><table class="data">
   <thead><tr><th>No</th><th>Otel</th><th>Dönem</th><th class="num">Tutar</th><th>Durum</th><th>Güncelle</th></tr></thead>
   <tbody>{% for i in rows %}

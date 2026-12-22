@@ -85,10 +85,10 @@ def main() -> int:
         if "public" in groups:
             visit("public", "landing", "/", steps=16)
             page.goto(a.base + "/")
-            page.wait_for_timeout(3600)  # açılış radarı taraması
+            page.wait_for_timeout(3600)  # açılış: ufuk yükselir, işaretçi örnek geceye gider
             page.fill("#otel-ust", "Mavi Koy Butik Otel")
             page.wait_for_timeout(500)
-            page.click(".hero .start-form button")
+            page.click(".landing-hero .start-form button")
             page.wait_for_load_state("networkidle")
             page.wait_for_timeout(1200)
             for name, path in PUBLIC[1:]:
@@ -99,12 +99,13 @@ def main() -> int:
             login(page, a.base, HOTEL)
             for name, path in HOTEL_PAGES:
                 visit("hotel", name, path, steps=8 if name == "panel" else 5)
-                if name == "panel":  # sade/ayrıntılı görünüm ve koyu tema gösterimi
+                if name == "panel":  # ayrıntı bölümü ve koyu tema gösterimi
                     page.evaluate("window.scrollTo(0, 0)")
-                    page.click("[data-density='sade']")
+                    page.click("summary:has-text('Önümüzdeki 60 gün')")
                     page.wait_for_timeout(1300)
-                    page.click("[data-density='ayrinti']")
+                    page.click("summary:has-text('Önümüzdeki 60 gün')")
                     page.wait_for_timeout(900)
+                    page.click(".user-menu > summary")
                     page.click("[data-theme-toggle]")
                     page.wait_for_timeout(1100)
                     glide(page, max_steps=4)
@@ -112,6 +113,7 @@ def main() -> int:
                     page.click("[data-theme-toggle]")
                     page.wait_for_timeout(600)
             page.goto(a.base + "/panel")
+            page.click(".user-menu > summary")
             page.click("form[action='/cikis'] button")
             page.wait_for_load_state("networkidle")
 

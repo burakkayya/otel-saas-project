@@ -31,14 +31,14 @@ from app.services.backtest import run_backtest
 from app.services.calendar_tr import holidays_between
 from app.services.compset import add_manual_competitor, build_compset, rank_candidates, remove_competitor, set_feedback
 from app.services.demand import demand_map
-from app.services.market import category_price_by_hotel, latest_observations
+from app.services.market import category_price_by_hotel, compset_ids, latest_observations
 from app.services.occupancy import compset_occupancy
 from app.services.outcomes import STATUS_LABELS, outcome_summary, status_map
 from app.services.pipeline import ensure_hotel_settings, get_setting
 from app.services.pricing import STRATEGY_LABEL, generate_for_hotel
 from app.services.seasonality import MONTHS_TR, monthly_coefficients
 from app.services.uptake import uptake_stats
-from app.web import HotelContext, audit, csrf_protect, redirect, render, require_hotel, unread_count
+from app.web import HotelContext, audit, csrf_protect, fmt_date, rationale_drivers, redirect, render, require_hotel, unread_count
 
 router = APIRouter(prefix="/panel")
 
@@ -58,42 +58,43 @@ def _categories(hotel: Hotel) -> list[str]:
 
 
 # --------------------------------------------------------------------------- panel
+def _horizon_rooms(rows: list[dict], today_row: dict | None) -> list[dict]:
+    """Ufuk sahnesi: kategori başına ilk oda tipinin 60 gecesi, ana oda önde. Anahtarlar kısa: veri sayfaya gömülür."""
+    rooms: dict[str, dict] = {}
+    for r in rows:
+        rt = r["room_type"]
+        room = rooms.setdefault(rt.category, {"id": rt.id, "name": rt.raw_name, "days": []})
+        if room["id"] != rt.id:
+            continue
+        room["days"].append({
+            "d": r["date"].isoformat(), "l": fmt_date(r["date"], "day"), "id": r["id"], "s": r["suggested"], "o": r["own"],
+            "m": r["median"], "f": r["floor"], "x": r["ceiling"], "q": r["demand"], "a": r["action"], "h": r["headline"], "c": r["confidence"],
+            "u": r["outcome"].status if r["outcome"] else None,
+            "w": [[d["text"], d["dir"]] for d in rationale_drivers(r["rationale"], 3, r["headline"] is not None)]})
+    if not today_row:
+        return []
+    main = today_row["room_type"].id
+    # bu gece önerisi olmayan oda gösterilmez: sahnenin ilk gecesi her odada bugündür
+    first = today_row["date"].isoformat()
+    return sorted((r for r in rooms.values() if r["days"][0]["d"] == first), key=lambda r: r["id"] != main)
+
+
 @router.get("")
 def dashboard(request: Request, hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
     data = analytics.hotel_dashboard(db, hc.hotel)
-    notes = list(db.execute(select(Notification).where(Notification.hotel_id == hc.hotel.id)
-                            .order_by(Notification.created_at.desc()).limit(4)).scalars())
-    up = uptake_stats(db, hc.hotel.id)
-    roi = db.execute(select(RoiEstimate).where(RoiEstimate.hotel_id == hc.hotel.id, RoiEstimate.method == "control_group_did")
-                     .order_by(RoiEstimate.created_at.desc())).scalars().first()
-    comps = list(db.execute(select(CompetitorSet).where(CompetitorSet.hotel_id == hc.hotel.id).order_by(CompetitorSet.rank)).scalars())
-    radar = analytics.radar_layout(hc.hotel, comps)
-    # Bu gece, tüm oda kategorileri (resort gelir yöneticisi için): kategori başına ilk oda tipinin önerisi
-    tonight, seen = [], set()
-    for r in analytics.suggestion_rows(db, hc.hotel, date.today(), date.today()):
-        if r["room_type"].category not in seen:
-            seen.add(r["room_type"].category)
-            tonight.append(r)
+    comps = compset_ids(db, hc.hotel.id)
     today = date.today()
-    occ_days = compset_occupancy(db, hc.hotel.id, [c.competitor_hotel_id for c in comps], today, today + timedelta(days=29))
+    horizon = {"tonight": True, "rooms": _horizon_rooms(analytics.suggestion_rows(db, hc.hotel, today, today + timedelta(days=59)),
+                                                        data["today_row"])}
+    occ_days = compset_occupancy(db, hc.hotel.id, comps, today, today + timedelta(days=29))
     occ = {
         "tonight": occ_days.get(today) or {},
         "labels": [d.isoformat() for d in occ_days],
         "own": [round(v["own"] * 100) if v["own"] is not None else None for v in occ_days.values()],
         "comp": [round(v["comp"] * 100) if v["comp"] is not None else None for v in occ_days.values()],
         "expected": data["expected_occ"][:30],
-        "week_own": _avg([v["own"] for d, v in occ_days.items() if d < today + timedelta(days=7)]),
-        "week_comp": _avg([v["comp"] for d, v in occ_days.items() if d < today + timedelta(days=7)]),
     }
-    outcome = outcome_summary(db, hc.hotel.id)
-    return render(request, "hotel/dashboard.html", **ctx(request, hc, db, "dashboard", data=data, notes=notes,
-                                                            uptake=up, roi=roi, comps=comps, radar=radar, tonight=tonight,
-                                                            occ=occ, outcome=outcome, status_labels=STATUS_LABELS))
-
-
-def _avg(vals: list) -> int | None:
-    vals = [v for v in vals if v is not None]
-    return round(sum(vals) / len(vals) * 100) if vals else None
+    return render(request, "hotel/dashboard.html", **ctx(request, hc, db, "dashboard", data=data, horizon=horizon, occ=occ))
 
 
 @router.get("/hos-geldiniz")

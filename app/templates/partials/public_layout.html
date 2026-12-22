@@ -1,35 +1,39 @@
 {% extends "base.html" %}
 {% import "partials/ui.html" as ui with context %}
-{% block head %}<link rel="stylesheet" href="/static/css/site.css?v=2">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/css/site.css?v=5">{% endblock %}
 {% block body %}
-<div class="site-top {% block top_class %}{% endblock %}">
+<div class="sky site-top {% block sky_class %}sky-dusk{% endblock %}">
+  <div class="sky-bg" aria-hidden="true">{{ ui.ridge() }}</div>
   {{ ui.demo_banner() }}
-  <header class="site-head">
+  <header class="shell">
     <a class="brand" href="/">{{ ui.brand_mark() }}<span class="brand-name">{{ settings.app_name }}</span></a>
-    <nav aria-label="Site menüsü">
+    <nav class="site-nav" aria-label="Site menüsü">
       <a href="/#urun">Ürün</a>
       <a href="/#nasil">Nasıl çalışır</a>
       <a href="/#olcum">Ölçüm</a>
       <a href="/fiyatlar">Paketler</a>
-      <button class="theme-toggle" type="button" data-theme-toggle aria-label="Açık/koyu tema">{{ ui.icon('moon') }}</button>
+    </nav>
+    <div class="shell-end">
+      <button class="icon-btn" type="button" data-theme-toggle aria-label="Açık/koyu tema">{{ ui.icon('moon') }}</button>
       {% if user %}
         <a class="btn primary" href="{{ '/admin' if user.role == 'admin' else '/panel' }}">Panele git</a>
       {% else %}
         <a class="btn" href="/giris">Giriş yap</a>
-        <a class="btn primary" href="/kayit"><span class="cta-long">14 gün ücretsiz dene</span><span class="cta-short">Ücretsiz dene</span></a>
+        <a class="btn primary cta-top" href="/kayit">Ücretsiz dene</a>
       {% endif %}
-    </nav>
+    </div>
   </header>
+  {% block hero %}{% endblock %}
 </div>
 <main class="{% block main_class %}site{% endblock %}" id="icerik">
   {{ ui.flashes(flashes) }}
   {% block content %}{% endblock %}
 </main>
-<footer class="site-foot-band">
+<footer class="site-foot-band sky sky-night">
   <div class="wrap site-foot">
     <div class="foot-brand">
       <a class="brand" href="/">{{ ui.brand_mark() }}<span class="brand-name">{{ settings.app_name }}</span></a>
-      <p>Otel fiyat kararını her sabah veriye bağlayan fiyat istihbaratı. Muğla ve Antalya.</p>
+      <p>Oteller için günlük fiyat önerisi. Muğla ve Antalya.</p>
     </div>
     <nav aria-label="Alt menü">
       <a href="/#urun">Ürün</a>

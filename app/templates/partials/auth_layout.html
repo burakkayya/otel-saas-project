@@ -2,17 +2,19 @@
 {% import "partials/ui.html" as ui with context %}
 {% block body %}
 <div class="auth-wrap">
-  <aside class="auth-side">
+  <aside class="auth-side sky sky-dusk has-hero">
+    <div class="sky-bg" aria-hidden="true"></div>
     <a class="brand" href="/">{{ ui.brand_mark() }}<span class="brand-name">{{ settings.app_name }}</span></a>
-    {{ ui.radar(radar_sample, "Oteliniz") if radar_sample else '' }}
-    <div class="mini-rec"><div class="s"><span class="sample-chip">Örnek</span> Bu gece için önerilen</div><div class="p">€142</div><div class="s">Rakip medyanı %6 arttı, talep yüksek. Bant €118 – €171.</div></div>
-    <p class="quote">{% block side_quote %}Bu gecenin fiyatı, her sabah masanızda.{% endblock %}</p>
-    <p class="sub">{% block side_sub %}Rakip fiyatı, kalan oda ve talep tek ekranda. Entegrasyon gerekmez.{% endblock %}</p>
+    <p class="quote">{% block side_quote %}Bu gecenin fiyatı her sabah hazır.{% endblock %}</p>
+    <p class="sub">{% block side_sub %}{% endblock %}</p>
+    <div class="hero-rec" data-horizon="ufuk-veri" data-compact><div class="hz-heat"></div><div class="hz-stage"></div>
+      <div class="hz-foot"><div class="hz-legend"><span><i></i>Önerilen fiyat, örnek veri</span></div></div>
+      <script type="application/json" id="ufuk-veri">{{ horizon|json }}</script></div>
   </aside>
   <main class="auth-main" id="icerik">
     {{ ui.demo_banner() }}
     <div class="auth-mobile-head"><a class="brand" href="/">{{ ui.brand_mark() }}<span class="brand-name">{{ settings.app_name }}</span></a>
-      <button class="theme-toggle" type="button" data-theme-toggle aria-label="Açık/koyu tema">{{ ui.icon('moon') }}</button></div>
+      <button class="theme-toggle icon-btn" type="button" data-theme-toggle aria-label="Açık/koyu tema">{{ ui.icon('moon') }}</button></div>
     <div class="auth-card {% block card_class %}{% endblock %}">
       {{ ui.flashes(flashes) }}
       {% block content %}{% endblock %}
@@ -20,3 +22,4 @@
   </main>
 </div>
 {% endblock %}
+{% block scripts %}<script src="/static/js/horizon.js?v=2" defer></script>{% endblock %}

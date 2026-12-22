@@ -99,6 +99,11 @@ def charts_drawn(page) -> int:
         .filter(c => window.Chart && Chart.getChart(c) && c.width > 0).length""")
 
 
+def open_details(page) -> None:
+    page.evaluate("document.querySelectorAll('details').forEach(d => { d.open = true })")
+    page.wait_for_timeout(200)
+
+
 def test_landing_and_pricing(page):
     page.go("/")
     assert "Bilin" in page.page.inner_text("h1")
@@ -111,23 +116,28 @@ def test_landing_and_pricing(page):
 def test_hotel_navigation_and_charts(page):
     page.login("otel@otelradar.local", "Demo1234!")
     assert page.page.url.endswith("/panel")
-    assert charts_drawn(page.page) >= 2
-    links = page.page.eval_on_selector_all(".sidebar .nav a", "els => els.map(e => e.getAttribute('href'))")
+    get = lambda sel: page.page.eval_on_selector_all(sel, "els => els.map(e => e.getAttribute('href'))")  # noqa: E731
+    links = get(".nav a")
+    assert len(links) == 5
+    for href in list(links):
+        page.go(href)
+        links += [h for h in get(".subnav a") if h not in links]
     assert len(links) >= 12
     for href in links:
         resp = page.go(href)
         assert resp.status == 200, href
+        open_details(page.page)
         expected = page.page.locator("canvas[data-chart]").count()
         assert charts_drawn(page.page) == expected, href
     assert not page.errors, page.errors
 
 
 def test_suggestion_list_shows_detected_status(page):
-    """Öneri listesinde elle işaretleme yok; her satırda sistemin tespit ettiği durum var."""
+    """Öneri listesinde elle işaretleme yok; uygulanan günlerde sistemin tespit ettiği durum var."""
     page.login("otel@otelradar.local", "Demo1234!")
     page.go("/panel/oneriler")
     assert page.page.locator("button:has-text('Uyguladım')").count() == 0
-    statuses = page.page.locator("td.cell-actions .badge")
+    statuses = page.page.locator("tbody .act")
     assert statuses.count() >= 5
     assert not page.errors, page.errors
 
@@ -135,45 +145,63 @@ def test_suggestion_list_shows_detected_status(page):
 def test_theme_toggle_persists(page):
     page.login("otel@otelradar.local", "Demo1234!")
     before = page.page.evaluate("document.documentElement.getAttribute('data-theme')")
-    page.page.click(".sidebar [data-theme-toggle]")
+    page.page.click(".user-menu > summary")
+    page.page.click(".user-menu [data-theme-toggle]")
     after = page.page.evaluate("document.documentElement.getAttribute('data-theme')")
     assert after in ("dark", "light") and after != before
     page.go("/panel/pazar")
     assert page.page.evaluate("document.documentElement.getAttribute('data-theme')") == after
+    open_details(page.page)
     assert charts_drawn(page.page) >= 1
 
 
-def test_mobile_menu(browser, server):
+def test_mobile_tab_bar(browser, server):
+    """Telefonda ana menü altta sabit durur, bütün öğeler ekrandadır ve sayfa yatay kaymaz."""
     ctx = browser.new_context(viewport={"width": 390, "height": 844})
     p = Page(ctx.new_page(), server)
     p.login("otel@otelradar.local", "Demo1234!")
-    sidebar_x = lambda: p.page.evaluate("document.querySelector('.sidebar').getBoundingClientRect().x")  # noqa: E731
-    assert sidebar_x() < 0
-    p.page.click("[data-menu]")
-    p.page.wait_for_timeout(350)
-    assert sidebar_x() >= 0
-    width = p.page.evaluate("document.documentElement.scrollWidth")
-    assert width <= 390 + 1, "mobilde yatay kaydırma olmamalı"
+    boxes = p.page.eval_on_selector_all(".nav a", "els => els.map(e => e.getBoundingClientRect().toJSON())")
+    assert len(boxes) == 5
+    assert all(b["x"] >= 0 and b["right"] <= 390 and 740 < b["top"] and b["bottom"] <= 844 and b["height"] >= 44 for b in boxes)
+    assert p.page.evaluate("document.documentElement.scrollWidth") <= 391, "mobilde yatay kaydırma olmamalı"
+    p.page.click(".nav a:has-text('Pazar')")
+    p.page.wait_for_load_state("networkidle")
+    assert p.page.url.endswith("/panel/pazar")
     ctx.close()
 
 
-def test_mobile_menu_keyboard(browser, server):
-    """Kapalı çekmece sekme sırasında değildir; düğme durumunu bildirir; Esc menüyü kapatıp odağı geri verir."""
+def test_account_menu_keyboard(browser, server):
+    """Hesap menüsü klavyeyle açılır; Esc kapatır ve odağı düğmeye geri verir."""
     ctx = browser.new_context(viewport={"width": 390, "height": 844})
     p = Page(ctx.new_page(), server)
     p.login("otel@otelradar.local", "Demo1234!")
-    btn = p.page.locator("[data-menu]")
-    assert btn.get_attribute("aria-expanded") == "false"
-    assert p.page.evaluate("getComputedStyle(document.querySelector('.sidebar')).visibility") == "hidden"
-    btn.click()
-    p.page.wait_for_timeout(300)
-    assert btn.get_attribute("aria-expanded") == "true"
-    assert p.page.evaluate("document.activeElement.closest('.sidebar') !== null")
+    p.page.focus(".user-menu > summary")
+    p.page.keyboard.press("Enter")
+    assert p.page.locator(".user-menu .menu-list").is_visible()
     p.page.keyboard.press("Escape")
-    p.page.wait_for_timeout(300)
-    assert btn.get_attribute("aria-expanded") == "false"
-    assert p.page.evaluate("document.activeElement.hasAttribute('data-menu')")
+    assert not p.page.locator(".user-menu .menu-list").is_visible()
+    assert p.page.evaluate("document.activeElement.closest('.user-menu') !== null")
     ctx.close()
+
+
+def test_horizon_scrubber(page):
+    """Ufuk: ok tuşu sonraki geceye geçer, fiyat ve gerekçe bağlantısı değişir; "Bu geceye dön" başa alır."""
+    page.login("otel@otelradar.local", "Demo1234!")
+    p = page.page
+    link = lambda: p.get_attribute("[data-hz=link]", "href")  # noqa: E731
+    first = link()
+    p.focus(".hz-range")
+    p.keyboard.press("ArrowRight")
+    p.keyboard.press("ArrowRight")
+    assert link() != first and p.locator("[data-hz=back]").is_visible()
+    assert "öneri €" in p.get_attribute(".hz-range", "aria-valuetext")
+    p.click("[data-hz=back]")
+    assert link() == first
+    rooms = p.locator("[data-hz-room]")
+    if rooms.count() > 1:
+        rooms.nth(1).click()
+        assert link() != first and rooms.nth(1).get_attribute("aria-pressed") == "true"
+    assert not page.errors, page.errors
 
 
 def test_public_pages_fit_phone_width(browser, server):
@@ -210,6 +238,7 @@ def test_registration_in_browser(page):
 def test_admin_job_and_impersonation(page):
     page.login("admin@otelradar.local", "Admin123!")
     assert page.page.url.endswith("/admin")
+    open_details(page.page)
     assert charts_drawn(page.page) >= 2
     page.go("/admin/veri-hatti")
     page.page.locator("form:has(input[value=uptake]) button").click()
@@ -227,20 +256,16 @@ def test_admin_job_and_impersonation(page):
     assert not page.errors, page.errors
 
 
-def test_dashboard_simple_and_detailed_view(browser, server):
-    """Sade görünüm ayrıntı bölümlerini gizler, tercih sayfalar arasında korunur; ayrıntılıya dönünce grafikler çizilir."""
+def test_dashboard_details_open_on_demand(browser, server):
+    """Grafikler ilk bakışta görünmez; bölüm açılınca çizilir."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 900})
     p = Page(ctx.new_page(), server)
     p.login("otel@otelradar.local", "Demo1234!")
-    visible = lambda: p.page.evaluate("getComputedStyle(document.querySelector('.detail-only')).display !== 'none'")  # noqa: E731
-    assert visible()
-    p.page.click("[data-density='sade']")
-    assert not visible()
-    assert p.page.get_attribute("[data-density='sade']", "aria-pressed") == "true"
-    p.go("/panel")
-    assert not visible(), "tercih korunmalı"
-    p.page.click("[data-density='ayrinti']")
-    assert visible() and charts_drawn(p.page) >= 1
+    assert charts_drawn(p.page) == 0 and not p.page.locator("#dash-price").is_visible()
+    p.page.click("summary:has-text('Önümüzdeki 60 gün')")
+    p.page.wait_for_timeout(300)
+    assert p.page.locator("#dash-price").is_visible() and charts_drawn(p.page) == 1
+    assert not p.errors, p.errors
     ctx.close()
 
 
@@ -251,9 +276,9 @@ def test_landing_start_form_leads_to_registration(browser, server):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(server + "/")
-    assert page.locator(".scope svg").is_visible()
+    assert page.locator(".hz-stage svg").is_visible()
     page.fill("#otel-ust", "Deniz Feneri Butik Otel")
-    page.click(".hero .start-form button")
+    page.click(".landing-hero .start-form button")
     page.wait_for_url("**/kayit?otel=*")
     assert page.input_value("#hotel_name") == "Deniz Feneri Butik Otel"
     page.goto(server + "/")
@@ -263,4 +288,7 @@ def test_landing_start_form_leads_to_registration(browser, server):
     page.wait_for_load_state("networkidle")
     broken = page.evaluate("[...document.images].filter(i => i.complete && i.naturalWidth === 0).length")
     assert broken == 0 and not errors
+    page.wait_for_timeout(800)
+    hidden = page.evaluate("[...document.querySelectorAll('.reveal')].filter(e => getComputedStyle(e).opacity < 0.9).length")
+    assert hidden == 0, "kaydırınca ürün görüntüleri görünmeli"
     ctx.close()

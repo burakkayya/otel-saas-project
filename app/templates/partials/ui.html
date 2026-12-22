@@ -44,6 +44,7 @@
   "chevron-right": "M9 6l6 6-6 6",
   "trash": "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
   "pin": "M12 22s7-6 7-12a7 7 0 0 0-14 0c0 6 7 12 7 12M12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5",
+  "more": "M5 12h.01M12 12h.01M19 12h.01",
   "spark": "M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6",
 } %}
 
@@ -60,6 +61,16 @@
   <circle class="bm-dot" cx="20.6" cy="10.4" r="2.25"/>
   <circle cx="16" cy="16" r="1.9" fill="currentColor"/>
 </svg>
+{%- endmacro %}
+
+{# Göğün altındaki uzak tepeler #}
+{% macro ridge() -%}
+<svg class="sky-ridge" viewBox="0 0 1440 118" preserveAspectRatio="none"><path d="M0 118V70C90 62 150 34 250 40S400 78 520 66 700 14 830 24s170 50 290 40 190-44 320-26v80z"/><path d="M0 118V96c120 4 200-22 330-18s210 28 340 18 200-40 330-30 230 34 440 8v44z"/></svg>
+{%- endmacro %}
+
+{# Fiyat hareketi: boş uç bugünkü fiyat, dolu uç öneri; ölçek listede ortaktır #}
+{% macro move(own, sug, lo, hi, action) -%}
+{% set k = 100 / ([hi - lo, 1]|max) %}<span class="move {{ action or '' }}" style="--a:{{ ((own - lo) * k)|round(1) }}%;--b:{{ ((sug - lo) * k)|round(1) }}%" aria-hidden="true"><i></i><u></u><em></em></span>
 {%- endmacro %}
 
 {% macro demo_banner(for_admin=False) -%}
@@ -88,15 +99,6 @@
 {% elif action == 'lower' %}<span class="badge down act">{{ icon('down') }}İndir{% if change is not none %} {{ change|pct(0, true) }}{% endif %}</span>
 {% elif action == 'hold' %}<span class="badge good act">{{ icon('check') }}Koru</span>
 {% else %}<span class="badge act">{{ icon('info') }}Fiyat gözlenmedi</span>{% endif %}
-{%- endmacro %}
-
-{% macro change_badge(v, threshold=8) -%}
-{% if v is none %}<span class="muted">—</span>
-{% elif v >= threshold %}<span class="badge hot" title="Fiyat artırma fırsatı">{{ icon('up', 'ico') }}{{ v|pct(0, true) }}</span>
-{% elif v <= -threshold %}<span class="badge down" title="Öneri mevcut fiyatın altında">{{ icon('down', 'ico') }}{{ v|pct(0, true) }}</span>
-{% elif v > 0 %}<span class="delta">{{ icon('up', 'ico') }}{{ v|pct(0, true) }}</span>
-{% elif v < 0 %}<span class="delta">{{ icon('down', 'ico') }}{{ v|pct(0, true) }}</span>
-{% else %}<span class="muted">%0</span>{% endif %}
 {%- endmacro %}
 
 {% macro demand_badge(score) -%}
@@ -134,12 +136,22 @@
 {% if by == 'manual' %}<span class="badge good">Elle</span>{% elif by == 'llm' %}<span class="badge info">LLM</span>{% else %}<span class="badge">Kural</span>{% endif %}
 {%- endmacro %}
 
-{% macro stat(label, value, foot=None, icon_name=None) -%}
-<div class="stat">
-  <div class="label">{% if icon_name %}{{ icon(icon_name) }}{% endif %}{{ label }}</div>
-  <div class="value">{{ value }}</div>
-  {% if foot %}<div class="foot">{{ foot }}</div>{% endif %}
-</div>
+{# Ayrıntı bölümü: kapalıyken yalnız başlık ve tek satırlık cevap görünür, isteyen açar. Kullanım: {% call ui.more("Başlık", "özet") %}…{% endcall %} #}
+{% macro more(title, hint=None, open=False, id=None, flush=False) -%}
+<details class="more"{% if id %} id="{{ id }}"{% endif %}{% if open %} open{% endif %}>
+  <summary><h2>{{ title }}</h2>{% if hint %}<span class="more-hint">{{ hint }}</span>{% endif %}{{ icon('chevron-right', 'ico more-chev') }}</summary>
+  <div class="more-body{{ ' flush' if flush }}">{{ caller() }}</div>
+</details>
+{%- endmacro %}
+
+{# Seyrek kullanılan işlemler (indir, yeniden hesapla) tek düğmenin altında #}
+{% macro menu(label="Diğer işlemler") -%}
+<details class="menu"><summary class="btn" aria-label="{{ label }}" title="{{ label }}">{{ icon('more') }}</summary><div class="menu-list">{{ caller() }}</div></details>
+{%- endmacro %}
+
+{# Yan yana birkaç rakam: kutusuz, ince çizgiyle ayrılır. items = [(etiket, değer, açıklama)] #}
+{% macro facts(items) -%}
+<dl class="facts">{% for label, value, foot in items %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd>{% if foot %}<dd class="foot">{{ foot }}</dd>{% endif %}</div>{% endfor %}</dl>
 {%- endmacro %}
 
 {% macro chart(kind, data, id, size="", label="Grafik", table=False, first_col="Tarih") -%}
@@ -181,61 +193,8 @@
   {% if action_url %}<a class="btn primary" href="{{ action_url }}">{{ action_label }}</a>{% endif %}</div>
 {%- endmacro %}
 
-{# ------------------------------------------------------------ görsel bileşenler #}
-{% macro sparkline(values, color="series-1", w=120, h=34, label="Eğilim") -%}
-{% set d = values|spark(w, h) %}
-{% if d %}<svg class="spark" viewBox="0 0 {{ w }} {{ h }}" preserveAspectRatio="none" role="img" aria-label="{{ label }}">
-  <path d="{{ values|spark(w, h, true) }}" fill="var(--{{ color }})" opacity=".12"/>
-  <path d="{{ d }}" pathLength="1" fill="none" stroke="var(--{{ color }})" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-</svg>{% endif %}
-{%- endmacro %}
-
-{% macro kpi(label, value, icon_name, foot=None, spark=None, spark_color="series-1", tone="") -%}
-<div class="kpi {{ tone }}">
-  <div class="kpi-top"><span class="kpi-ico">{{ icon(icon_name) }}</span><span class="kpi-label">{{ label }}</span></div>
-  <div class="kpi-value">{{ value }}</div>
-  {% if foot %}<div class="kpi-foot">{{ foot }}</div>{% endif %}
-  {% if spark %}<div class="kpi-spark">{{ sparkline(spark, spark_color, 160, 36, label) }}</div>{% endif %}
-</div>
-{%- endmacro %}
-
 {% macro avatar(name, size="") -%}
 <span class="avatar {{ size }}" style="--h: {{ name|hue }}" aria-hidden="true">{{ name|initials }}</span>
-{%- endmacro %}
-
-{% macro ring(pct, label="", size=96, color="series-1") -%}
-{% set v = [0, [100, pct or 0]|min]|max %}
-<div class="ring" style="width:{{ size }}px;height:{{ size }}px">
-  <svg viewBox="0 0 36 36" role="img" aria-label="{{ label }} %{{ v|round|int }}">
-    <circle cx="18" cy="18" r="15.915" fill="none" stroke="var(--surface-3)" stroke-width="3.2"/>
-    <circle cx="18" cy="18" r="15.915" fill="none" stroke="var(--{{ color }})" stroke-width="3.2" stroke-linecap="round"
-            stroke-dasharray="{{ v }} {{ 100 - v }}" stroke-dashoffset="25"/>
-  </svg>
-  <div class="ring-text"><b>{{ '%' ~ (v|round|int) if pct is not none else '—' }}</b>{% if label %}<span>{{ label }}</span>{% endif %}</div>
-</div>
-{%- endmacro %}
-
-{# Fiyat bandı göstergesi: taban–tavan aralığı, rakip medyanı, mevcut fiyat ve öneri tek çizgide #}
-{% macro range_bar(floor, ceiling, suggested, own=None, median=None, compact=False) -%}
-{% set vals = [floor|float, ceiling|float, suggested|float] + ([own|float] if own else []) + ([median|float] if median else []) %}
-{% set lo = (vals|min) * 0.94 %}{% set hi = (vals|max) * 1.06 %}{% set span = (hi - lo) or 1 %}
-{% set pf = ((floor|float - lo) / span * 100)|round(1) %}{% set pc = ((ceiling|float - lo) / span * 100)|round(1) %}
-{% set ps = ((suggested|float - lo) / span * 100)|round(1) %}
-<div class="rbar {{ 'compact' if compact }}" role="img" aria-label="Taban {{ floor|eur }}, tavan {{ ceiling|eur }}, öneri {{ suggested|eur }}{% if own %}, mevcut {{ own|eur }}{% endif %}">
-  <div class="rbar-track">
-    <div class="rbar-band" style="left:{{ pf }}%;width:{{ [pc - pf, 1]|max }}%"></div>
-    {% if median %}<div class="rbar-med" style="left:{{ ((median|float - lo) / span * 100)|round(1) }}%" title="Rakip medyanı {{ median|eur }}"></div>{% endif %}
-    {% if own %}<div class="rbar-own" style="left:{{ ((own|float - lo) / span * 100)|round(1) }}%" title="Mevcut fiyatınız {{ own|eur }}"></div>{% endif %}
-    <div class="rbar-sug" style="left:{{ ps }}%" title="Öneri {{ suggested|eur }}"></div>
-  </div>
-  {% if not compact %}
-  <div class="rbar-scale"><span style="left:{{ pf }}%">{{ floor|eur }}</span><span style="left:{{ pc }}%">{{ ceiling|eur }}</span></div>
-  {% endif %}
-</div>
-{%- endmacro %}
-
-{% macro range_legend() -%}
-<div class="legend small"><span><i class="lg-band"></i>Taban–tavan bandı</span><span><i class="lg-sug"></i>Öneri</span><span><i class="lg-own"></i>Mevcut fiyat</span><span><i class="lg-med"></i>Rakip medyanı</span></div>
 {%- endmacro %}
 
 {# Rakip radarı: oteliniz merkezde, rakipler yön ve mesafeye göre #}
@@ -282,10 +241,6 @@
   </article>
   {% endfor %}
 </div>
-{%- endmacro %}
-
-{% macro radar_legend() -%}
-<div class="legend small radar-legend"><span><i class="lg-own"></i>Oteliniz</span><span><i class="lg-sug"></i>Sistemin önerdiği rakip</span><span><i class="lg-sug" style="background:var(--series-4)"></i>Sizin eklediğiniz</span><span class="muted">Nokta büyüklüğü: benzerlik</span></div>
 {%- endmacro %}
 
 {% macro heat_color(change, max=50) -%}

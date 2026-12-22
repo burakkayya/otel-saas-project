@@ -1,190 +1,119 @@
 {% extends "partials/app_layout.html" %}
-{% block title %}Panel{% endblock %}
-{% block page_title %}Panel{% endblock %}
-{% block crumbs %}<div class="crumbs">{{ today()|dt('long') }}. Öneriler {{ data.room_type.raw_name if data.room_type else 'odalarınız' }} ve diğer oda tipleriniz için güncel.</div>{% endblock %}
-{% block top_actions %}<div class="seg view-seg" role="group" aria-label="Görünüm" hidden><button type="button" data-density="sade" aria-pressed="false">Sade</button><button type="button" data-density="ayrinti" aria-pressed="true">Ayrıntılı</button></div><a class="btn" href="/panel/raporlar/oneriler.csv">{{ ui.icon('download') }}CSV</a><a class="btn primary" href="/panel/oneriler">Tüm öneriler</a>{% endblock %}
+{% block title %}Bugün{% endblock %}
+{% block page_title %}Bugün{% endblock %}
+{% block crumbs %}<div class="crumbs">{{ today()|dt('long') }}</div>{% endblock %}
+{% block sky_class %}{% if data.today_row %}has-hero{% endif %}{% endblock %}
+{% block hero %}{% set t = data.today_row %}{% if t %}
+<section class="hero-rec" data-horizon="ufuk-veri" aria-label="Bu gecenin önerisi">
+  <div class="hz-heat"></div>
+  <div class="hz-copy">
+    <div>
+      <h2 class="hero-do" data-hz="do">{% if t.own and t.action == 'lower' %}Bu gece fiyatınızı indirin{% elif t.own and t.action == 'raise' %}Bu gece fiyatınızı yükseltin{% elif t.own %}Bu gece fiyatınızı koruyun{% else %}Bu gece için önerilen fiyat{% endif %}</h2>
+      <p class="hero-price"><b><span class="sr-only">Önerilen </span><span data-hz="price">{{ (t.own if t.own and t.action == 'hold' else t.suggested)|eur }}</span></b>
+        <s data-hz="own"{% if not t.own or t.action == 'hold' %} hidden{% endif %}><span class="sr-only">Şu anki fiyat </span><span data-hz="own-text">{{ t.own|eur }}</span></s></p>
+      <p class="hero-sub"><span data-hz="room">{{ t.room_type.raw_name }}</span>. <span class="hero-headline" data-hz="headline">{{ t.headline or '' }}</span></p>
+      <div class="hero-act">
+        <a class="btn primary lg" href="/panel/oneriler/{{ t.id }}" data-hz="link">Gerekçeyi incele</a>
+        <button class="btn lg hz-back-btn" type="button" data-hz="back" hidden>Bu geceye dön</button>
+        <div class="hero-chips"><span class="badge" data-hz="conf">{{ ui.icon('shield') }}<span data-hz="conf-text">{{ {'high': 'Yüksek güven', 'medium': 'Orta güven'}.get(t.confidence, 'Düşük güven') }}</span></span>
+          <span class="badge" data-hz="outcome" title="Sistem, satış kanalındaki fiyatınızı öneriyle karşılaştırarak tespit eder.">{{ ui.icon('activity') }}<span data-hz="outcome-text">{{ {'applied': 'Uygulandı', 'partial': 'Kısmen uygulandı', 'not_applied': 'Uygulanmadı'}.get(t.outcome.status if t.outcome else '', 'Henüz gözlenmedi') }}</span></span></div>
+      </div>
+      <details class="hero-why"><summary>Neden bu fiyat?{{ ui.icon('chevron-right', 'ico more-chev') }}</summary>
+        <div class="hero-why-body">
+          <ul class="drivers" data-hz="drivers">{% for d in rationale_drivers(t.rationale, 3, t.headline is not none) %}<li class="{{ d.dir }}">{{ ui.icon({'up': 'up', 'down': 'down'}.get(d.dir, 'activity')) }}<span>{{ d.text }}</span></li>{% endfor %}</ul>
+          <dl class="hero-meta">
+            <div><dt>Rakiplerin ortası</dt><dd data-hz="median">{{ t.median|eur }}</dd></div>
+            <div><dt>En düşük ve en yüksek öneri</dt><dd data-hz="limits">{{ t.floor|eur }} – {{ t.ceiling|eur }}</dd></div>
+          </dl>
+        </div>
+      </details>
+    </div>
+    {% if horizon.rooms|length > 1 %}
+    <div class="hz-side"><div class="tonight-strip" role="group" aria-label="Oda tipi seçin">
+      {% for r in horizon.rooms %}{% set d = r.days[0] %}
+      <button class="tonight-item" type="button" data-hz-room="{{ loop.index0 }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">
+        <span class="ti-cat">{{ r.name }}</span><span class="ti-price">{% if d.o and d.a != 'hold' %}<s>{{ d.o|eur }}</s>{% endif %}{{ d.s|eur }}</span></button>
+      {% endfor %}
+    </div></div>
+    {% endif %}
+  </div>
+  <div class="hz-stage"></div>
+  <div class="hz-foot"><div class="hz-legend"><span><i></i>Önerilen</span><span class="o"><i></i>Şu anki fiyatınız</span><span class="c"><i></i>Rakiplerin ortası</span><span class="s"><i></i>Talep arttıkça güneş yükselir</span></div></div>
+  <script type="application/json" id="ufuk-veri">{{ horizon|json }}</script>
+</section>
+{% endif %}{% endblock %}
 {% block content %}
 {% set t = data.today_row %}
 {% set k = data.kpi %}
+{% set ac = data.action_counts %}
+{% set priced = ac.raise + ac.lower + ac.hold %}{# fiyatı gözlenen gün yoksa "yerinde" denmez #}
+{% macro occ_pct(v) %}{{ ('%' ~ (v * 100)|round|int) if v is not none else '—' }}{% endmacro %}
 {% if hotel.settings and not hotel.settings.onboarding_done %}
-<div class="alert info" style="margin-bottom:18px">{{ ui.icon('info') }}<span>Kurulumunuz neredeyse tamam. <a href="/panel/hos-geldiniz">Rakiplerinizi ve fiyat kurallarınızı gözden geçirin.</a></span></div>
+<div class="alert info">{{ ui.icon('info') }}<span>Kurulumunuz neredeyse tamam. <a href="/panel/hos-geldiniz">Rakiplerinizi ve fiyat kurallarınızı gözden geçirin.</a></span></div>
 {% endif %}
-
-{% if t %}
-<section class="hero-rec" aria-label="Bugünün önerisi">
-  <div>
-    <h2 class="label">Bu gece, {{ t.room_type.raw_name }}</h2>
-    <div class="price">{{ t.suggested|eur }}<small>önerilen</small></div>
-    <div class="hero-chips">
-      {% if t.change is not none %}<span class="delta-chip {{ 'up' if t.change >= 0 else 'down' }}">{{ ui.icon('up' if t.change >= 0 else 'down') }}{{ t.change|pct(0, true) }} mevcut fiyata göre</span>{% endif %}
-      {% if t.confidence %}{{ ui.conf_badge(t.confidence) }}{% endif %}
-    </div>
-  </div>
-  <div>
-    {% if t.own and t.change is not none %}
-    <p class="hero-do">{% if t.change <= -2 %}Bu gece için fiyatınızı {{ t.own|eur }} düzeyinden <b>{{ t.suggested|eur }}</b> düzeyine indirin.{% elif t.change >= 2 %}Bu gece için fiyatınızı {{ t.own|eur }} düzeyinden <b>{{ t.suggested|eur }}</b> düzeyine yükseltin.{% else %}Fiyatınız yerinde. Bu gece için <b>{{ t.own|eur }}</b> düzeyini koruyun.{% endif %}</p>
-    {% endif %}
-    <p class="why-lead">Neden bu fiyat?</p>
-    {% if t.headline %}<p class="hero-headline">{{ t.headline }}</p>{% endif %}
-    <ul class="drivers">{% for d in rationale_drivers(t.rationale, 3, t.headline is not none) %}<li class="{{ d.dir }}">{{ ui.icon({'up': 'up', 'down': 'down'}.get(d.dir, 'activity')) }}<span>{{ d.text }}</span></li>{% endfor %}</ul>
-    <div class="meta">
-      <span>Mevcut fiyatınız <b>{{ t.own|eur }}</b></span>
-      <span>Rakip medyanı <b>{{ t.median|eur }}</b></span>
-      {% if occ.tonight.own is not none %}<span>Tahmini doluluğunuz <b>%{{ (occ.tonight.own * 100)|round|int }}</b></span>{% endif %}
-      {% if occ.tonight.comp is not none %}<span>Rakiplerin <b>%{{ (occ.tonight.comp * 100)|round|int }}</b></span>{% endif %}
-    </div>
-  </div>
-  <div>
-    <div class="hero-band">
-      <div class="lbl"><span>Fiyat bandı ve konumunuz</span></div>
-      {{ ui.range_bar(t.floor, t.ceiling, t.suggested, t.own, t.median) }}
-    </div>
-    <div class="hero-actions">{{ ui.outcome_badge(t.outcome, true) }}<a class="btn ghost-light" href="/panel/oneriler/{{ t.id }}">Gerekçeyi incele</a><a class="btn ghost-light" href="/panel/oneriler?gorunum=takvim">Takvim</a></div>
-  </div>
-</section>
-{% if tonight|length > 1 %}
-<nav class="tonight-strip" aria-label="Bu gece, tüm oda tipleri">
-  {% for r in tonight %}
-  <a class="tonight-item {{ 'primary-rt' if r.room_type.id == t.room_type.id }}" href="/panel/oneriler/{{ r.id }}">
-    <span class="ti-cat">{{ CATEGORY_LABELS.get(r.room_type.category, r.room_type.category) }} · {{ r.room_type.raw_name }}</span>
-    <span class="ti-row"><span class="ti-price">{{ r.suggested|eur }}</span>{{ ui.change_badge(r.change) }}</span>
-  </a>
-  {% endfor %}
-</nav>
-{% endif %}
-{% else %}
+{% if not t %}
 <div class="panel"><div class="panel-body">{{ ui.empty("Bugün için öneri yok", "Rakip setiniz hazır olduğunda ilk öneriler oluşturulur.", "/panel/rakipler", "Rakip setine git") }}</div></div>
 {% endif %}
 
-{% set ac = data.action_counts %}
-<section class="panel focus-panel" style="margin-top:18px" aria-labelledby="focus-title">
+<section class="panel focus-panel" aria-labelledby="focus-title">
   <div class="panel-head">
     <div><h2 id="focus-title">Önce bunlara bakın</h2>
-      <p>Önümüzdeki 30 günde <b>{{ ac.raise }} gün yükseltin</b>, <b>{{ ac.lower }} gün indirin</b>, {{ ac.hold }} gün fiyatınız yerinde.</p></div>
-    <div class="actions"><a class="btn sm" href="/panel/oneriler?sadece=onemli">Değişiklik gereken tüm günler</a></div>
+      <p>{% if ac.raise or ac.lower %}Önümüzdeki 30 günde {% if ac.raise %}{{ ac.raise }} gün yükseltin{% endif %}{{ ', ' if ac.raise and ac.lower }}{% if ac.lower %}{{ ac.lower }} gün indirin{% endif %}.{% elif priced %}Önümüzdeki 30 gün fiyatlarınız yerinde.{% else %}Şu anki fiyatınız henüz gözlenmedi.{% endif %}</p></div>
+    <div class="actions"><a class="btn sm" href="/panel/oneriler?sadece=onemli">Hepsini gör</a></div>
   </div>
   <div class="panel-body flush">
     {% if data.focus %}
     <ol class="focus-list">
+      {% set all = data.focus|map(attribute='own')|list + data.focus|map(attribute='suggested')|list %}
       {% for r in data.focus %}
-      <li><a href="/panel/oneriler/{{ r.id }}">
-        <span class="f-date"><b>{{ r.date|dt('day') }}</b><small>{{ (r.date - today()).days }} gün sonra</small></span>
-        <span class="f-act">{{ ui.action_chip(r.action, r.change) }}</span>
-        <span class="f-price"><s>{{ r.own|eur }}</s>{{ ui.icon('arrow-right') }}<b>{{ r.suggested|eur }}</b></span>
+      <li><a href="/panel/oneriler/{{ r.id }}" data-hz-day="{{ r.date }}">
+        <b class="f-date">{{ r.date|dt('day') }}</b>
+        <span class="f-act">{{ ui.action_chip(r.action) }}</span>
+        {{ ui.move(r.own, r.suggested, all|min, all|max, r.action) }}
+        <span class="f-price"><s>{{ r.own|eur }}</s><b>{{ r.suggested|eur }}</b></span>
         <span class="f-why">{{ r.headline or (rationale_drivers(r.rationale, 1)|map(attribute='text')|first) }}</span>
         {{ ui.icon('chevron-right', 'ico f-go') }}
       </a></li>
       {% endfor %}
     </ol>
-    {% else %}<div class="panel-body">{{ ui.empty("Fiyatlarınız yerinde", "Önümüzdeki 3 haftada değişiklik gerektiren bir gün görünmüyor.") }}</div>{% endif %}
+    {% elif priced %}{{ ui.empty("Fiyatlarınız yerinde", "Önümüzdeki 3 haftada değişiklik gerektiren bir gün görünmüyor.") }}
+    {% else %}{{ ui.empty("Karşılaştırma için fiyatınız bekleniyor", "Fiyatınız satış kanalında görüldüğünde hangi günleri değiştirmeniz gerektiği burada listelenir.", "/panel/oneriler", "Önerilen fiyatları gör") }}{% endif %}
   </div>
 </section>
 
-<section class="panel occ-panel detail-only" style="margin-top:18px" aria-labelledby="occ-title">
-  <div class="panel-head">
-    <div><h2 id="occ-title">Doluluk: siz ve rakipleriniz</h2><p>Satış kanalındaki açık oda sayısından tahmin edilir; kesin değer değildir. Önümüzdeki 30 gün.</p></div>
-    {% set oe = occ.tonight.own_est %}
-    {% if oe %}<div class="actions">{{ ui.conf_badge(oe.confidence) }}</div>{% endif %}
-  </div>
-  <div class="panel-body">
-    <div class="occ-kpis">
-      <div class="occ-kpi"><span class="lbl">Bu gece, siz</span><b>{{ ('%' ~ (occ.tonight.own * 100)|round|int) if occ.tonight.own is not none else '—' }}</b>{% if oe %}<small>aralık %{{ (oe.low * 100)|round|int }}–{{ (oe.high * 100)|round|int }}{% if oe.closed %} · satışa kapalı{% endif %}</small>{% endif %}</div>
-      <div class="occ-kpi"><span class="lbl">Bu gece, rakip medyanı</span><b>{{ ('%' ~ (occ.tonight.comp * 100)|round|int) if occ.tonight.comp is not none else '—' }}</b>{% if occ.tonight.comp_n %}<small>{{ occ.tonight.comp_n }} rakipten</small>{% endif %}</div>
-      {% set ex = t.expected_occ if t else none %}
-      <div class="occ-kpi"><span class="lbl">Bu gece, normalde beklenen</span><b>{{ ('%' ~ (ex * 100)|round|int) if ex is not none else '—' }}</b>{% if ex is not none and occ.tonight.own is not none %}{% set gap = ((occ.tonight.own - ex) * 100)|round|int %}<small>{{ 'beklenenle aynı' if gap == 0 else ('beklenenin ' ~ (gap|abs) ~ ' puan ' ~ ('önündesiniz' if gap > 0 else 'gerisindesiniz')) }}</small>{% else %}<small>geçmişiniz biriktikçe hesaplanır</small>{% endif %}</div>
-      <div class="occ-kpi"><span class="lbl">Son 7 günde doluluk artışı</span><b>{{ ('%+d'|format((occ.tonight.own_7d * 100)|round|int) ~ ' puan') if occ.tonight.own_7d is not none else '—' }}</b><small>rakipler {{ ('%+d'|format((occ.tonight.comp_7d * 100)|round|int) ~ ' puan') if occ.tonight.comp_7d is not none else '—' }}</small></div>
-    </div>
-    <div class="legend"><span><i style="background:var(--series-1)"></i>Siz (tahmini)</span><span><i style="background:var(--series-3)"></i>Rakip medyanı (tahmini)</span><span style="color:var(--series-2)"><i class="dash" style="background:var(--series-2)"></i><span class="ink-2">Normalde beklenen</span></span></div>
-    {{ ui.chart("line", {"labels": occ.labels, "unit": "pct", "hardMax": 100, "series": [
-        {"label": "Siz", "data": occ.own, "color": "series-1"},
-        {"label": "Rakip medyanı", "data": occ.comp, "color": "series-3"},
-        {"label": "Normalde beklenen", "data": occ.expected, "color": "series-2", "dash": true}]}, "dash-occ", "short", "Tahmini doluluk, siz ve rakip medyanı", true) }}
-  </div>
-</section>
+<div class="more-group">
+{% set oe = occ.tonight.own_est %}
+{% set ex = t.expected_occ if t else none %}
+{% call ui.more("Doluluk: siz ve rakipleriniz", "Bu gece siz " ~ occ_pct(occ.tonight.own) ~ ", rakipler " ~ occ_pct(occ.tonight.comp)) %}
+  {{ ui.facts([
+      ("Siz, bu gece", occ_pct(occ.tonight.own), ("%" ~ (oe.low * 100)|round|int ~ " ile %" ~ (oe.high * 100)|round|int ~ " arası" ~ (", satışa kapalı" if oe.closed else "")) if oe else none),
+      ("Rakipler, bu gece", occ_pct(occ.tonight.comp), (occ.tonight.comp_n ~ " rakibin ortası") if occ.tonight.comp_n else none),
+      ("Normalde beklenen", occ_pct(ex), "geçmişinize göre" if ex is not none else "geçmişiniz biriktikçe hesaplanır"),
+  ]) }}
+  <div class="legend"><span><i style="background:var(--series-1)"></i>Siz</span><span><i style="background:var(--series-3)"></i>Rakipler</span><span style="color:var(--series-2)"><i class="dash" style="background:var(--series-2)"></i><span class="ink-2">Normalde beklenen</span></span></div>
+  {{ ui.chart("line", {"labels": occ.labels, "unit": "pct", "hardMax": 100, "series": [
+      {"label": "Siz", "data": occ.own, "color": "series-1"},
+      {"label": "Rakipler", "data": occ.comp, "color": "series-3"},
+      {"label": "Normalde beklenen", "data": occ.expected, "color": "series-2", "dash": true}]}, "dash-occ", "short", "Tahmini doluluk, siz ve rakipler", true) }}
+  <p class="note">Satış kanalındaki açık oda sayısından tahmin edilir; kesin değer değildir.</p>
+{% endcall %}
 
-<div class="grid g-4 detail-only" style="margin-top:18px">
-  {{ ui.kpi("Önümüzdeki 30 gün ort. öneri", k.sug_avg|eur, "tag",
-            ("Mevcut ortalamanıza göre " ~ (k.sug_vs_own|pct(1, true))) if k.sug_vs_own is not none else "Mevcut fiyat gözlenmedi",
-            data.chart.suggested[:30], "series-1") }}
-  {{ ui.kpi("Rakip medyanı (30 gün ort.)", k.median_avg|eur, "users", "Rakip setinizdeki " ~ comps|length ~ " otel",
-            data.chart.median[:30], "series-3", "aqua") }}
-  {{ ui.kpi("Talep skoru (7 gün ort.)", k.demand_7d|num if k.demand_7d is not none else "—", "activity", "0-100 arası; 55 üzeri yüksek",
-            data.chart.demand[:30], "series-4", "warn") }}
-  {{ ui.kpi("Uygulanan öneri (tespit)", outcome.applied_rate|pct(0) if outcome.applied_rate is not none else "—", "check",
-            "Fiyatınızın gözlendiği " ~ outcome.observed|num ~ " günden", uptake.weekly|map(attribute='rate')|list, "series-3", "good") }}
-</div>
-
-<div class="panel detail-only" style="margin-top:18px">
-  <div class="panel-head">
-    <div><h2>Önümüzdeki 60 gün: öneri ve piyasa</h2><p>{{ CATEGORY_LABELS[data.category] }} kategorisi. Gölgeli alan rakiplerin orta %50'lik fiyat aralığı.</p></div>
-    <div class="actions">
-      {% if k.under %}<span class="badge hot" title="Önümüzdeki 30 günde öneri, fiyatınızın %8+ üstünde">{{ ui.icon('up') }}30 günde {{ k.under }} gün fiyatınız düşük</span>{% endif %}
-      {% if k.over %}<span class="badge down" title="Önümüzdeki 30 günde öneri, fiyatınızın %8+ altında">{{ ui.icon('down') }}30 günde {{ k.over }} gün fiyatınız yüksek</span>{% endif %}
-    </div>
+{% call ui.more("Önümüzdeki 60 günün fiyatları", "Ortalama öneri " ~ k.sug_avg|eur ~ ", rakipler " ~ k.median_avg|eur) %}
+  <div class="legend">
+    <span><i style="background:var(--series-1)"></i>Önerilen</span>
+    <span style="color:var(--series-2)"><i class="dash" style="background:var(--series-2)"></i><span class="ink-2">Şu anki fiyatınız</span></span>
+    <span><i style="background:var(--series-3)"></i>Rakiplerin ortası</span>
+    <span><i class="band" style="background:var(--series-3)"></i>Rakiplerin orta yarısı</span>
+    <span><i class="lg-opp"></i>Yükseltme fırsatı</span>
   </div>
-  <div class="panel-body">
-    <div class="legend">
-      <span><i style="background:var(--series-1)"></i>Önerilen fiyat</span>
-      <span style="color:var(--series-2)"><i class="dash" style="background:var(--series-2)"></i><span class="ink-2">Mevcut fiyatınız</span></span>
-      <span><i style="background:var(--series-3)"></i>Rakip medyanı</span>
-      <span><i class="band" style="background:var(--series-3)"></i>Rakip P25–P75</span>
-      <span><i class="lg-opp"></i>Fırsat günü (öneri %8+ yukarıda)</span>
-      <span class="wk"><i></i>Cuma ve cumartesi geceleri</span>
-    </div>
-    {{ ui.chart("price", data.chart | combine({"suggestedFill": true}), "dash-price", "tall", "Önerilen fiyat, mevcut fiyat ve rakip medyanı") }}
-    <details class="table-view"><summary>Tablo olarak göster</summary>
-      <div class="table-wrap" style="max-height:320px"><table class="data">
-        <thead><tr><th>Tarih</th><th class="num">Öneri</th><th class="num">Mevcut</th><th class="num">Rakip medyanı</th><th class="num">Talep</th></tr></thead>
-        <tbody>{% for i in range(data.chart.labels|length) %}<tr><td>{{ data.chart.labels[i]|dt('day') }}</td><td class="num">{{ data.chart.suggested[i]|eur }}</td><td class="num">{{ data.chart.own[i]|eur }}</td><td class="num">{{ data.chart.median[i]|eur }}</td><td class="num">{{ data.chart.demand[i]|num }}</td></tr>{% endfor %}</tbody>
-      </table></div>
-    </details>
-  </div>
-</div>
-
-<div class="grid g-main-side" style="margin-top:18px">
-  <div class="stack">
-  <div class="panel">
-    <div class="panel-head"><div><h2>Bu hafta</h2><p>Önümüzdeki 7 günün önerileri ve fiyat bantları</p></div><div class="actions"><a class="btn sm" href="/panel/oneriler">Tümü</a></div></div>
-    <div class="panel-body" style="padding-bottom:6px">{{ ui.range_legend() }}</div>
-    <div class="panel-body flush"><div class="table-wrap"><table class="data stack-sm">
-      <thead><tr><th>Tarih</th><th>Ne yapmalı</th><th class="num">Mevcut</th><th class="num">Öneri</th><th>Bant</th><th>Talep</th><th><span class="sr-only">Ayrıntı</span></th></tr></thead>
-      <tbody>
-      {% for r in data.next7 %}
-        <tr><td class="nowrap cell-head"><b>{{ r.date|dt("day") }}</b></td><td class="nowrap" data-label="Ne yapmalı">{{ ui.action_chip(r.action, r.change) }}</td><td class="num" data-label="Mevcut">{{ r.own|eur }}</td>
-          <td class="num cell-strong cell-key" data-label="Öneri">{{ r.suggested|eur }}</td>
-          <td class="band-cell cell-wide" data-label="Bant">{{ ui.range_bar(r.floor, r.ceiling, r.suggested, r.own, r.median, true) }}</td>
-          <td class="nowrap" data-label="Talep">{{ ui.demand_badge(r.demand) }}</td>
-          <td class="num cell-actions"><a class="btn sm ghost" href="/panel/oneriler/{{ r.id }}" aria-label="Detay">{{ ui.icon('eye') }}</a></td></tr>
-      {% else %}<tr><td colspan="7" class="muted">Öneri bulunamadı.</td></tr>{% endfor %}
-      </tbody></table></div></div>
-  </div>
-    <div class="panel detail-only">
-      <div class="panel-head"><div><h2>Talep, 60 gün</h2><p>Uçuş talebi, etkinlik ve tatil bileşimi</p></div></div>
-      <div class="panel-body">{{ ui.chart("bar", {"labels": data.chart.labels, "unit": "score", "sequential": true, "max": 100, "threshold": {"value": 55, "label": "Yüksek talep eşiği (55)"}, "series": [{"label": "Talep skoru", "data": data.chart.demand}]}, "dash-demand", "short", "Talep skoru") }}</div>
-    </div>
-  </div>
-  <div class="stack">
-    <div class="panel">
-      <div class="panel-head"><div><h2>Rakip radarı</h2><p>{{ radar.points|length }} rakip, en uzak {{ radar.max_km|num(1) }} km</p></div><div class="actions"><a class="btn sm ghost" href="/panel/rakipler">Yönet</a></div></div>
-      <div class="panel-body">{{ ui.radar(radar, hotel.name) }}{{ ui.radar_legend() }}</div>
-    </div>
-    <div class="panel detail-only">
-      <div class="panel-head"><div><h2>Tahmini etki</h2><p>Kontrol grubuna göre (fark-içinde-fark)</p></div>{% if roi %}{{ ui.conf_badge(roi.confidence) }}{% endif %}</div>
-      <div class="panel-body">
-        {% if roi and roi.details and roi.details.did %}
-          <p class="impact-lead">{{ 'Anlamlı bir fark var' if roi.details.significant else 'Henüz anlamlı bir fark yok' }}</p>
-          <p class="small ink-2" style="margin:4px 0 0">Tahmini fark: <b class="num">{{ roi.details.did.revpar.did|eur(1) }}</b> / oda-gece (gelir/oda vekili), benzer {{ roi.control_group_size }} otele göre.{% if not roi.details.significant %} Bu fark istatistiksel olarak gürültüden ayırt edilemiyor.{% endif %}</p>
-          <a class="small" href="/panel/performans">Yöntemi ve ayrıntıları gör</a>
-        {% else %}<p class="small muted">Tahmin için abonelik sonrası en az 7 günlük veri gerekiyor.</p>{% endif %}
-      </div>
-    </div>
-    <div class="panel">
-      <div class="panel-head"><div><h2>Bildirimler</h2></div><div class="actions"><a class="btn sm ghost" href="/panel/bildirimler">Tümü</a></div></div>
-      <div class="panel-body" style="padding-top:4px"><ul class="list">
-        {% for n in notes %}<li><span class="note-dot {{ n.level }}"></span><div><div class="{{ 'unread' if not n.is_read }}">{% if n.link %}<a href="{{ n.link }}">{{ n.title }}</a>{% else %}{{ n.title }}{% endif %}</div><div class="small ink-2">{{ n.body }}</div><div class="when">{{ n.created_at|ago }}</div></div></li>
-        {% else %}<li class="muted small">Yeni bildirim yok.</li>{% endfor %}
-      </ul></div>
-    </div>
-  </div>
+  {{ ui.chart("price", data.chart | combine({"suggestedFill": true}), "dash-price", "", "Önerilen fiyat, mevcut fiyat ve rakip fiyatları") }}
+  <details class="table-view"><summary>Tablo olarak göster</summary>
+    <div class="table-wrap" style="max-height:320px"><table class="data">
+      <thead><tr><th>Tarih</th><th class="num">Öneri</th><th class="num">Şu an</th><th class="num">Rakipler</th><th class="num">Talep</th></tr></thead>
+      <tbody>{% for i in range(data.chart.labels|length) %}<tr><td>{{ data.chart.labels[i]|dt('day') }}</td><td class="num">{{ data.chart.suggested[i]|eur }}</td><td class="num">{{ data.chart.own[i]|eur }}</td><td class="num">{{ data.chart.median[i]|eur }}</td><td class="num">{{ data.chart.demand[i]|num }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </details>
+{% endcall %}
 </div>
 {% endblock %}
+{% block scripts %}{{ super() }}<script src="/static/js/horizon.js?v=2" defer></script>{% endblock %}

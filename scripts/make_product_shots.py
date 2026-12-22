@@ -29,7 +29,7 @@ def main() -> None:
         browser = p.chromium.launch()
         ctx = browser.new_context(viewport={"width": 1440, "height": 1000}, device_scale_factor=SCALE, color_scheme="light",
                                   locale="tr-TR", reduced_motion="reduce")
-        ctx.add_init_script("try{localStorage.setItem('or-theme','light');localStorage.setItem('or-view','ayrinti')}catch(e){}")
+        ctx.add_init_script("try{localStorage.setItem('or-theme','light')}catch(e){}")
         page = ctx.new_page()
         page.goto(a.base + "/giris")
         page.fill("input[name=email]", "otel@otelradar.local")
@@ -45,12 +45,13 @@ def main() -> None:
             page.screenshot(path=str(OUT / f"{name}.jpg"), type="jpeg", quality=84, clip=clip, full_page=full)
             print(f"{name}.jpg {round(clip['width'] * SCALE)}x{round(clip['height'] * SCALE)}")
 
-        shoot("panel", "/panel", "main.content", 860)
-        shoot("pazar", "/panel/pazar", ".panel:has(.rate-grid)", 560)
-        shoot("talep", "/panel/talep", ".panel:has(.heat-cal)", 560)
+        shoot("panel", "/panel", ".app", 1000)
+        page.set_viewport_size({"width": 1100, "height": 1000})  # küçük basılan görüntüler okunur kalsın
+        shoot("pazar", "/panel/pazar", ".app", 720)
+        shoot("talep", "/panel/talep", ".app", 700)
         page.goto(a.base + "/panel/oneriler")
         href = page.eval_on_selector("a[href^='/panel/oneriler/']:not([href*='yenile'])", "a => a.getAttribute('href')")
-        shoot("oneri", href, ".panel:has(.waterfall)", 560)
+        shoot("oneri", href, ".app", 720)
         browser.close()
 
 
