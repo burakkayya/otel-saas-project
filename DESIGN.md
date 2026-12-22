@@ -151,7 +151,8 @@ cevabını sunucu yazar; betik çalışmasa da görünür. Tanıtım ve giriş e
 - **Gelir kuleleri** (`.towers`): yönetim özetinde aylar.
 - **Rakip radarı** (`ui.radar`): her temada gece göğü; merkezde oteliniz (mercan elmas).
 - **Ayrıntı bölümü** (`ui.more`), **işlem menüsü** (`ui.menu`), **rakam satırı** (`ui.facts`, en çok dört rakam).
-- **Logo**: radar halkası, açık mavi tarama dilimi, mercan nokta. `scripts/make_brand_assets.py` üretir.
+- **Logo "Kartlı kilit"**: otel odasının kapı kilidi; kart okuyucunun yerinde radar ekranı, mercan kapı kolu. 40 piksel ve
+  altında tek halkalı sade çizim. Dosyalar `docs/logo/` içinde, `scripts/make_brand_assets.py` üretir.
 
 ## Motion
 

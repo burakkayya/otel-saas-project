@@ -142,7 +142,7 @@
   .steps li:not(:last-child)::after { top: 58px; bottom: -20px; left: 23px; right: auto; width: 2px; height: auto; background: repeating-linear-gradient(180deg, rgba(255, 255, 255, .6) 0 4px, transparent 4px 12px); }
 }
 @media (max-width: 560px) {
-  .shell-end { gap: 6px; } .site-top .shell-end .btn { padding: 10px 12px; } .site-top .shell-end .icon-btn { display: none; } .site-top .brand-mark { width: 26px; height: 26px; } .site-top .brand { font-size: 1.08rem; gap: 7px; }
+  .shell-end { gap: 6px; } .site-top .shell-end .btn { padding: 10px 12px; } .site-top .shell-end .icon-btn { display: none; } .site-top .brand-mark { width: 29px; height: 30px; } .site-top .brand { font-size: 1.08rem; gap: 7px; }
   .start-form { flex-direction: column; padding: 8px; } .start-form .btn { width: 100%; }
   .shot { border-radius: 14px; } .shot figcaption { padding: 9px 12px; }
   .site-foot { grid-template-columns: 1fr 1fr; } .site-foot .foot-brand { grid-column: 1 / -1; }
