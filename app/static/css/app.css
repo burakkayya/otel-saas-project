@@ -297,7 +297,6 @@ h2.h3 { font-size: 1rem; line-height: 1.35; }
 .alert a { color: inherit; text-decoration: underline; text-underline-offset: 2px; font-weight: 600; }
 .radar-pt circle { fill: var(--brand-fill); }
 @media (prefers-reduced-motion: no-preference) {
-  @keyframes bm-turn { to { transform: rotate(360deg); } }
 }
 @media (prefers-reduced-motion: no-preference) {
   .js-motion canvas[data-chart="price"], .js-motion canvas[data-chart="line"] { animation: chart-wipe 1.1s cubic-bezier(.22, 1, .36, 1) both; }
@@ -477,8 +476,8 @@ table.data th { font-size: .84rem; }
 
 .brand { display: inline-flex; align-items: center; gap: 10px; font: 700 1.22rem/1 var(--font-display); letter-spacing: -.02em; color: inherit; }
 .brand:hover { text-decoration: none; }
-.brand-mark { width: 30px; height: 30px; }
-.brand-mark .bm-sweep { fill: #7fb0ff; } .brand-mark .bm-dot { fill: var(--cta); }
+.brand-mark { width: 35px; height: 36px; }
+.bm-lock { fill: currentColor; } .bm-radar { fill: var(--cta); }
 
 .demo-banner { display: flex; gap: 8px; align-items: center; justify-content: center; padding: 7px 20px; font-size: .84rem; text-align: center;
   background: var(--warn-soft); color: var(--warn); }

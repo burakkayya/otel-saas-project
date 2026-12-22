@@ -66,9 +66,9 @@ def test_product_shots_exist_and_are_local(client):
 
 
 def test_logo_mark_is_shared(client, hotel_browser):
-    """Yeni logo işareti (radar halkası + tarama dilimi) her düzende aynı makrodan gelir; favicon günceldir."""
+    """Yeni logo işareti (oda kapısı kilidi + radar ekranı) her düzende aynı makrodan gelir; favicon günceldir."""
     for html in (client.get("/").text, client.get("/giris").text, hotel_browser.get("/panel").text):
-        assert 'class="bm-sweep"' in html
+        assert 'class="bm-radar"' in html
     assert "bm" not in Path("app/static/img/favicon.svg").read_text(encoding="utf-8")
     assert client.get("/static/img/favicon.svg").status_code == 200
 
