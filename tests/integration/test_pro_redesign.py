@@ -98,7 +98,7 @@ def test_reveal_hidden_state_requires_running_js():
 def test_hero_shows_detected_status_instead_of_manual_button(hotel_browser):
     """Kahraman alanda elle 'Uyguladım' yok; sistemin tespit ettiği durum rozeti var."""
     html = hotel_browser.get("/panel").text
-    hero = html.split('class="hero-rec"', 1)[1].split("</section>", 1)[0]
+    hero = html.split('class="answer-row"', 1)[1].split("</section>", 1)[0]
     assert "/aksiyon" not in hero and "Uyguladım" not in hero
     assert any(s in hero for s in ("Uygulandı", "Kısmen uygulandı", "Uygulanmadı", "Henüz gözlenmedi"))
 
@@ -113,6 +113,6 @@ def test_dashboard_does_not_claim_prices_are_right_when_unobserved(hotel_browser
         return {**real(*a, **kw), "focus": [], "action_counts": {"raise": 0, "lower": 0, "hold": 0}}
 
     monkeypatch.setattr(analytics, "hotel_dashboard", unobserved)
-    # ufuk verisi (JSON) fiyatı gözlenen gecelerin kendi gerekçelerini taşır; burada yalnız ekrandaki özet sınanır
+    # cephe verisi (JSON) fiyatı gözlenen gecelerin kendi gerekçelerini taşır; burada yalnız ekrandaki özet sınanır
     html = re.sub(r'<script type="application/json".*?</script>', "", hotel_browser.get("/panel").text, flags=re.S)
     assert "yerinde" not in html and "henüz gözlenmedi" in html

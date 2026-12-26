@@ -34,9 +34,9 @@ def test_focus_list_is_short_and_actionable(db, demo_hotel):
 
 def test_dashboard_leads_with_what_to_do(hotel_browser):
     html = hotel_browser.get("/panel").text
-    assert "Önce bunlara bakın" in html and 'class="hero-headline"' in html
+    assert "Önce bunlara bakın" in html and 'data-f="why"' in html
     assert "Normalde beklenen" in html
-    hero_end = html.index("</section>", html.index('class="hero-rec"'))
+    hero_end = html.index("</section>", html.index('class="answer-row"'))
     assert html.index("Önce bunlara bakın") > hero_end
     assert html.index("Önce bunlara bakın") < html.index("Doluluk: siz ve rakipleriniz")
 
@@ -57,5 +57,5 @@ def test_detail_shows_action_and_expected_occupancy(hotel_browser):
     html = hotel_browser.get("/panel/oneriler").text
     sid = re.search(r"/panel/oneriler/(\d+)\"", html).group(1)
     detail = hotel_browser.get(f"/panel/oneriler/{sid}").text
-    assert 'class="hero-headline"' in detail and "badge" in detail
+    assert 'class="why"' in detail and "badge" in detail
     assert "Bu tarihte beklenen" in detail

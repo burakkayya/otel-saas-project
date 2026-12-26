@@ -48,8 +48,9 @@ class Settings:
     scheduler_enabled: bool = field(default_factory=lambda: _bool("SCHEDULER_ENABLED", False))
     secure_cookies: bool = field(default_factory=lambda: _bool("SECURE_COOKIES", False))
 
-    # Pilot bölgeler
-    pilot_provinces: tuple[str, ...] = ("Muğla", "Antalya")
+    # Abonesi olmasa da taranan iller; abonesi olan iller kendiliğinden eklenir (bkz. services/regions.py).
+    # Boşsa demo modunda demo illeri, canlı modda LITEAPI_CITIES illeri (o da boşsa Muğla ve Antalya) taranır.
+    scan_provinces_raw: str = field(default_factory=lambda: os.getenv("SCAN_PROVINCES", ""))
 
     # Tarama ufku (kaç gün ileriye fiyat çekilecek)
     horizon_days: int = field(default_factory=lambda: int(os.getenv("HORIZON_DAYS", "60")))

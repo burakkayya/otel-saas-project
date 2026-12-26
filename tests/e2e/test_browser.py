@@ -106,7 +106,7 @@ def open_details(page) -> None:
 
 def test_landing_and_pricing(page):
     page.go("/")
-    assert "Bilin" in page.page.inner_text("h1")
+    assert "Türkiye" in page.page.inner_text("h1")
     page.page.click("text=Paketler")
     page.page.wait_for_load_state("networkidle")
     assert page.page.locator(".plan").count() >= 3
@@ -184,23 +184,42 @@ def test_account_menu_keyboard(browser, server):
     ctx.close()
 
 
-def test_horizon_scrubber(page):
-    """Ufuk: ok tuşu sonraki geceye geçer, fiyat ve gerekçe bağlantısı değişir; "Bu geceye dön" başa alır."""
+def test_facade_picks_nights_and_rooms(page):
+    """Cephe: pencereye tıklamak ya da ok tuşu geceyi değiştirir; oda seçince bütün pencereler o odaya geçer."""
     page.login("otel@otelradar.local", "Demo1234!")
     p = page.page
-    link = lambda: p.get_attribute("[data-hz=link]", "href")  # noqa: E731
-    first = link()
-    p.focus(".hz-range")
+    link = lambda: p.get_attribute("[data-f=link]", "href")  # noqa: E731
+    first, wins = link(), p.locator(".win")
+    assert wins.count() >= 14 and wins.nth(0).get_attribute("aria-pressed") == "true"
+    p.focus(".win[aria-pressed=true]")
     p.keyboard.press("ArrowRight")
     p.keyboard.press("ArrowRight")
-    assert link() != first and p.locator("[data-hz=back]").is_visible()
-    assert "öneri €" in p.get_attribute(".hz-range", "aria-valuetext")
-    p.click("[data-hz=back]")
+    assert link() != first and wins.nth(2).get_attribute("aria-pressed") == "true"
+    assert p.inner_text("[data-f=price]") == wins.nth(2).locator("b").inner_text()
+    assert p.inner_text("[data-f=sum] tr:last-child td:first-child") == "Önerilen fiyat"
+    wins.nth(0).click()
     assert link() == first
-    rooms = p.locator("[data-hz-room]")
+    rooms = p.locator("[data-room]")
     if rooms.count() > 1:
         rooms.nth(1).click()
         assert link() != first and rooms.nth(1).get_attribute("aria-pressed") == "true"
+    p.click("[data-wall='1']")
+    p.wait_for_timeout(700)
+    assert p.evaluate("document.querySelector('.wall-row').scrollLeft") > 100
+    assert not page.errors, page.errors
+
+
+def test_landing_map_switches_place_and_night(page):
+    """Tanıtım haritası: yer seçince harita ve fiyatlar, gece seçince fiyat ve açıklama değişir."""
+    page.go("/")
+    p = page.page
+    before = p.inner_text("[data-t=me]")
+    p.click("[data-night='0']")
+    assert p.locator("[data-night='0']").get_attribute("aria-current") == "true" and p.inner_text("[data-t=me]") != before
+    p.click("[data-place]:has-text('Uludağ')")
+    p.wait_for_selector("[data-place][aria-current]:has-text('Uludağ')")
+    assert "uludag" in p.get_attribute("[data-day] img", "src") and "yer=uludag" in p.url
+    assert "Uludağ" in p.inner_text(".rivals")
     assert not page.errors, page.errors
 
 
@@ -218,9 +237,9 @@ def test_registration_in_browser(page):
     page.go("/kayit")
     page.page.fill("#hotel_name", "Tarayıcı Test Oteli")
     page.page.select_option("#province", "Antalya")
-    options = page.page.eval_on_selector_all("#district option", "els => els.map(e => e.textContent)")
+    options = page.page.eval_on_selector_all("#district-list option", "els => els.map(e => e.value)")
     assert "Belek" in options
-    page.page.select_option("#district", "Belek")
+    page.page.fill("#district", "Belek")
     page.page.fill("#full_name", "Tarayıcı Testçi")
     page.page.fill("#email", "tarayici@test.local")
     page.page.check("input[name=kvkk]")
@@ -261,10 +280,10 @@ def test_dashboard_details_open_on_demand(browser, server):
     ctx = browser.new_context(viewport={"width": 1280, "height": 900})
     p = Page(ctx.new_page(), server)
     p.login("otel@otelradar.local", "Demo1234!")
-    assert charts_drawn(p.page) == 0 and not p.page.locator("#dash-price").is_visible()
+    assert charts_drawn(p.page) == 0 and not p.page.locator("canvas[data-source='dash-price']").is_visible()
     p.page.click("summary:has-text('Önümüzdeki 60 gün')")
     p.page.wait_for_timeout(300)
-    assert p.page.locator("#dash-price").is_visible() and charts_drawn(p.page) == 1
+    assert p.page.locator("canvas[data-source='dash-price']").is_visible() and charts_drawn(p.page) == 1
     assert not p.errors, p.errors
     ctx.close()
 
@@ -276,7 +295,7 @@ def test_landing_start_form_leads_to_registration(browser, server):
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(server + "/")
-    assert page.locator(".hz-stage svg").is_visible()
+    assert page.locator(".land-map img").last.is_visible()
     page.fill("#otel-ust", "Deniz Feneri Butik Otel")
     page.click(".landing-hero .start-form button")
     page.wait_for_url("**/kayit?otel=*")

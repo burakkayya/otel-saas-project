@@ -22,13 +22,9 @@
 {% endif %}
 {% set here = namespace(tabs=[], label="") %}
 {% for ic, label, tabs in nav %}{% if active in tabs|map(attribute=0)|list %}{% set here.tabs = tabs %}{% set here.label = label %}{% endif %}{% endfor %}
-{# Her bölümün göğü ayrı bir saattir: sıra ana menü sırasıyla aynıdır #}
-{% set tones = ['dusk', 'noon', 'dawn', 'blue', 'noon', 'night'] if admin else ['dusk', 'blue', 'noon', 'dawn', 'night'] %}
-{% set pos = namespace(i=0) %}{% for ic, label, tabs in nav %}{% if label == here.label %}{% set pos.i = loop.index0 %}{% endif %}{% endfor %}
 {% set width = self.content_class()|trim %}
 <div class="app">
-  <div class="sky sky-{{ tones[pos.i] }} {% block sky_class %}{% endblock %}">
-    <div class="sky-bg" aria-hidden="true">{{ ui.ridge() }}</div>
+  <div class="top">
     {% if impersonating %}
     <div class="imp-banner">{{ ui.icon('eye') }}<span>Yönetici görünümü: <b>{{ hotel.name }}</b> panelini görüntülüyorsunuz.</span>
       <form method="post" action="/admin/panel-cik">{{ ui.csrf() }}<button class="btn sm" type="submit">Yönetime dön</button></form></div>
@@ -43,6 +39,7 @@
         {% endfor %}
       </nav>
       <div class="shell-end">
+        {% if last_scan %}<span class="scan-time" title="{{ last_scan|dt('datetime') }}">Son tarama {{ last_scan|dt('clock') }}</span>{% endif %}
         {% if not admin %}<a class="icon-btn bell" href="/panel/bildirimler" aria-label="Bildirimler{% if unread %}, {{ unread }} okunmamış{% endif %}"{% if active == 'notifications' %} aria-current="page"{% endif %}>{{ ui.icon('bell') }}{% if unread %}<span class="count">{{ unread }}</span>{% endif %}</a>{% endif %}
         {% set who = hotel.name if (hotel and not admin) else 'Yönetim' %}
         <details class="menu user-menu"><summary aria-label="{{ who }}, hesap menüsü">{{ ui.avatar(who, 'sm') }}<span>{{ who }}</span></summary>
@@ -54,6 +51,11 @@
           </div></details>
       </div>
     </header>
+  </div>
+  {# Sayfa başlığının arkasında otelin gerçek çevresi durur; yönetimde ve konumu bilinmeyen otelde ülke haritası #}
+  {% set near = hotel and not admin and map_covers(hotel.lat, hotel.lng) %}
+  <div class="head-band {% block head_class %}{% endblock %}">
+    {% if 'plain' not in self.head_class() %}<div class="head-map" aria-hidden="true"><img src="{{ '/panel/harita.svg?v=' ~ hotel.lat ~ ',' ~ hotel.lng if near else '/harita/ulke-cizgi.svg?v=2' }}" alt="">{% if near %}<i></i>{% endif %}</div>{% endif %}
     <div class="page-head {{ width }}">
       <div class="title"><h1>{% block page_title %}{% endblock %}</h1>{% block crumbs %}{% endblock %}</div>
       <div class="actions">{% block top_actions %}{% endblock %}</div>
@@ -63,8 +65,9 @@
       </nav>
       {% endif %}
     </div>
-    {% block hero %}{% endblock %}
+    {% if 'plain' not in self.head_class() %}{{ ui.map_credit() }}{% endif %}
   </div>
+  {% block hero %}{% endblock %}
   <main class="content {% block content_class %}{% endblock %}" id="icerik">
     {{ ui.flashes(flashes) }}
     {% block content %}{% endblock %}

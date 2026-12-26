@@ -12,7 +12,7 @@
 {% call ui.more("Ortam", "Demo veri" if is_demo else "Canlı API") %}
   <dl class="kv"><dt>Veri modu</dt><dd>{{ 'Demo (sentetik veri)' if is_demo else 'Canlı API' }}</dd><dt>Veritabanı</dt><dd>{{ db_kind }}</dd>
       <dt>Ortam</dt><dd>{{ settings.environment }}</dd><dt>Zamanlayıcı</dt><dd>{{ 'Uygulama içinde açık' if settings.scheduler_enabled else 'Kapalı (worker servisi kullanın)' }}</dd>
-      <dt>Pilot bölgeler</dt><dd>{{ settings.pilot_provinces|join(', ') }}</dd><dt>API belgeleri</dt><dd><a href="/api/docs">/api/docs</a></dd></dl>
+      <dt>Taranan iller</dt><dd>{{ provinces|join(', ') }}</dd><dt>API belgeleri</dt><dd><a href="/api/docs">/api/docs</a></dd></dl>
 {% endcall %}
 {% call ui.more("API anahtarları", "Demo veri kullanılıyor" if is_demo else (keys.values()|select|list|length ~ " / " ~ keys|length ~ " tanımlı")) %}
   <ul class="list">{% for k, ok in keys.items() %}<li><span style="flex:1">{{ k }}</span>{% if ok %}<span class="badge good">Tanımlı</span>{% elif is_demo %}<span class="badge warn">Demo veri</span>{% else %}<span class="badge bad">Eksik</span>{% endif %}</li>{% endfor %}</ul>

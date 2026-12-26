@@ -1,6 +1,5 @@
 {% extends "partials/public_layout.html" %}
 {% block title %}{{ title }}{% endblock %}
-{% block sky_class %}sky-night{% endblock %}
 {% block content %}
 {% set home = ('/admin' if user.role == 'admin' else '/panel') if user else '/' %}
 <div class="error-page"><div>

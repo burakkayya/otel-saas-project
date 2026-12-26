@@ -33,6 +33,7 @@ from app.services.pricing import generate_for_hotel
 from app.services.providers import ProviderBundle, UsageTracker, get_providers
 from app.services.providers.base import HotelInfo
 from app.services.roi import estimate_did
+from app.services.regions import active_provinces
 from app.services.room_mapping import map_room
 from app.services.uptake import record_uptake
 
@@ -172,7 +173,7 @@ def scan_scope_hotels(db: Session) -> list[Hotel]:
         if not ids:
             return []
         return list(db.execute(select(Hotel).where(Hotel.id.in_(ids))).scalars())
-    return list(db.execute(select(Hotel).where(Hotel.is_active.is_(True), Hotel.province.in_(settings.pilot_provinces))).scalars())
+    return list(db.execute(select(Hotel).where(Hotel.is_active.is_(True), Hotel.province.in_(active_provinces(db)))).scalars())
 
 
 def notify_big_moves(db: Session, hotel: Hotel, suggestions: list[PriceSuggestion], threshold: float = 12.0) -> int:
@@ -196,7 +197,10 @@ def job_daily(db: Session, today: date | None = None, tracker: UsageTracker | No
     tracker = tracker or UsageTracker()
     providers = get_providers(tracker)
     infos: dict[str, HotelInfo] = {}
-    for prov in settings.pilot_provinces:
+    if hasattr(providers.rates, "add_city"):  # abonenin ilçesi varsayılan listede yoksa çevresi de taransın
+        for h in subscriber_hotels(db):
+            providers.rates.add_city(h.province, h.district)
+    for prov in active_provinces(db):
         for info in providers.rates.list_hotels(prov):
             infos[info.source_id] = info
             upsert_hotel(db, info, providers)
@@ -209,7 +213,7 @@ def job_daily(db: Session, today: date | None = None, tracker: UsageTracker | No
     db.execute(delete(RateSnapshot).where(RateSnapshot.observed_at == observed, RateSnapshot.room_type_id.in_(rt_ids)))
     db.execute(delete(InventoryEvent).where(InventoryEvent.observed_at == observed, InventoryEvent.room_type_id.in_(rt_ids)))
     n = ingest_rates(db, providers, hotels, stays, observed, infos)
-    for prov in settings.pilot_provinces:
+    for prov in active_provinces(db):
         refresh_demand(db, providers.demand, prov, today - timedelta(days=7), today + timedelta(days=horizon), providers.mode)
     sugg = 0
     for h in subscriber_hotels(db):
@@ -232,7 +236,7 @@ def job_demand(db: Session, today: date | None = None, tracker: UsageTracker | N
     providers = get_providers(tracker)
     horizon = int(get_setting(db, "horizon_days", settings.horizon_days))
     n = 0
-    for prov in settings.pilot_provinces:
+    for prov in active_provinces(db):
         n += refresh_demand(db, providers.demand, prov, today - timedelta(days=7), today + timedelta(days=horizon), providers.mode)
     tracker.flush(db, today)
     return n, f"{n} gün için talep skoru güncellendi."

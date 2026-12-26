@@ -6,12 +6,12 @@
 <form method="post" action="/panel/rakipler/yeniden-hesapla" data-confirm="Rakip seti yeniden hesaplansın mı? Elle eklediğiniz rakipler korunur.">{{ ui.csrf() }}<button type="submit">{{ ui.icon('refresh') }}Listeyi yeniden oluştur</button></form>
 {% endcall %}{% endblock %}
 {% block content %}
-<div class="panel comp-panel">
+<div class="panel comp-panel{{ " no-map" if not area }}">
   <div class="comp-list-wrap">
     <div class="panel-head"><div><h2>{{ comps|length }} rakip</h2><p>Gerçek rakibiniz mi? Onaylayın ya da çıkarın.</p></div></div>
     <ul class="comp-list">
       {% for c in comps %}{% set h = c.competitor %}
-      <li><span class="n {{ 'manual' if c.is_manual }}">{{ c.rank }}</span>
+      <li data-rival="{{ c.rank }}"><span class="n {{ 'manual' if c.is_manual }}">{{ c.rank }}</span>
         <div class="who"><b>{{ h.name }}</b><span>{{ c.distance_km|num(1) }} km{% if h.star_rating %}, {{ h.star_rating }} yıldız{% endif %}</span></div>
         <span class="price">{{ avg.get(h.id)|eur }}</span>
         <div class="acts">
@@ -23,7 +23,18 @@
     </ul>
     <p class="note pad">Fiyat, önümüzdeki 14 günün standart oda ortalamasıdır. Sizinki {{ avg.get(hotel.id)|eur }}.</p>
   </div>
-  {% if radar.points %}<div class="comp-radar">{{ ui.radar(radar, hotel.name) }}<p class="note">Oteliniz ortada. Numaralar listedeki rakipler.</p></div>{% endif %}
+  {% if area %}
+  <div class="map comp-map" role="img" aria-label="{{ hotel.name }} ortada, çevresinde {% for p in area.points %}{{ p.rank }}: {{ p.name }}, {{ p.km|num(1) }} km{{ '; ' if not loop.last }}{% endfor %}">
+    <div class="map-plane" style="--px:{{ area.w // 2 }};--py:{{ area.h // 2 }};--w:{{ area.w }};--h:{{ area.h }}">
+      <img src="/panel/harita.svg?tur=gun&olcek={{ area.scale|int }}&v={{ hotel.lat }},{{ hotel.lng }}" alt="" width="{{ area.w }}" height="{{ area.h }}">
+      {% for l in area.labels %}<span class="map-lbl" style="--x:{{ l.x }};--y:{{ l.y }}">{{ l.name }}</span>{% endfor %}
+      {% for km, px in area.rings %}<i class="ring" style="--r:{{ px }}"><small>{{ km|num(1 if km < 1 else 0) }} km</small></i>{% endfor %}
+      {% for p in area.points %}<b class="dot-pin{{ ' manual' if p.manual }}{{ ' far' if p.far }}" data-pin="{{ p.rank }}" style="--x:{{ p.x }};--y:{{ p.y }}" title="{{ p.name }}, {{ p.km|num(1) }} km{{ ' (haritanın dışında)' if p.far }}">{{ p.rank }}</b>{% endfor %}
+      <b class="dot-pin me" style="--x:0;--y:0">Siz</b>
+    </div>
+    {{ ui.map_credit() }}
+  </div>
+  {% endif %}
 </div>
 
 <div class="more-group">

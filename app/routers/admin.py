@@ -41,6 +41,7 @@ from app.services.demand import demand_map
 from app.services.market import category_price_by_hotel, subscriber_hotels
 from app.services.pipeline import JOBS, get_setting, run_job, set_setting
 from app.services.pricing import DEFAULT_WEIGHTS, MODEL_VERSION, load_weights
+from app.services.regions import ALL_PROVINCES, active_provinces
 from app.services.roi import estimate_did
 from app.services.room_mapping import REVIEW_THRESHOLD
 from app.services.uptake import uptake_stats
@@ -62,7 +63,7 @@ def dashboard(request: Request, user: User = Depends(require_admin), db: Session
         up = uptake_stats(db, h.id, days=30)
         bt = db.get(AppSetting, f"backtest:{h.id}")
         subs.append({"hotel": h, "uptake": up["rate"], "backtest": (bt.value or {}).get("summary") if bt else None})
-    return render(request, "admin/dashboard.html", **actx(user, "dashboard", ov=ov, subs=subs,
+    return render(request, "admin/dashboard.html", **actx(user, "dashboard", ov=ov, subs=subs, pins=analytics.province_pins(ov["by_province"]),
                                                             accuracy=compset_accuracy(db)))
 
 
@@ -85,7 +86,7 @@ def hotels(request: Request, q: str = "", il: str = "", abone: str = "", sayfa: 
                            .offset(pg["offset"]).limit(pg["per_page"])).scalars())
     rt_counts = dict(db.execute(select(RoomType.hotel_id, func.count()).group_by(RoomType.hotel_id)).all())
     return render(request, "admin/hotels.html", **actx(user, "hotels", rows=rows, pg=pg, q=q, il=il, abone=abone,
-                                                         rt_counts=rt_counts, provinces=settings.pilot_provinces))
+                                                         rt_counts=rt_counts, provinces=active_provinces(db)))
 
 
 @router.get("/oteller/{hotel_id}")
@@ -509,23 +510,24 @@ def impact_run(hotel_id: int, request: Request, user: User = Depends(require_adm
 
 # --------------------------------------------------------------------------- talep
 @router.get("/talep")
-def demand(request: Request, il: str = "Muğla", user: User = Depends(require_admin), db: Session = Depends(get_db)):
-    if il not in settings.pilot_provinces:
-        il = settings.pilot_provinces[0]
+def demand(request: Request, il: str = "", user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    provinces = active_provinces(db)
+    if il not in provinces:
+        il = "Muğla" if "Muğla" in provinces or not provinces else provinces[0]
     today = date.today()
     dm = demand_map(db, il, today - timedelta(days=30), today + timedelta(days=90))
     events = list(db.execute(select(Event).where(Event.province == il, Event.end_date >= today - timedelta(days=30))
                              .order_by(Event.start_date)).scalars())
     last = db.execute(select(func.max(DemandSignal.updated_at)).where(DemandSignal.province == il)).scalar()
     return render(request, "admin/demand.html", **actx(user, "demand", dm=dm, events=events, il=il,
-                                                         provinces=settings.pilot_provinces, last=last))
+                                                         provinces=provinces, last=last))
 
 
 @router.post("/talep/etkinlik", dependencies=[Depends(csrf_protect)])
 def event_create(request: Request, province: str = Form(...), name: str = Form(...), category: str = Form("festivals"),
                  start_date: date = Form(...), end_date: date = Form(...), impact: int = Form(50), district: str = Form(""),
                  user: User = Depends(require_admin), db: Session = Depends(get_db)):
-    if end_date < start_date or not 0 <= impact <= 100 or province not in settings.pilot_provinces:
+    if end_date < start_date or not 0 <= impact <= 100 or province not in ALL_PROVINCES:
         return redirect(f"/admin/talep?il={province}", request, "Etkinlik bilgileri geçersiz.", "error")
     db.add(Event(province=province, district=district or None, name=name.strip(), category=category, start_date=start_date,
                  end_date=end_date, impact=impact, source="manual"))
@@ -592,7 +594,7 @@ def system(request: Request, user: User = Depends(require_admin), db: Session = 
                       m.RoiEstimate, m.DemandSignal, m.Event, m.User, m.Subscription, m.ApiUsage, m.AuditLog):
         counts[model_cls.__tablename__] = db.execute(select(func.count()).select_from(model_cls)).scalar()
     return render(request, "admin/system.html", **actx(
-        user, "system", counts=counts, keys=settings.configured_keys(), scan_scope=get_setting(db, "scan_scope", "all"),
+        user, "system", counts=counts, provinces=active_provinces(db), keys=settings.configured_keys(), scan_scope=get_setting(db, "scan_scope", "all"),
         horizon=get_setting(db, "horizon_days", settings.horizon_days),
         db_kind="PostgreSQL" if not settings.is_sqlite else "SQLite"))
 

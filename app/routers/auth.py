@@ -7,12 +7,11 @@ from fastapi import APIRouter, Depends, Form, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.config import settings
 from app.db import get_db
 from app.models import Hotel, Plan, User, utcnow
 from app.security import login_limiter, password_problems, verify_password
 from app.services.onboarding import complete_registration, find_candidates
-from app.services.providers.demo import DISTRICTS
+from app.services.regions import ALL_PROVINCES, SCAN_CITIES
 from app.web import audit, csrf_protect, current_user, redirect, render
 
 router = APIRouter()
@@ -66,8 +65,7 @@ def logout(request: Request):
 
 def _register_ctx(db: Session, **extra) -> dict:
     plans = list(db.execute(select(Plan).where(Plan.is_active.is_(True)).order_by(Plan.sort_order)).scalars())
-    districts = {p: [d["name"] for d in ds] for p, ds in DISTRICTS.items()}
-    return {"plans": plans, "provinces": list(settings.pilot_provinces), "districts": districts, **extra}
+    return {"plans": plans, "provinces": ALL_PROVINCES, "districts": SCAN_CITIES, **extra}
 
 
 @router.get("/kayit")
@@ -94,8 +92,8 @@ def register(
     errors = []
     if len(form["hotel_name"]) < 3:
         errors.append("Otel adı en az 3 karakter olmalı.")
-    if province not in settings.pilot_provinces:
-        errors.append("Şu anda yalnızca Muğla ve Antalya bölgelerinde hizmet veriyoruz.")
+    if province not in ALL_PROVINCES:
+        errors.append("Listeden bir il seçin.")
     if not EMAIL_RE.match(form["email"]):
         errors.append("Geçerli bir e-posta adresi girin.")
     elif db.execute(select(User).where(User.email == form["email"])).scalar_one_or_none():

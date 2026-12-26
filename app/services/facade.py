@@ -1,0 +1,116 @@
+"""Bugün ekranının verisi: her pencere bir gece. Metinler burada hazırlanır; sunucu ilk geceyi, tarayıcı diğerlerini aynı metinle gösterir."""
+from __future__ import annotations
+
+from datetime import date
+
+FIRST = 14  # başlıkta sayılan geceler
+MUCH = 15   # yüzde: bundan büyük artış ayrı renkle gösterilir
+MONTHS = ("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık")
+DAYS = ("Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar")
+SHORT = ("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz")
+CONFIDENCE = {"high": "Yüksek güven", "medium": "Orta güven"}
+OUTCOME = {"applied": "Uygulandı", "partial": "Kısmen uygulandı", "not_applied": "Uygulanmadı"}
+DO = {"raise": "fiyatınızı yükseltin", "lower": "fiyatınızı indirin", "hold": "fiyatınızı koruyun"}
+
+
+def eur(v: float) -> str:
+    return f"{'−' if round(v) < 0 else ''}€{abs(round(v)):,}".replace(",", ".")
+
+
+def signed(v: int) -> str:
+    return f"{'+' if v > 0 else '−'}€{abs(v):,}".replace(",", ".")
+
+
+def price_sum(rationale: dict | None, suggested: float) -> list[list[str]]:
+    """Rakiplerin ortasından önerilen fiyata toplama tablosu. Her satır yuvarlanmış ara toplamların farkıdır; satırlar tam tutar."""
+    r = rationale or {}
+    total = ["Önerilen fiyat", eur(suggested)]
+    if not r.get("comp_median"):
+        return [total]
+    median = float(r["comp_median"])
+    anchor = float(r.get("anchor_price") or median)
+    adj = r.get("adjustments_pct") or {}
+    demand = anchor * sum(float(adj.get(k) or 0) for k in ("pace", "occupancy", "compression", "demand", "inventory")) / 100
+    season = anchor * float(adj.get("season") or 0) / 100
+    if float(r.get("season_coef") or 1) < .8 and not r.get("clamped"):  # ölü sezonda fiyat tabana yaklaştırılır: bu da mevsim etkisi
+        season = float(suggested) - anchor - demand
+    last = {"floor": "En düşük fiyat sınırınız", "ceiling": "En yüksek fiyat sınırınız"}.get(r.get("clamped"), "Sınırlar ve yuvarlama")
+    steps = (("Sizin alışılmış fiyat düzeyiniz", anchor), ("Talep ve doluluk", anchor + demand),
+             ("Mevsim", anchor + demand + season), (last, float(suggested)))
+    rows, cur, carry = [["Rakiplerinizin ortası", eur(median)]], round(median), 0
+    for label, value in steps:
+        delta = round(value) - cur
+        if abs(delta) == 1 and label != last:  # bir avroluk satır bilgi taşımaz; sonraki satıra eklenir
+            carry = delta
+            continue
+        if delta:
+            rows.append([label, signed(delta)])
+        cur, carry = cur + delta, 0
+    if carry and round(float(suggested)) != cur:
+        rows.append([last, signed(round(float(suggested)) - cur)])
+    return [*rows, total]
+
+
+def heading(d: date, today: date, action: str, known: bool) -> str:
+    """Ne yapılacağını söyleyen başlık; bugünkü fiyat bilinmiyorsa yalnız öneriyi duyurur."""
+    if d == today:
+        return f"Bu gece {DO[action]}" if known else "Bu gece için önerilen fiyat"
+    return f"{long_date(d)}: {DO[action] if known else 'önerilen fiyat'}"
+
+
+def now_text(own: float | None, suggested: float, action: str) -> str:
+    """Büyük fiyatın altındaki satır. Fiyat korunuyorsa büyük yazılan şu anki fiyattır; öneri burada söylenir."""
+    if own is None:
+        return "Şu anki fiyatınız henüz gözlenmedi"
+    if action != "hold":
+        return f"Şu an {eur(own)}"
+    return "Önerimiz de bu" if round(own) == round(suggested) else f"Önerimiz {eur(suggested)}, fark küçük"
+
+
+def long_date(d: date) -> str:
+    return f"{d.day} {MONTHS[d.month - 1]} {DAYS[d.weekday()]}"
+
+
+def night(row: dict, today: date) -> dict:
+    """Bir gecenin penceresi ve okunacak metinleri. c: pencerenin görünüşü (raise, hot, lower, shut ya da boş)."""
+    d, own, act = row["date"], row["own"], row["action"]
+    known = own is not None
+    price = own if known and act == "hold" else row["suggested"]
+    look = "shut" if not known else "hot" if act == "raise" and (row["change"] or 0) > MUCH else "" if act == "hold" else act
+    when = long_date(d)
+    now = now_text(own, row["suggested"], act)
+    status = row["outcome"].status if row["outcome"] else ""
+    return {
+        "i": row["id"], "c": look, "d": f"{d.day} {SHORT[d.weekday()]}", "p": eur(price), "n": now,
+        "h": heading(d, today, act, known),
+        "y": row["headline"] or "", "g": CONFIDENCE.get(row["confidence"], "Düşük güven"), "o": OUTCOME.get(status, "Henüz gözlenmedi"),
+        "l": f"{when}, {'önerilen ' if act != 'hold' or not known else ''}{eur(price)}. {now}",
+        "m": price_sum(row["rationale"], row["suggested"]),
+    }
+
+
+def title(rows: list[dict]) -> str:
+    seen = [r for r in rows[:FIRST] if r["own"] is not None]
+    if not seen:
+        return "Şu anki fiyatınız henüz gözlenmedi"
+    change = sum(r["action"] in ("raise", "lower") for r in seen)
+    n = min(FIRST, len(rows))
+    if change == n > 1:
+        return f"Önümüzdeki {n} gecenin hepsinde fiyat değişmeli"
+    return f"{n} gecenin {change} tanesinde fiyat değişmeli" if change else f"Önümüzdeki {n} gecede fiyatınız uygun"
+
+
+def build(rows: list[dict], today_row: dict | None) -> list[dict]:
+    """Kategori başına ilk oda tipinin geceleri, ana oda önde."""
+    if not today_row:
+        return []
+    rooms: dict[str, dict] = {}
+    for r in rows:
+        rt = r["room_type"]
+        room = rooms.setdefault(rt.category, {"id": rt.id, "name": rt.raw_name, "rows": []})
+        if room["id"] == rt.id:
+            room["rows"].append(r)
+    today = today_row["date"]
+    # bu gece önerisi olmayan oda gösterilmez: ilk pencere her odada bugündür
+    shown = sorted((r for r in rooms.values() if r["rows"][0]["date"] == today), key=lambda r: r["id"] != today_row["room_type"].id)
+    return [{"name": r["name"], "title": title(r["rows"]), "nights": [night(x, today) for x in r["rows"]]} for r in shown]

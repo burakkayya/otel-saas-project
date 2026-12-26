@@ -60,12 +60,11 @@ def test_welcome_steps_follow_real_actions(hotel_browser, db, demo_hotel):
 
 
 def test_dashboard_tonight_for_all_room_types(hotel_browser, demo_hotel):
-    """Birden çok oda kategorisi olan otelde panel, bu gecenin önerisini her kategori için gösterir (ana oda üstte, diğerleri şeritte)."""
+    """Birden çok oda kategorisi olan otelde panel, bütün kategorilerin gecelerini gösterir (ana oda açık, diğerleri düğmelerde)."""
     cats = {rt.category for rt in demo_hotel.room_types}
     html = hotel_browser.get("/panel").text
     if len(cats) > 1:
-        assert 'class="tonight-strip"' in html
-        assert html.count('class="tonight-item') >= len(cats) - 1
+        assert html.count("data-room=") >= len(cats) - 1
 
 
 def test_market_grid_row_headers(hotel_browser):

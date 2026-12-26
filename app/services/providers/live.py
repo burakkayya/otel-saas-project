@@ -21,6 +21,7 @@ from app.services.providers.base import (
     ProviderError,
     RateItem,
 )
+from app.services.regions import PROVINCES, flight_routes, scan_cities
 
 Recorder = Callable[..., None]
 
@@ -60,12 +61,6 @@ class _Base:
 
 
 # --------------------------------------------------------------------------- LiteAPI (Nuitee)
-LITEAPI_DEFAULT_CITIES = {
-    "Muğla": ["Bodrum", "Marmaris", "Fethiye", "Dalaman", "Datça", "Köyceğiz", "Milas", "Ortaca"],
-    "Antalya": ["Antalya", "Alanya", "Kemer", "Belek", "Side", "Manavgat", "Kaş", "Kalkan"],
-}
-
-
 def parse_city_map(raw: str) -> dict[str, list[str]]:
     """'Muğla:Bodrum,Marmaris;Antalya:Kemer' -> {"Muğla": ["Bodrum", "Marmaris"], "Antalya": ["Kemer"]}"""
     out: dict[str, list[str]] = {}
@@ -145,7 +140,8 @@ class LiteApiHotelClient(_Base):
             raise ProviderError("LITEAPI_KEY tanımlı değil")
         self.headers = {"X-API-Key": api_key, "accept": "application/json"}
         self.sandbox = api_key.startswith("sand")
-        self.cities = cities or LITEAPI_DEFAULT_CITIES
+        self.cities = cities  # boşsa il başına varsayılan ilçeler (regions.scan_cities)
+        self.extra_cities: dict[str, list[str]] = {}
         self.max_per_city = max_per_city
         # Kalan oda merdiveni: aynı oda tipinden 2, 3, 5, 8 oda istenir; teklifin kesildiği yer kalan oda alt sınırıdır.
         self.room_ladder = tuple(sorted(n for n in room_ladder if n > 1))
@@ -154,9 +150,14 @@ class LiteApiHotelClient(_Base):
         self._known: list[str] = []
         self._cache: dict[date, dict[str, list[RateItem]]] = {}
 
+    def add_city(self, province: str, city: str | None) -> None:
+        """Varsayılan listede olmayan ilçeyi (abonenin ilçesi) taramaya ekler; elle verilen harita değiştirilmez."""
+        if not self.cities and city and city not in scan_cities(province) + self.extra_cities.get(province, []):
+            self.extra_cities.setdefault(province, []).append(city)
+
     def list_hotels(self, province: str) -> list[HotelInfo]:
         out: list[HotelInfo] = []
-        for city in self.cities.get(province, []):
+        for city in self.cities.get(province, []) if self.cities else scan_cities(province) + self.extra_cities.get(province, []):
             limit = 1000 if self.hotel_ids else self.max_per_city
             data = self._request("GET", f"{self.BASE}/data/hotels", "data/hotels", headers=self.headers,
                                  params={"countryCode": "TR", "cityName": city, "limit": limit})
@@ -349,6 +350,9 @@ class LiteApiWithGoogleRates:
         self._cal_loaded = False
         self.ratio: float | None = None
 
+    def add_city(self, province: str, city: str | None) -> None:
+        self.lite.add_city(province, city)
+
     def list_hotels(self, province: str) -> list[HotelInfo]:
         infos = self.lite.list_hotels(province)
         for i in infos:
@@ -420,7 +424,7 @@ class TravelpayoutsClient(_Base):
             return {}
         months = sorted({d.replace(day=1) for d in dates})
         ratios: dict[date, list[float]] = {}
-        for origin, dest in self.ROUTES.get(province, []):
+        for origin, dest in self.ROUTES.get(province) or flight_routes(province):
             fares: dict[date, float] = {}
             for m in months:
                 data = self._request("GET", self.URL, "month-matrix", headers=self.headers, params={
@@ -461,7 +465,9 @@ class PredictHQClient(_Base):
         self.headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
 
     def events(self, province: str, start: date, end: date) -> list[EventInfo]:
-        lat, lng, radius = self.CENTERS.get(province, (37.0, 28.2, "80km"))
+        if province not in self.CENTERS and province not in PROVINCES:
+            return []
+        lat, lng, radius = self.CENTERS.get(province) or (*PROVINCES[province][:2], "60km")
         out: list[EventInfo] = []
         url = "https://api.predicthq.com/v1/events/"
         params: dict | None = {

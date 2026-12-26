@@ -1,46 +1,36 @@
 {% extends "partials/app_layout.html" %}
 {% block title %}Bugün{% endblock %}
-{% block page_title %}Bugün{% endblock %}
-{% block crumbs %}<div class="crumbs">{{ today()|dt('long') }}</div>{% endblock %}
-{% block sky_class %}{% if data.today_row %}has-hero{% endif %}{% endblock %}
-{% block hero %}{% set t = data.today_row %}{% if t %}
-<section class="hero-rec" data-horizon="ufuk-veri" aria-label="Bu gecenin önerisi">
-  <div class="hz-heat"></div>
-  <div class="hz-copy">
-    <div>
-      <h2 class="hero-do" data-hz="do">{% if t.own and t.action == 'lower' %}Bu gece fiyatınızı indirin{% elif t.own and t.action == 'raise' %}Bu gece fiyatınızı yükseltin{% elif t.own %}Bu gece fiyatınızı koruyun{% else %}Bu gece için önerilen fiyat{% endif %}</h2>
-      <p class="hero-price"><b><span class="sr-only">Önerilen </span><span data-hz="price">{{ (t.own if t.own and t.action == 'hold' else t.suggested)|eur }}</span></b>
-        <s data-hz="own"{% if not t.own or t.action == 'hold' %} hidden{% endif %}><span class="sr-only">Şu anki fiyat </span><span data-hz="own-text">{{ t.own|eur }}</span></s></p>
-      <p class="hero-sub"><span data-hz="room">{{ t.room_type.raw_name }}</span>. <span class="hero-headline" data-hz="headline">{{ t.headline or '' }}</span></p>
-      <div class="hero-act">
-        <a class="btn primary lg" href="/panel/oneriler/{{ t.id }}" data-hz="link">Gerekçeyi incele</a>
-        <button class="btn lg hz-back-btn" type="button" data-hz="back" hidden>Bu geceye dön</button>
-        <div class="hero-chips"><span class="badge" data-hz="conf">{{ ui.icon('shield') }}<span data-hz="conf-text">{{ {'high': 'Yüksek güven', 'medium': 'Orta güven'}.get(t.confidence, 'Düşük güven') }}</span></span>
-          <span class="badge" data-hz="outcome" title="Sistem, satış kanalındaki fiyatınızı öneriyle karşılaştırarak tespit eder.">{{ ui.icon('activity') }}<span data-hz="outcome-text">{{ {'applied': 'Uygulandı', 'partial': 'Kısmen uygulandı', 'not_applied': 'Uygulanmadı'}.get(t.outcome.status if t.outcome else '', 'Henüz gözlenmedi') }}</span></span></div>
-      </div>
-      <details class="hero-why"><summary>Neden bu fiyat?{{ ui.icon('chevron-right', 'ico more-chev') }}</summary>
-        <div class="hero-why-body">
-          <ul class="drivers" data-hz="drivers">{% for d in rationale_drivers(t.rationale, 3, t.headline is not none) %}<li class="{{ d.dir }}">{{ ui.icon({'up': 'up', 'down': 'down'}.get(d.dir, 'activity')) }}<span>{{ d.text }}</span></li>{% endfor %}</ul>
-          <dl class="hero-meta">
-            <div><dt>Rakiplerin ortası</dt><dd data-hz="median">{{ t.median|eur }}</dd></div>
-            <div><dt>En düşük ve en yüksek öneri</dt><dd data-hz="limits">{{ t.floor|eur }} – {{ t.ceiling|eur }}</dd></div>
-          </dl>
-        </div>
-      </details>
-    </div>
-    {% if horizon.rooms|length > 1 %}
-    <div class="hz-side"><div class="tonight-strip" role="group" aria-label="Oda tipi seçin">
-      {% for r in horizon.rooms %}{% set d = r.days[0] %}
-      <button class="tonight-item" type="button" data-hz-room="{{ loop.index0 }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">
-        <span class="ti-cat">{{ r.name }}</span><span class="ti-price">{% if d.o and d.a != 'hold' %}<s>{{ d.o|eur }}</s>{% endif %}{{ d.s|eur }}</span></button>
-      {% endfor %}
-    </div></div>
-    {% endif %}
-  </div>
-  <div class="hz-stage"></div>
-  <div class="hz-foot"><div class="hz-legend"><span><i></i>Önerilen</span><span class="o"><i></i>Şu anki fiyatınız</span><span class="c"><i></i>Rakiplerin ortası</span><span class="s"><i></i>Talep arttıkça güneş yükselir</span></div></div>
-  <script type="application/json" id="ufuk-veri">{{ horizon|json }}</script>
+{% set room = rooms[0] if rooms else none %}
+{% set night = room.nights[0] if room else none %}
+{% block head_class %}{{ 'plain' if data.today_row else '' }}{% endblock %}
+{% block page_title %}{% if room %}<span data-f="title" aria-live="polite">{{ room.title }}</span>{% else %}Bugün{% endif %}{% endblock %}
+{% block top_actions %}{% if rooms|length > 1 %}
+<div class="seg rooms" role="group" aria-label="Oda tipi seçin">
+  {% for r in rooms %}<button type="button" data-room="{{ loop.index0 }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ r.name }}</button>{% endfor %}
+</div>{% endif %}{% endblock %}
+{% block hero %}{% if night %}
+{{ ui.window_symbols() }}
+<section class="wall" aria-label="Geceler: bir pencere seçin">
+  <ul class="wall-row">
+    {% for n in room.nights %}<li><button class="win {{ n.c }}" type="button" data-night="{{ loop.index0 }}" style="--n:{{ loop.index0 }}" aria-pressed="{{ 'true' if loop.first else 'false' }}" aria-label="{{ n.l }}"><span>{{ n.d }}</span><svg viewBox="0 0 86 126" aria-hidden="true"><use href="#pencere{{ '-kapali' if n.c == 'shut' }}"/><use href="#korkuluk"/></svg><b>{{ n.p }}</b></button></li>
+    {% endfor %}
+  </ul>
 </section>
+<div class="wall-foot"><div>
+  <span><i style="--k:#ffd98a"></i>Yükseltin</span><span><i style="--k:#ff9a5e"></i>%15'ten çok yükseltin</span><span><i style="--k:#7fa6ff"></i>İndirin</span><span><i style="--k:#1a2a63"></i>Fiyatınız uygun</span>{% if room.nights|selectattr('c', 'equalto', 'shut')|list %}<span><i style="--k:#2f57c6"></i>Fiyatınız gözlenmedi</span>{% endif %}
+  <span class="wall-nav"><button class="btn prev" type="button" data-wall="-1" aria-label="Önceki geceler">{{ ui.icon('chevron-right') }}</button><button class="btn" type="button" data-wall="1" aria-label="Sonraki geceler">{{ ui.icon('chevron-right') }}</button></span>
+</div></div>
+<section class="answer-row" aria-label="Seçili gecenin önerisi">
+  <div class="price-col"><p class="big"><span class="sr-only">Önerilen </span><span data-f="price">{{ night.p }}</span></p><p class="now" data-f="now">{{ night.n }}</p></div>
+  <div>
+    <h2 data-f="head">{{ night.h }}</h2>
+    <p class="why"><span data-f="room">{{ room.name }}</span>. <span data-f="why">{{ night.y ~ '.' if night.y }}</span></p>
+    <div class="hero-act"><a class="btn primary lg" href="/panel/oneriler/{{ night.i }}" data-f="link">Gerekçeyi incele</a>
+      <p class="state"><span>{{ ui.icon('shield') }}<span data-f="conf">{{ night.g }}</span></span><span title="Sistem, satış kanalındaki fiyatınızı öneriyle karşılaştırarak tespit eder.">{{ ui.icon('activity') }}<span data-f="outcome">{{ night.o }}</span></span></p></div>
+  </div>
+  <table class="sum"><caption class="sr-only">Fiyat nasıl oluştu</caption><tbody data-f="sum">{% for a, b in night.m %}<tr><td>{{ a }}</td><td>{{ b }}</td></tr>{% endfor %}</tbody></table>
+</section>
+<script type="application/json" id="cephe-veri">{{ rooms|json }}</script>
 {% endif %}{% endblock %}
 {% block content %}
 {% set t = data.today_row %}
@@ -66,7 +56,7 @@
     <ol class="focus-list">
       {% set all = data.focus|map(attribute='own')|list + data.focus|map(attribute='suggested')|list %}
       {% for r in data.focus %}
-      <li><a href="/panel/oneriler/{{ r.id }}" data-hz-day="{{ r.date }}">
+      <li><a href="/panel/oneriler/{{ r.id }}">
         <b class="f-date">{{ r.date|dt('day') }}</b>
         <span class="f-act">{{ ui.action_chip(r.action) }}</span>
         {{ ui.move(r.own, r.suggested, all|min, all|max, r.action) }}
@@ -116,4 +106,4 @@
 {% endcall %}
 </div>
 {% endblock %}
-{% block scripts %}{{ super() }}<script src="/static/js/horizon.js?v=2" defer></script>{% endblock %}
+{% block scripts %}{{ super() }}<script src="/static/js/facade.js?v=1" defer></script>{% endblock %}

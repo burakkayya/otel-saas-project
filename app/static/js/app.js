@@ -40,21 +40,25 @@
       });
     });
 
-    // İl seçimine göre ilçe listesi (kayıt formu)
+    // İl seçimine göre ilçe önerileri (kayıt formu): listede olmayan yer elle yazılır
     var prov = document.querySelector("[data-province]");
     var dist = document.querySelector("[data-district]");
     if (prov && dist) {
       var map = JSON.parse(document.getElementById("district-map").textContent);
-      var current = dist.getAttribute("data-current") || "";
-      function fill() {
-        var list = map[prov.value] || [];
-        dist.innerHTML = '<option value="">İlçe seçin</option>' + list.map(function (d) {
-          return '<option' + (d === current ? " selected" : "") + ">" + d + "</option>";
-        }).join("");
-      }
-      prov.addEventListener("change", function () { current = ""; fill(); });
+      var fill = function () {
+        dist.list.replaceChildren.apply(dist.list, (map[prov.value] || []).map(function (d) { return new Option(d, d); }));
+      };
+      prov.addEventListener("change", function () { dist.value = ""; fill(); });
       fill();
     }
+
+    // Rakip listesi ile harita birbirini gösterir
+    document.querySelectorAll("[data-rival]").forEach(function (li) {
+      var pin = document.querySelector('[data-pin="' + li.dataset.rival + '"]');
+      if (!pin) return;
+      ["pointerenter", "focusin"].forEach(function (e) { li.addEventListener(e, function () { pin.classList.add("on"); }); });
+      ["pointerleave", "focusout"].forEach(function (e) { li.addEventListener(e, function () { pin.classList.remove("on"); }); });
+    });
 
     // Bildirim kutuları: kapatma düğmesi; yalnızca başarı/bilgi mesajları 7 sn sonra kendiliğinden kapanır.
     // Hata ve uyarılar kullanıcı kapatana kadar kalır (WCAG 2.2.1).

@@ -2,38 +2,36 @@
 {% block title %}Öneri ayrıntısı{% endblock %}
 {% block page_title %}{{ s.stay_date|dt('day') }}, {{ s.room_type.raw_name }}{% endblock %}
 {% block crumbs %}<div class="crumbs"><a href="/panel/oneriler">Fiyat önerileri</a></div>{% endblock %}
-{% block sky_class %}has-hero{% endblock %}
-{% block hero %}
-{% set own_price = own.price_eur if own else none %}
+
 {% macro occ_pct(v) %}{{ ('%' ~ (v * 100)|round|int) if v is not none else '—' }}{% endmacro %}
-<section class="hero-rec rec-detail" aria-label="Öneri"><div class="hz-copy">
+{% set own_price = own.price_eur if own else none %}
+{% set shown = own_price if own_price and action == 'hold' else s.suggested_price %}
+{% block hero %}
+<section class="answer-row rec-detail" aria-label="Öneri">
+  <div class="price-col"><p class="big"><span class="sr-only">Önerilen </span><span>{{ shown|eur }}</span></p>
+    <p class="now">{{ now }}</p></div>
   <div>
-    <h2 class="hero-do">{{ {'lower': 'Fiyatınızı indirin', 'raise': 'Fiyatınızı yükseltin', 'hold': 'Fiyatınızı koruyun'}.get(action, 'Önerilen fiyat') }}</h2>
-    <p class="hero-price"><b><span class="sr-only">Önerilen </span><span data-count="{{ own_price if own_price and action == 'hold' else s.suggested_price }}">{{ (own_price if own_price and action == 'hold' else s.suggested_price)|eur }}</span></b>{% if own_price and action != 'hold' %}
-      <s><span class="sr-only">Şu anki fiyat </span>{{ own_price|eur }}</s>{% endif %}</p>
-    {% if r.headline %}<p class="hero-sub"><span class="hero-headline">{{ r.headline }}</span></p>{% endif %}
-    <div class="hero-act"><div class="hero-chips">{{ ui.conf_badge(r.confidence) if r.confidence }}{{ ui.outcome_badge(outcome, true) }}</div></div>
+    <h2>{{ heading }}</h2>
+    {% if r.headline %}<p class="why">{{ r.headline }}.</p>{% endif %}
+    <ul class="drivers">{% for d in rationale_drivers(r, 3, r.headline is defined and r.headline) %}<li class="{{ d.dir }}">{{ ui.icon({'up': 'up', 'down': 'down'}.get(d.dir, 'activity')) }}<span>{{ d.text }}</span></li>{% endfor %}</ul>
+    <div class="hero-act">{{ ui.conf_badge(r.confidence) if r.confidence }}{{ ui.outcome_badge(outcome, true) }}</div>
   </div>
-  <div class="hero-why-body">
-    {% set sp, lo, hi = s.suggested_price|float, s.price_floor|float, s.price_ceiling|float %}
-    {% set pts = [sp, lo, hi] + ([own_price|float] if own_price else []) %}
-    {% set mn = pts|min * 0.94 %}{% set k = 100 / ([pts|max * 1.06 - mn, 1]|max) %}
+  <table class="sum"><caption class="sr-only">Fiyat nasıl oluştu</caption><tbody>{% for a, b in sums %}<tr><td>{{ a }}</td><td>{{ b }}</td></tr>{% endfor %}</tbody></table>
+</section>
+{% endblock %}
+{% block content %}
+<div class="panel"><div class="panel-body band-row">
+  {% set sp, lo, hi = s.suggested_price|float, s.price_floor|float, s.price_ceiling|float %}
+  {% set pts = [sp, lo, hi] + ([own_price|float] if own_price else []) %}
+  {% set mn = pts|min * 0.94 %}{% set k = 100 / ([pts|max * 1.06 - mn, 1]|max) %}
+  <div><h2>Önerilebilecek aralık: {{ lo|eur }} – {{ hi|eur }}</h2>
     <div class="pband" role="img" aria-label="Öneri {{ sp|eur }}, izin verilen aralık {{ lo|eur }} ile {{ hi|eur }} arası{% if own_price %}, şu anki fiyat {{ own_price|eur }}{% endif %}">
       <span class="pband-track"></span><span class="pband-range" style="left:{{ ((lo - mn) * k)|round(1) }}%;width:{{ ((hi - lo) * k)|round(1) }}%"></span>
       {% if own_price and action != 'hold' %}<span class="pband-m low" style="left:{{ ((own_price|float - mn) * k)|round(1) }}%"><b>şu an {{ own_price|eur }}</b></span>{% endif %}
       <span class="pband-m sug" style="left:{{ ((sp - mn) * k)|round(1) }}%"><b>öneri {{ sp|eur }}</b></span>
-    </div>
-    <ul class="drivers">{% for d in rationale_drivers(r, 3, r.headline is defined and r.headline) %}<li class="{{ d.dir }}">{{ ui.icon({'up': 'up', 'down': 'down'}.get(d.dir, 'activity')) }}<span>{{ d.text }}</span></li>{% endfor %}</ul>
-    <dl class="hero-meta">
-      <div><dt>Rakiplerin ortası</dt><dd>{{ r.comp_median|eur }}</dd></div>
-      <div><dt>Tahmini doluluğunuz</dt><dd>{{ occ_pct(occ.own) }}</dd></div>
-      {% if r.expected_occ is not none %}<div><dt>Bu tarihte beklenen</dt><dd>{{ occ_pct(r.expected_occ) }}</dd></div>{% endif %}
-    </dl>
-  </div>
-</div></section>
-{% endblock %}
-{% block content %}
-{% macro occ_pct(v) %}{{ ('%' ~ (v * 100)|round|int) if v is not none else '—' }}{% endmacro %}
+    </div></div>
+  {{ ui.facts([("Tahmini doluluğunuz", occ_pct(occ.own), none)] + ([("Bu tarihte beklenen", occ_pct(r.expected_occ), none)] if r.expected_occ is not none else []) + [("Rakiplerin doluluğu", occ_pct(occ.comp), none)]) }}
+</div></div>
 {% set named = comp_prices|selectattr('price')|list %}
 <div class="more-group">
 {% call ui.more("Fiyat nasıl oluştu?", r.comp_median|eur ~ " rakip fiyatından " ~ s.suggested_price|eur ~ " öneriye") %}
@@ -49,7 +47,7 @@
 
 {% call ui.more("Bu tarihte rakip fiyatları", (named|length ~ " rakip, ortası " ~ r.comp_median|eur) if named else "Fiyat gözlenmedi", flush=True) %}
   <table class="data"><thead><tr><th>Otel</th><th class="num">Fiyat</th><th class="num">Kalan oda</th></tr></thead><tbody>
-    {% for c in comp_prices|sort(attribute='price', reverse=True) if c.price %}<tr><td>{{ c.name }}</td><td class="num cell-strong">{{ c.price|eur }}</td><td class="num">{{ c.available if c.available is not none else '—' }}</td></tr>{% endfor %}
+    {% for c in named|sort(attribute='price', reverse=True) %}<tr><td>{{ c.name }}</td><td class="num cell-strong">{{ c.price|eur }}</td><td class="num">{{ c.available if c.available is not none else '—' }}</td></tr>{% endfor %}
     <tr class="self"><td>Önerilen fiyatınız</td><td class="num">{{ s.suggested_price|eur }}</td><td></td></tr>
     {% for c in comp_prices if not c.price %}<tr><td>{{ c.name }}</td><td class="num muted">{{ 'Kapalı' if c.closed else 'Bu kategoride oda yok' }}</td><td class="num">{{ c.available if c.available is not none else '—' }}</td></tr>{% endfor %}
   </tbody></table>

@@ -1,7 +1,7 @@
 {% extends "partials/auth_layout.html" %}
 {% block title %}Kayıt ol{% endblock %}
 {% block card_class %}wide{% endblock %}
-{% block side_quote %}Beş dakikada kurulur. İlk öneriniz aynı gün hazır.{% endblock %}
+{% block side_quote %}Otelinizin adını ve yerini yazın, rakiplerinizi biz bulalım.{% endblock %}
 {% block side_sub %}14 gün ücretsiz, kart istemez.{% endblock %}
 {% block content %}
 <h1>Otelinizi ekleyin</h1>
@@ -9,11 +9,11 @@
 {{ ui.errors_box(errors) }}
 <form class="form" method="post" action="/kayit" style="margin-top:16px">
   {{ ui.csrf() }}
-  <div class="field"><label for="hotel_name">Otel adı</label><input id="hotel_name" type="text" name="hotel_name" value="{{ form.hotel_name or '' }}" required minlength="3" placeholder="Örn. Mavi Bodrum Butik Otel"></div>
+  <div class="field"><label for="hotel_name">Otel adı</label><input id="hotel_name" type="text" name="hotel_name" value="{{ form.hotel_name or '' }}" required minlength="3" placeholder="Örn. Mavi Butik Otel"></div>
   <div class="two">
     <div class="field"><label for="province">İl</label>
-      <select id="province" name="province" data-province required>{% for p in provinces %}<option {{ 'selected' if form.province == p }}>{{ p }}</option>{% endfor %}</select></div>
-    <div class="field"><label for="district">İlçe / bölge</label><select id="district" name="district" data-district data-current="{{ form.district or '' }}"></select></div>
+      <select id="province" name="province" data-province required><option value="">İl seçin</option>{% for p in provinces %}<option {{ 'selected' if form.province == p }}>{{ p }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="district">İlçe / bölge</label><input id="district" type="text" name="district" list="district-list" data-district value="{{ form.district or '' }}" maxlength="80" autocomplete="address-level2" placeholder="Örn. Merkez"><datalist id="district-list"></datalist></div>
   </div>
   <div class="two">
     <div class="field"><label for="full_name">Yetkili ad soyad</label><input id="full_name" type="text" name="full_name" value="{{ form.full_name or '' }}" required autocomplete="name"></div>
