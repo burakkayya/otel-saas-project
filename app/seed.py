@@ -36,6 +36,7 @@ from app.services.outcomes import evaluate_outcomes
 from app.services.pipeline import ensure_hotel_settings, ingest_rates, set_setting, upsert_hotel
 from app.services.pricing import MODEL_VERSION, generate_for_hotel
 from app.services.providers import UsageTracker, get_providers
+from app.services.providers.demo import DISTRICTS
 from app.services.roi import estimate_did
 from app.services.seasonality import monthly_coefficients
 from app.services.uptake import record_uptake, uptake_stats
@@ -75,6 +76,9 @@ SUBSCRIBER_PICKS = [
     ("Muğla", "Dalyan", "boutique", "baslangic", 21, 0.60),
     ("Antalya", "Belek", "resort", "resort", 42, 0.75),
     ("Antalya", "Kaş", "boutique", "profesyonel", 28, 0.50),
+    ("İstanbul", "Beyoğlu", "boutique", "profesyonel", 35, 0.70),
+    ("Nevşehir", "Göreme", "boutique", "profesyonel", 30, 0.65),
+    ("Bursa", "Uludağ", "midscale", "baslangic", 24, 0.55),
 ]
 
 
@@ -208,7 +212,7 @@ def seed_demo(db: Session, scale: float = 1.0, history_days: int = 120, horizon:
     providers = get_providers(tracker, scale=scale)
     infos = {}
     hotels: list[Hotel] = []
-    for prov in settings.pilot_provinces:
+    for prov in DISTRICTS:
         for info in providers.rates.list_hotels(prov):
             infos[info.source_id] = info
             hotels.append(upsert_hotel(db, info, providers))
@@ -227,7 +231,7 @@ def seed_demo(db: Session, scale: float = 1.0, history_days: int = 120, horizon:
     if verbose:
         print(f"  {total_rows} fiyat gözlemi yazıldı")
 
-    for prov in settings.pilot_provinces:
+    for prov in DISTRICTS:
         refresh_demand(db, providers.demand, prov, today - timedelta(days=history_days + 7), today + timedelta(days=horizon), "demo")
     tracker.flush(db, today)
     db.commit()

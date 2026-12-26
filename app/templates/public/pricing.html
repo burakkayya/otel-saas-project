@@ -2,11 +2,9 @@
 {% block title %}Paketler{% endblock %}
 {% block main_class %}site-full{% endblock %}
 {% macro yes() %}<span class="yes">{{ ui.icon('check') }}<span class="sr-only">Var</span></span>{% endmacro %}
-{% block sky_class %}sky-dusk sky-tall{% endblock %}
-{% block hero %}<div class="site-title"><h1>Tesisinize göre paket seçin.</h1>
-  <p>14 gün ücretsiz, kart istemez. Sözleşme yok; istediğiniz gün değiştirir ya da bırakırsınız.</p></div>{% endblock %}
+{% block hero %}{% call ui.site_title("Tesisinize göre paket seçin") %}<p>14 gün ücretsiz, kart istemez. Sözleşme yok; istediğiniz gün değiştirir ya da bırakırsınız.</p>{% endcall %}{% endblock %}
 {% block content %}
-<section class="wrap plans-over">
+<section class="wrap plans-band">
   {{ ui.plan_cards(plans) }}
   <p class="fineprint">Fiyatlar aylıktır, KDV dahil değildir.</p>
 </section>
@@ -33,24 +31,18 @@
   </div>
 </section>
 
-<section class="band band-tint">
+<section class="measure-band">
   <div class="wrap">
     <h2 class="band-title">Sık sorulanlar</h2>
     <div class="faq">
       <details><summary>Otelimin sistemine bağlanıyor musunuz?</summary><p>Hayır, gerek de yok. {{ settings.app_name }} yalnızca halka açık fiyat ve envanter verisiyle çalışır. Önerilen fiyatı kendi PMS'inize ya da kanal yöneticinize siz girersiniz; kontrol her zaman sizdedir.</p></details>
-      <details><summary>Kurulum ne kadar sürer?</summary><p>Beş dakika. Otelinizin adını ve adresini yazar, önerdiğimiz rakip setini onaylarsınız. İlk önerileriniz aynı gün panelinizde olur.</p></details>
+      <details><summary>Kurulum ne kadar sürer?</summary><p>Beş dakika. Otelinizin adını ve yerini yazar, önerdiğimiz rakipleri onaylarsınız. İlk önerileriniz, bölgenizin ilk taraması bitince panelinizde olur.</p></details>
       <details><summary>Öneriler neye dayanıyor?</summary><p>Rakip setinizin aynı oda kategorisindeki fiyat dağılımına, rakiplerde kalan oda sayısına, bölgenizdeki talep skoruna ve mevsime. Her önerinin yanında onu oluşturan etkenler açıkça yazar.</p></details>
       <details><summary>İşe yaradığını nasıl bileceğim?</summary><p>Panelinizde üç ayrı ölçüm bulunur: geriye dönük test, öneriye uyum oranı ve aynı bölgedeki benzer otellerden oluşan kontrol grubuyla karşılaştırma. Etki rakamları tahmini olarak, güven düzeyiyle birlikte raporlanır.</p></details>
-      <details><summary>Hangi bölgelerde çalışıyor?</summary><p>Pilot dönemde Muğla ve Antalya'da: Bodrum, Marmaris, Fethiye, Kaş, Belek ve çevresi. Diğer bölgeler yol haritamızda.</p></details>
+      <details><summary>Hangi bölgelerde çalışıyor?</summary><p>Türkiye'nin 81 ilinde. Kıyı, şehir, termal ve kayak otelleri kendi mevsimine göre hesaplanır. Pilot dönemde bir ilin taraması, o ilden ilk otel eklenince başlar.</p></details>
       <details><summary>Otelim listede yoksa?</summary><p>OTA'larda listelenen tesisleri otomatik izleriz. Listede yoksanız yeni kayıt açar, önerileri bölgenizdeki rakip dağılımına göre üretiriz; kendi fiyatınızı OTA'da yayınladığınızda izlemeye başlarız.</p></details>
     </div>
   </div>
 </section>
-
-<section class="band band-sky closing sky sky-dawn"><div class="sky-bg" aria-hidden="true">{{ ui.ridge() }}</div>
-  <div class="wrap closing-grid">
-    <div><h2 class="band-title">İlk 14 gün bizden. Fiyat kararı sizden.</h2></div>
-    <div><a class="btn lg primary" href="/kayit">Ücretsiz denemeyi başlat</a></div>
-  </div>
-</section>
 {% endblock %}
+{% block foot_lead %}<div class="wrap foot-lead"><h2>14 gün deneyin, sonra karar verin</h2><div><a class="btn lg primary" href="/kayit">Ücretsiz deneyin</a></div></div>{% endblock %}

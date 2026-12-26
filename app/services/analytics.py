@@ -1,6 +1,7 @@
 """Ekranlar için veri derleme (panel, pazar, admin özetleri)."""
 from __future__ import annotations
 
+import math
 import statistics
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
@@ -20,8 +21,10 @@ from app.models import (
     RoomType,
     Subscription,
 )
+from app.services import turkey_map
 from app.services.demand import demand_map
 from app.services.market import _aware, category_price_by_hotel, compset_ids, latest_observations
+from app.services.regions import PROVINCES
 
 
 def latest_suggestions(db: Session, rt_ids: list[int], start: date, end: date) -> dict[tuple[int, date], PriceSuggestion]:
@@ -249,38 +252,71 @@ def admin_overview(db: Session, today: date | None = None) -> dict:
     }
 
 
-def radar_layout(hotel: Hotel, competitors: list, prices: dict | None = None) -> dict:
-    """Rakipleri otel merkezde olacak şekilde yön (kerteriz) ve mesafeye göre radar düzlemine yerleştirir.
-    Mesafe karekök ölçekte gösterilir; böylece 0,5 km ile 40 km aynı ekranda okunabilir."""
-    import math
+def rival_map(hotel: Hotel, competitors: list, half: tuple[int, int] = (225, 200), size: tuple[int, int] = (1400, 900)) -> dict | None:
+    """Rakipleri otelin gerçek çevresinin haritasına yerleştirir (piksel, otel ortada). Konumu bilinmeyen otelde None.
 
+    Tek bir çok uzak rakip ölçeği bozmasın: medyanın 4 katından uzaktakiler çerçevenin kenarına "uzak" olarak konur."""
     from app.services.compset import haversine_km
 
-    pts = []
-    for c in competitors:
-        h = c.competitor
-        if h.lat is None or hotel.lat is None:
-            continue
-        d = haversine_km(hotel.lat, hotel.lng, h.lat, h.lng)
-        lat1, lat2 = math.radians(float(hotel.lat)), math.radians(float(h.lat))
-        dlng = math.radians(float(h.lng) - float(hotel.lng))
-        bearing = math.atan2(math.sin(dlng) * math.cos(lat2),
-                             math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(dlng))
-        pts.append({"hotel": h, "rank": c.rank, "dist": d, "bearing": bearing, "manual": c.is_manual,
-                    "score": float(c.similarity_score) if c.similarity_score is not None else None,
-                    "price": (prices or {}).get(h.id)})
-    max_d = max([p["dist"] for p in pts] + [1.0])
-    # Tek bir çok uzak rakip (izole otelde genişleyen yarıçap) ölçeği bozmasın: medyanın 4 katından uzaktakiler
-    # radar kenarına "uzak" işaretiyle yerleşir, gerçek mesafeleri ipucu ve listede kalır.
-    dists = sorted(p["dist"] for p in pts)
-    cap = max(4 * dists[len(dists) // 2], 5.0) if len(dists) >= 3 else max_d
-    view_d = min(max_d, cap)
-    ring_km = [r for r in (1, 2, 5, 10, 20, 50, 100) if r <= view_d * 1.05][-3:] or [round(view_d, 1)]
-    scale_max = max(view_d, ring_km[-1]) * 1.08
+    if not turkey_map.covers(hotel.lat, hotel.lng):
+        return None
+    lat, lng = float(hotel.lat), float(hotel.lng)
+    pts = [{"name": c.competitor.name, "rank": c.rank, "manual": c.is_manual, "lat": float(c.competitor.lat), "lng": float(c.competitor.lng),
+            "km": haversine_km(lat, lng, c.competitor.lat, c.competitor.lng)} for c in competitors if c.competitor.lat is not None]
+    if not pts:
+        return None
+    dists = sorted(p["km"] for p in pts)
+    cap = max(4 * dists[len(dists) // 2], 5.0) if len(dists) >= 3 else dists[-1]
+    scale = turkey_map.fit_scale([(p["lat"] - lat, p["lng"] - lng) for p in pts if p["km"] <= cap], *half)
     for p in pts:
-        p["outlier"] = p["dist"] > cap
-        r = 46.0 if p["outlier"] else math.sqrt(p["dist"] / scale_max) * 46  # merkezden yüzde (viewBox 100)
-        p["x"] = round(50 + r * math.sin(p["bearing"]), 2)
-        p["y"] = round(50 - r * math.cos(p["bearing"]), 2)
-    rings = [{"km": km, "r": round(math.sqrt(km / scale_max) * 46, 2)} for km in ring_km]
-    return {"points": pts, "rings": rings, "max_km": round(max_d, 1)}
+        p["far"] = p["km"] > cap
+        x, y = turkey_map.project(p["lat"], p["lng"], lat, lng, scale)
+        k = max(abs(x) / half[0], abs(y) / half[1])
+        p["x"], p["y"] = (x / k, y / k) if k > 1 else (x, y)
+    _spread(pts)
+    rings = [km for km in (.5, 1, 2, 5, 10, 20, 50, 100) if 60 <= km / turkey_map.KM_PER_DEG * scale <= max(half)][-2:]
+    taken = [(p["x"] - 24, p["y"] - 24, p["x"] + 24, p["y"] + 24) for p in pts] + [(-40, -24, 40, 24)]
+    labels = turkey_map.pick_labels({"labels": turkey_map.places(lat, lng, scale, *size)}, taken, 6,
+                                    (-half[0] - 20, -half[1] - 10, half[0] + 20, half[1] + 10))
+    return {"points": pts, "scale": scale, "labels": labels, "w": size[0], "h": size[1],
+            "rings": [(km, round(km / turkey_map.KM_PER_DEG * scale)) for km in rings]}
+
+
+def _spread(pts: list[dict], gap: float = 30) -> None:
+    """Üst üste binen işaretleri birbirinden uzaklaştırır; ortadaki otel yerinde kalır."""
+    me = {"x": 0.0, "y": 0.0, "me": True}
+    for _ in range(40):
+        moved = False
+        for i, a in enumerate(pts):
+            for b in [me, *pts[:i]]:
+                need = gap + 8 if b is me else gap
+                dx, dy = a["x"] - b["x"], a["y"] - b["y"]
+                d = math.hypot(dx, dy)
+                if d >= need:
+                    continue
+                if d < .5:  # aynı nokta: sırasına göre değişen bir yöne it
+                    dx, dy, d = math.cos(a["rank"] * 2.4), math.sin(a["rank"] * 2.4), 1.0
+                push, moved = (need - d) / (1 if b is me else 2) + .1, True
+                a["x"], a["y"] = a["x"] + dx / d * push, a["y"] + dy / d * push
+                if b is not me:
+                    b["x"], b["y"] = b["x"] - dx / d * push, b["y"] - dy / d * push
+        if not moved:
+            break
+    for p in pts:
+        p["x"], p["y"] = round(p["x"]), round(p["y"])
+
+
+def province_pins(by_province: dict[str, int], limit: int = 9) -> list[dict]:
+    """İzlenen otel sayıları ülke haritasında: konum, resmin yüzdesi olarak.
+
+    En kalabalık iller adıyla yazılır; adı daha kalabalık bir komşunun adına binecek iller yalnız nokta olur."""
+    lat0, lng0, scale, w, h = turkey_map.COUNTRY
+    pins = []
+    for name, n in sorted(by_province.items(), key=lambda x: -x[1]):
+        if name in PROVINCES:
+            x, y = turkey_map.project(*PROVINCES[name][:2], lat0, lng0, scale)
+            x, y = round(50 + x / w * 100, 2), round(50 + y / h * 100, 2)
+            named = [p for p in pins if p["name"]]
+            clear = len(named) < limit and all(abs(p["x"] - x) >= 11.5 or abs(p["y"] - y) >= 9 for p in named)
+            pins.append({"name": name if clear else "", "n": n, "x": x, "y": y})
+    return pins

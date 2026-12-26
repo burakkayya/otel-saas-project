@@ -2,25 +2,15 @@
 {% block title %}Yönetim özeti{% endblock %}
 {% block page_title %}Özet{% endblock %}
 {% block crumbs %}<div class="crumbs">Son fiyat taraması: {{ ov.last_snapshot|ago if ov.last_snapshot else 'henüz yok' }}</div>{% endblock %}
-{% block sky_class %}has-hero{% endblock %}
-{% block hero %}
-{% set top = ([1] + ov.mrr_series|map(attribute='value')|list)|max %}
-<section class="hero-rec rev-hero" aria-label="Gelir özeti"><div class="hz-copy">
-  <div>
-    <h2 class="hero-do">Aylık gelir (MRR)</h2>
-    <p class="hero-price"><b data-count="{{ ov.mrr }}">{{ ov.mrr|eur }}</b></p>
-    <p class="hero-sub">Yıllık {{ ov.arr|eur }}, abone başına {{ ov.arpa|eur }}</p>
-  </div>
-  <dl class="sky-facts">
-    <div><dt>Aktif abone</dt><dd>{{ ov.active }}</dd><dd class="foot">{{ ov.trial }} deneme, {{ ov.canceled }} iptal</dd></div>
-    <div><dt>İzlenen tesis</dt><dd>{{ ov.hotels|num }}</dd><dd class="foot">{{ ov.by_province.items()|map('join', ' ')|join(', ') }}</dd></div>
-  </dl>
-</div>
-<div class="towers" role="img" aria-label="Son aylarda gelir: {% for m in ov.mrr_series %}{{ m.label }} {{ m.value|eur }}{{ ', ' if not loop.last }}{% endfor %}">
-  {% for m in ov.mrr_series %}<div class="{{ 'now' if loop.last }}" style="--h:{{ (m.value / top * 100)|round(1) }}%;--n:{{ loop.index0 }}"><b>{{ m.value|eur }}</b><i></i><span>{{ m.label[:3] }}<span class="yy">{{ m.label[3:5] }}</span>{{ m.label[5:] }}</span></div>{% endfor %}
-</div></section>
-{% endblock %}
 {% block content %}
+<section class="panel overview" aria-label="Genel durum">
+  <div class="country-wrap"><div class="country" role="img" aria-label="İzlenen oteller: {% for n, c in ov.by_province.items() %}{{ n }} {{ c }}{{ ', ' if not loop.last }}{% endfor %}"><img src="/harita/ulke.svg?v=2" alt="">
+    {% for p in pins %}<span{% if not p.name %} class="dot" title="{{ p.n }} otel"{% endif %} style="--x:{{ p.x }}%;--y:{{ p.y }}%">{% if p.name %}<i>{{ p.name }}</i> {% endif %}<b>{{ p.n }}</b></span>{% endfor %}</div></div>
+  <div class="side">
+    <div><h2>Aylık gelir (MRR)</h2><p class="big" data-count="{{ ov.mrr }}">{{ ov.mrr|eur }}</p><p class="ink-2">Yıllık {{ ov.arr|eur }}, abone başına {{ ov.arpa|eur }}</p></div>
+    <dl><div><dt>Aktif abone</dt><dd>{{ ov.active }}</dd></div><div><dt>Deneme</dt><dd>{{ ov.trial }}</dd></div><div><dt>İptal</dt><dd>{{ ov.canceled }}</dd></div><div><dt>İzlenen otel</dt><dd>{{ ov.hotels|num }} otel, {{ ov.by_province|length }} il</dd></div></dl>
+  </div>
+</section>
 {% if ov.failed_24h %}<div class="alert error">{{ ui.icon('alert') }}<span>Son 24 saatte {{ ov.failed_24h }} iş başarısız oldu. <a href="/admin/veri-hatti">Veri hattına bakın</a></span></div>{% endif %}
 {% if ov.low_conf %}<div class="alert warning">{{ ui.icon('shuffle') }}<span>{{ ov.low_conf }} oda eşlemesi inceleme bekliyor. <a href="/admin/oda-eslemeleri">İnceleyin</a></span></div>{% endif %}
 <div class="panel"><div class="panel-head"><h2>Aboneler</h2><div class="actions"><a class="btn sm" href="/admin/aboneler">Tümünü gör</a></div></div>

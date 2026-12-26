@@ -19,6 +19,7 @@ from app.config import settings
 from app.db import get_db
 from app.models import AuditLog, Hotel, Notification, User
 from app.security import csrf_valid, get_csrf_token
+from app.services import samples, turkey_map
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
@@ -157,9 +158,12 @@ def fmt_date(value: Any, style: str = "short") -> str:
         except ValueError:
             return value
     if isinstance(value, datetime):
-        if style == "datetime":
+        if style in ("datetime", "clock"):
             aware = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
             local = aware.astimezone(ZoneInfo(settings.timezone))
+            if style == "clock":  # bugünse yalnız saat, değilse gün de yazar
+                same = local.date() == datetime.now(local.tzinfo).date()
+                return f"{local:%H:%M}" if same else f"{local.day} {MONTHS[local.month - 1]} {local:%H:%M}"
             return f"{local.day} {MONTHS[local.month - 1]} {local.year} {local:%H:%M}"
         value = value.date()
     if style == "day":
@@ -232,13 +236,8 @@ templates.env.filters.update(combine=lambda a, b: {**(a or {}), **(b or {})}, sp
     num=fmt_number, eur=fmt_eur, pct=fmt_pct, signed=fmt_signed, dt=fmt_date, ago=ago, json=to_json,
 )
 templates.env.globals.update(settings=settings, today=date.today, rationale_drivers=rationale_drivers,
-                             AUDIT_LABELS=AUDIT_LABELS, EVENT_CATEGORY_LABELS=EVENT_CATEGORY_LABELS)
-
-
-def _sample_horizon():
-    from app.routers.public import sample_horizon
-
-    return sample_horizon()
+                             AUDIT_LABELS=AUDIT_LABELS, EVENT_CATEGORY_LABELS=EVENT_CATEGORY_LABELS,
+                             map_covers=turkey_map.covers)
 
 
 # ----------------------------------------------------------------------------- yetki
@@ -330,8 +329,8 @@ def render(request: Request, template: str, status_code: int = 200, **ctx) -> HT
         "path": request.url.path,
         "is_demo": settings.is_demo,
     }
-    if template.startswith("public/") and "horizon" not in ctx:
-        base["horizon"] = _sample_horizon()
+    if template.startswith("public/") and "scene" not in ctx:  # giriş ve kayıt ekranlarının yanındaki örnek harita
+        base["scene"] = samples.scene(samples.DEFAULT, date.today())
     base.update(ctx)
     return templates.TemplateResponse(request, template, base, status_code=status_code)
 

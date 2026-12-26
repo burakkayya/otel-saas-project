@@ -31,7 +31,7 @@ RULES: list[tuple[str, str, float]] = [
     ("family", r"\b(family|aile|connecting|2\+2|2\+1|cocuklu)\b", 0.95),
     ("suite", r"\b(suite|suit|suiti|junior suite|honeymoon)\b", 0.95),
     ("deluxe", r"\b(deluxe|delux|deluks|premium|executive)\b", 0.92),
-    ("deluxe", r"\b(superior|sea view|deniz manzarali)\b", 0.72),
+    ("deluxe", r"\b(superior|(sea|valley|bosphorus|mountain|golden horn) view|(deniz|vadi|bogaz|dag|halic) manzarali)\b", 0.72),
     ("standard", r"\b(standard|standart|classic|klasik|economy|ekonomik|basic)\b", 0.93),
     ("standard", r"\b(double|twin|single|cift kisilik|tek kisilik|iki kisilik)\b", 0.7),
 ]

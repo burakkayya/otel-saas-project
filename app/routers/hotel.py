@@ -18,6 +18,7 @@ from app.models import (
     CompetitorSet,
     Event,
     Hotel,
+    JobRun,
     Notification,
     Plan,
     PriceSuggestion,
@@ -25,8 +26,9 @@ from app.models import (
     RoomType,
     Subscription,
 )
+from app.routers.public import map_response
 from app.security import hash_password, password_problems, verify_password
-from app.services import analytics
+from app.services import analytics, facade, turkey_map
 from app.services.backtest import run_backtest
 from app.services.calendar_tr import holidays_between
 from app.services.compset import add_manual_competitor, build_compset, rank_candidates, remove_competitor, set_feedback
@@ -38,15 +40,22 @@ from app.services.pipeline import ensure_hotel_settings, get_setting
 from app.services.pricing import STRATEGY_LABEL, generate_for_hotel
 from app.services.seasonality import MONTHS_TR, monthly_coefficients
 from app.services.uptake import uptake_stats
-from app.web import HotelContext, audit, csrf_protect, fmt_date, rationale_drivers, redirect, render, require_hotel, unread_count
+from app.web import HotelContext, audit, csrf_protect, redirect, render, require_hotel, unread_count
 
 router = APIRouter(prefix="/panel")
+MAP_SIZE = {"cizgi": (1100, 260), "gun": (1400, 900)}
+
+
+def last_scan(db: Session):
+    """Son başarılı fiyat taramasının bitiş zamanı."""
+    return db.execute(select(func.max(JobRun.finished_at)).where(
+        JobRun.status == "success", JobRun.job_name.in_(("daily_pipeline", "seed_demo")))).scalar()
 
 
 def ctx(request: Request, hc: HotelContext, db: Session, active: str, **extra) -> dict:
     sub = hc.hotel.active_subscription
     return {"user": hc.user, "hotel": hc.hotel, "impersonating": hc.impersonating, "active": active,
-            "unread": unread_count(db, hc.hotel.id), "subscription": sub, "CATEGORY_LABELS": CATEGORY_LABELS, **extra}
+            "unread": unread_count(db, hc.hotel.id), "last_scan": last_scan(db), "subscription": sub, "CATEGORY_LABELS": CATEGORY_LABELS, **extra}
 
 
 def _categories(hotel: Hotel) -> list[str]:
@@ -57,35 +66,23 @@ def _categories(hotel: Hotel) -> list[str]:
     return seen
 
 
+@router.get("/harita.svg", include_in_schema=False)
+def own_map(hc: HotelContext = Depends(require_hotel), tur: str = "cizgi", olcek: float = Query(3000, ge=60, le=20000)):
+    """Otelin kendi çevresi. "cizgi": sayfa başlığındaki sakin çizim; "gun": Rakiplerim ekranındaki gündüz haritası."""
+    h = hc.hotel
+    if tur not in MAP_SIZE or not turkey_map.covers(h.lat, h.lng):
+        raise HTTPException(404)
+    w, hgt = MAP_SIZE[tur]
+    return map_response(turkey_map.picture(float(h.lat), float(h.lng), round(olcek), w, hgt, tur), private=True)
+
+
 # --------------------------------------------------------------------------- panel
-def _horizon_rooms(rows: list[dict], today_row: dict | None) -> list[dict]:
-    """Ufuk sahnesi: kategori başına ilk oda tipinin 60 gecesi, ana oda önde. Anahtarlar kısa: veri sayfaya gömülür."""
-    rooms: dict[str, dict] = {}
-    for r in rows:
-        rt = r["room_type"]
-        room = rooms.setdefault(rt.category, {"id": rt.id, "name": rt.raw_name, "days": []})
-        if room["id"] != rt.id:
-            continue
-        room["days"].append({
-            "d": r["date"].isoformat(), "l": fmt_date(r["date"], "day"), "id": r["id"], "s": r["suggested"], "o": r["own"],
-            "m": r["median"], "f": r["floor"], "x": r["ceiling"], "q": r["demand"], "a": r["action"], "h": r["headline"], "c": r["confidence"],
-            "u": r["outcome"].status if r["outcome"] else None,
-            "w": [[d["text"], d["dir"]] for d in rationale_drivers(r["rationale"], 3, r["headline"] is not None)]})
-    if not today_row:
-        return []
-    main = today_row["room_type"].id
-    # bu gece önerisi olmayan oda gösterilmez: sahnenin ilk gecesi her odada bugündür
-    first = today_row["date"].isoformat()
-    return sorted((r for r in rooms.values() if r["days"][0]["d"] == first), key=lambda r: r["id"] != main)
-
-
 @router.get("")
 def dashboard(request: Request, hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
     data = analytics.hotel_dashboard(db, hc.hotel)
     comps = compset_ids(db, hc.hotel.id)
     today = date.today()
-    horizon = {"tonight": True, "rooms": _horizon_rooms(analytics.suggestion_rows(db, hc.hotel, today, today + timedelta(days=59)),
-                                                        data["today_row"])}
+    rooms = facade.build(analytics.suggestion_rows(db, hc.hotel, today, today + timedelta(days=59)), data["today_row"])
     occ_days = compset_occupancy(db, hc.hotel.id, comps, today, today + timedelta(days=29))
     occ = {
         "tonight": occ_days.get(today) or {},
@@ -94,7 +91,7 @@ def dashboard(request: Request, hc: HotelContext = Depends(require_hotel), db: S
         "comp": [round(v["comp"] * 100) if v["comp"] is not None else None for v in occ_days.values()],
         "expected": data["expected_occ"][:30],
     }
-    return render(request, "hotel/dashboard.html", **ctx(request, hc, db, "dashboard", data=data, horizon=horizon, occ=occ))
+    return render(request, "hotel/dashboard.html", **ctx(request, hc, db, "dashboard", data=data, rooms=rooms, occ=occ))
 
 
 @router.get("/hos-geldiniz")
@@ -167,7 +164,9 @@ def suggestion_detail(suggestion_id: int, request: Request, hc: HotelContext = D
     change = round((float(s.suggested_price) / own_price - 1) * 100, 1) if own_price else None
     return render(request, "hotel/suggestion_detail.html", **ctx(
         request, hc, db, "suggestions", s=s, r=s.rationale or {}, comp_prices=comp_prices, own=own, history=history,
-        steps=waterfall_steps(s), outcome=outcome, status_labels=STATUS_LABELS, occ=occ, action=action, change=change))
+        steps=waterfall_steps(s), outcome=outcome, status_labels=STATUS_LABELS, occ=occ, action=action, change=change, sums=facade.price_sum(s.rationale, float(s.suggested_price)),
+        now=facade.now_text(own_price, float(s.suggested_price), action),
+        heading=facade.heading(s.stay_date, date.today(), action, own_price is not None)))
 
 
 def waterfall_steps(s: PriceSuggestion) -> list[dict]:
@@ -223,10 +222,9 @@ def competitors(request: Request, hc: HotelContext = Depends(require_hotel), db:
     prices = category_price_by_hotel(db, ids, "standard", today, today + timedelta(days=13))
     avg = {hid: (sum(o.price_eur for o in v.values() if o.price_eur) / max(1, sum(1 for o in v.values() if o.price_eur)))
            for hid, v in prices.items()}
-    radar = analytics.radar_layout(hc.hotel, comps, avg)
     from app.services.compset import compset_accuracy
     return render(request, "hotel/competitors.html", **ctx(
-        request, hc, db, "competitors", comps=comps, candidates=candidates, radius=radius, avg=avg, radar=radar,
+        request, hc, db, "competitors", comps=comps, candidates=candidates, radius=radius, avg=avg, area=analytics.rival_map(hc.hotel, comps),
         accuracy=compset_accuracy(db, hc.hotel.id), max_comp=hc.hotel.active_subscription.plan.max_competitors
         if hc.hotel.active_subscription else 5))
 

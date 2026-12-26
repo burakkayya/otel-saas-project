@@ -14,16 +14,25 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Hotel, RateSnapshot, RoomType
+from app.services.regions import PROVINCES
 
-# Bölgesel ön bilgi (Ocak..Aralık). Bodrum yaz yoğun, Antalya uzun sezon, Kapadokya dönemsel.
+# Bölgesel ön bilgi (Ocak..Aralık). Bodrum yaz yoğun, Antalya uzun sezon, Kapadokya baharda dolu.
+# Bu eğriler varsayımdır; otelin çevresinde veri biriktikçe ağırlığı azalır.
 REGION_PRIORS = {
     "summer": [0.55, 0.55, 0.62, 0.78, 0.98, 1.32, 1.62, 1.66, 1.26, 0.86, 0.60, 0.56],
     "long": [0.62, 0.62, 0.72, 0.90, 1.06, 1.28, 1.48, 1.52, 1.28, 1.02, 0.70, 0.64],
     "antalya": [0.66, 0.66, 0.76, 0.92, 1.08, 1.26, 1.42, 1.46, 1.28, 1.08, 0.76, 0.68],
     "kapadokya": [0.70, 0.72, 0.90, 1.20, 1.25, 1.05, 0.95, 0.98, 1.15, 1.25, 0.95, 0.90],
+    # Şehir: iş seyahati, dalga küçük. Dağ: kar sezonu. Termal: soğuk aylar. Karadeniz: yayla yazı.
+    "city": [0.88, 0.88, 0.96, 1.05, 1.08, 1.04, 1.00, 1.02, 1.09, 1.08, 0.98, 0.94],
+    "ski": [1.55, 1.50, 1.15, 0.78, 0.72, 0.76, 0.86, 0.86, 0.76, 0.74, 0.82, 1.50],
+    "thermal": [1.08, 1.10, 1.05, 1.04, 0.98, 0.90, 0.92, 0.94, 0.98, 1.04, 1.05, 1.08],
+    "blacksea": [0.72, 0.72, 0.78, 0.88, 1.00, 1.16, 1.42, 1.48, 1.12, 0.92, 0.76, 0.74],
 }
 DISTRICT_PROFILE = {
     "Bodrum": "summer", "Marmaris": "summer", "Datça": "summer",
+    "Uludağ": "ski", "Kartalkaya": "ski", "Palandöken": "ski", "Erciyes": "ski", "Sarıkamış": "ski",
+    "Çeşme": "summer", "Alaçatı": "summer", "Kuşadası": "summer", "Didim": "summer", "Pamukkale": "thermal",
     "Fethiye": "long", "Dalyan": "long", "Köyceğiz": "long", "Kaş": "long",
 }
 MIN_OBS_PER_MONTH = 15
@@ -34,11 +43,7 @@ MONTHS_TR = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "E
 def profile_for(province: str, district: str | None) -> str:
     if district and district in DISTRICT_PROFILE:
         return DISTRICT_PROFILE[district]
-    if province == "Antalya":
-        return "antalya"
-    if province == "Nevşehir":
-        return "kapadokya"
-    return "summer"
+    return PROVINCES[province][3] if province in PROVINCES else "city"
 
 
 def season_label(coef: float) -> str:

@@ -101,9 +101,9 @@ def _register(b: Browser, **over):
 
 def test_registration_validation(client):
     b = Browser(client)
-    r = _register(b, email="gecersiz", kvkk="", province="İzmir", hotel_name="ab")
+    r = _register(b, email="gecersiz", kvkk="", province="Atlantis", hotel_name="ab")
     assert r.status_code == 422
-    for msg in ("Geçerli bir e-posta", "KVKK", "Muğla ve Antalya", "en az 3"):
+    for msg in ("Geçerli bir e-posta", "KVKK", "Listeden bir il seçin", "en az 3"):
         assert msg in r.text
     r = _register(b, email=HOTEL_EMAIL)
     assert "zaten" in r.text

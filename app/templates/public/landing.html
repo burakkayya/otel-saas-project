@@ -1,12 +1,15 @@
 {% extends "partials/public_layout.html" %}
-{% block title %}Bu gecenin fiyatını bilin{% endblock %}
-{% block sky_class %}sky-dusk has-hero{% endblock %}
+{% block title %}Türkiye'deki oteller için günlük fiyat önerisi{% endblock %}
+{% block top_class %}over{% endblock %}
 {% block main_class %}site-full{% endblock %}
+{% set n = scene.nights[pick] %}
+{% set here = '/?yer=' ~ scene.slug %}
 
-{% macro shot(file, alt, w, h, path) -%}
+{% macro shot(file, alt, w, h, phone=none) -%}
 <figure class="shot reveal">
-  <figcaption><span class="shot-dot" aria-hidden="true"></span>{{ settings.app_name|lower }} / {{ path }}<span class="sample-chip">Örnek veri</span></figcaption>
-  <img src="/static/img/shots/{{ file }}?v=7" alt="{{ alt }}" width="{{ w }}" height="{{ h }}" loading="lazy" decoding="async">
+  <picture>{% if phone %}<source media="(max-width: 700px)" srcset="/static/img/shots/{{ phone[0] }}?v=9" width="{{ phone[1] }}" height="{{ phone[2] }}">{% endif %}
+  <img src="/static/img/shots/{{ file }}?v=9" alt="{{ alt }}" width="{{ w }}" height="{{ h }}" loading="lazy" decoding="async"></picture>
+  <figcaption class="sample-chip">Örnek veri</figcaption>
 </figure>
 {%- endmacro %}
 
@@ -14,81 +17,91 @@
 <form class="start-form" action="/kayit" method="get">
   <label class="sr-only" for="{{ id }}">Otelinizin adı</label>
   <input id="{{ id }}" type="text" name="otel" placeholder="Otelinizin adı" autocomplete="organization" required minlength="3">
-  <button class="btn primary lg" type="submit">Ücretsiz başla{{ ui.icon('arrow-right', 'ico go') }}</button>
+  <button class="btn primary lg" type="submit">Ücretsiz deneyin</button>
 </form>
-<p class="start-note">14 gün ücretsiz · Kart istemez · Kurulum 5 dakika</p>
+<p class="start-note">14 gün ücretsiz. Kart istemez.</p>
 {%- endmacro %}
 
 {% block hero %}
-{% set d0 = horizon.rooms[0].days[0] %}
-<section class="hero-rec landing-hero" data-horizon="ufuk-veri">
-  <div class="hz-heat"></div>
-  <div class="hz-copy">
-    <div class="hero-copy">
-      <h1>Bu gecenin fiyatını tahmin etmeyin. Bilin.</h1>
-      <p class="lede">Rakiplerinizin fiyatını ve bölgenizdeki talebi her sabah tararız. Siz her gece için önerilen fiyatı ve nedenini görürsünüz.</p>
+<section class="land landing-hero" data-scene aria-label="Örnek otel ve çevresi">
+  <div class="map land-map" data-swap="harita">{{ ui.scene_map(scene, n, night=True) }}</div>
+  <div class="wrap land-over">
+    <div class="land-copy">
+      <h1>Türkiye'deki oteller için günlük oda fiyatı önerisi</h1>
+      <p class="lede">Her sabah rakiplerinizin fiyatını ve bölgenizdeki talebi tararız. Her gece için bir fiyat öneririz ve nedenini yazarız.</p>
       {{ start_form('otel-ust') }}
     </div>
-    {# Ufuktaki işaretçi gezdikçe bu kart o gecenin örnek önerisini gösterir #}
-    <div class="live-card">
-      <p class="lc-top"><b>Örnek öneri</b><span data-hz="room">{{ horizon.rooms[0].name }}</span></p>
-      <p class="lc-do" data-hz="do">Bu gece için önerilen fiyat</p>
-      <p class="lc-price"><b data-hz="price">{{ d0.s|eur }}</b><s data-hz="own"><span class="sr-only">Şu anki fiyat </span><span data-hz="own-text">{{ d0.o|eur }}</span></s></p>
-      <p class="lc-why" data-hz="headline">{{ d0.h }}</p>
+    <nav class="places" aria-label="Örnek yer seçin" data-swap="yerler">
+      <span>Kıyıdan dağa, 81 ilde. Bir örnek seçin:</span>
+      {% for p in places %}<a href="/?yer={{ p.slug }}"{% if p.slug == scene.slug %} aria-current="true"{% endif %} data-place>{{ p.label }}</a>{% endfor %}
+    </nav>
+  </div>
+  {{ ui.map_credit("Örnek otel ve fiyatlar.") }}
+</section>
+<section class="land strip" data-swap="geceler" aria-label="Örnek otelin 14 gecesi">
+  <div class="wrap">
+    <div class="strip-say"><b data-t="date">{{ n.t.date }}</b><span>Örnek öneri. Bir gece seçin, haritadaki fiyatlar değişsin.</span>
+      <p class="strip-key"><span><i></i>Şu anki</span><span><i class="s"></i>Önerilen</span></p></div>
+    <div class="strip-nights">{% set k = 88 / (scene.top - 90) %}
+      {% for x in scene.nights %}<a href="{{ here }}&gece={{ loop.index0 }}" data-night="{{ loop.index0 }}"{% if loop.index0 == pick %} aria-current="true"{% endif %} aria-label="{{ x.t.date }}: {% if x.action == 'hold' %}fiyat uygun, {{ x.t.me }}{% else %}şu an {{ x.t.own }}, önerilen {{ x.t.me }}{% endif %}">
+        <span class="bars"><i style="height:{{ ((x.own - 90) * k)|round|int }}px"></i>{% if x.action != 'hold' %}<i class="s" style="height:{{ ((x.sug - 90) * k)|round|int }}px"></i>{% endif %}</span><b>{{ x.day }}</b>{{ x.dow }}</a>{% endfor %}
     </div>
   </div>
-  <div class="hz-stage"></div>
-  <div class="hz-foot"><div class="hz-legend"><span class="hint">Geceler arasında gezinin</span><span><i></i>Önerilen</span><span class="o"><i></i>Şu anki fiyat</span><span class="c"><i></i>Rakiplerin ortası</span><span class="s"><i></i>Talep</span></div></div>
-  <script type="application/json" id="ufuk-veri">{{ horizon|json }}</script>
+  <script type="application/json" id="geceler">{{ scene.nights|map(attribute='t')|list|json }}</script>
 </section>
 {% endblock %}
 {% block content %}
-<section class="band" id="urun">
-  <div class="wrap">
-    <h2 class="band-title">Günün fiyat kararı tek ekranda.</h2>
-    <p class="band-lede">Ne yapmanız gerektiği en üstte yazar. Ayrıntılar bir tık uzakta durur.</p>
-    {{ shot('panel.jpg', 'Otel paneli: bu gecenin önerisi ve önce bakılması gereken günler', 2160, 1500, 'bugün') }}
-
-    <div class="feature">
-      <div class="feature-copy">
-        <h3>Neden bu fiyat?</h3>
-        <p>Her önerinin gerekçesi ve güven düzeyi yanında yazar. Fiyatın nasıl oluştuğunu adım adım açabilirsiniz.</p>
-      </div>
-      <div class="feature-art">{{ shot('oneri.jpg', 'Öneri ayrıntısı: önerilen fiyat ve gerekçesi', 1650, 1080, 'öneri') }}</div>
+<section class="wrap story-wrap" id="nasil" data-swap="hikaye">
+  <h2 class="band-title" data-t="why" aria-live="polite">{{ n.t.why }}</h2>
+  <div class="story">
+    <div>
+      <h3>Çevrenizde kim kaça satıyor</h3><p>Kimin rakip olduğuna siz karar verirsiniz.</p>
+      <table class="rivals"><tbody>{% for i in scene.order %}<tr{% if i == scene.median %} class="mid"{% endif %}><td>{{ scene.rivals[i].name }}</td><td>{{ scene.rivals[i].km|num(1) }} km</td><td><b data-t="r{{ i }}">{{ n.t['r' ~ i] }}</b></td></tr>{% endfor %}</tbody></table>
     </div>
-    <div class="feature flip">
-      <div class="feature-copy">
-        <h3>Rakipler ne yapıyor?</h3>
-        <p>Rakiplerinizin aynı oda kategorisindeki fiyatlarını gün gün görürsünüz. Kimin rakip olduğuna siz karar verirsiniz.</p>
+    <div>
+      <h3>O gece talep nasıl</h3><p data-t="reason">{{ n.t.reason }}</p>
+      <div class="dem" role="img" aria-label="14 gecenin talep düzeyi; {{ scene.event }} günlerinde yükselir">
+        <span class="dem-ev" style="grid-column:{{ scene.event_days[0] + 1 }} / {{ scene.event_days[1] + 2 }}">{{ scene.event }}</span>
+        {% for x in scene.nights %}<i class="{{ 'ev' if x.event }}{{ ' on' if loop.index0 == pick }}" data-bar="{{ loop.index0 }}" style="--h:{{ x.q }}%"></i>{% endfor %}
+        {% for x in scene.nights %}<small>{{ x.day }}</small>{% endfor %}
       </div>
-      <div class="feature-art">{{ shot('pazar.jpg', 'Rakip otellerin gün gün fiyatları', 1650, 1080, 'rakip fiyatları') }}</div>
     </div>
-    <div class="feature">
-      <div class="feature-copy">
-        <h3>Talep ne zaman artacak?</h3>
-        <p>Uçuş fiyatları, etkinlikler ve tatiller tek takvimde. Hareketli günleri haftalar öncesinden görürsünüz.</p>
-      </div>
-      <div class="feature-art">{{ shot('talep.jpg', 'Talep takvimi: önümüzdeki günlerin talep düzeyi', 1650, 1050, 'talep takvimi') }}</div>
+    <div>
+      <h3>Fiyat böyle oluşur</h3><p data-t="now">{{ n.t.now }}</p>
+      <table class="sum"><tbody>
+        <tr><td>Rakiplerinizin ortası</td><td data-t="median">{{ n.t.median }}</td></tr>
+        <tr><td>Sizin alışılmış fiyat düzeyiniz</td><td data-t="level">{{ n.t.level }}</td></tr>
+        <tr><td>O geceki talep</td><td data-t="push">{{ n.t.push }}</td></tr>
+        <tr><td>Önerilen fiyat</td><td data-t="sug">{{ n.t.sug }}</td></tr>
+      </tbody></table>
     </div>
   </div>
 </section>
 
-<section class="band band-sky sky sky-noon" id="nasil"><div class="sky-bg" aria-hidden="true">{{ ui.ridge() }}</div>
+<section class="product" id="urun">
   <div class="wrap">
-    <h2 class="band-title">Beş dakikada kurulur.</h2>
-    <ol class="steps three">
-      <li><h3>Otelinizi yazın</h3><p>Rakip adaylarınızı biz buluruz. Sisteminize bağlanmayız, sizden satış verisi istemeyiz.</p></li>
-      <li><h3>Rakiplerinizi onaylayın</h3><p>Gerçek rakibiniz olmayanı listeden çıkarın.</p></li>
-      <li><h3>Fiyatı siz uygulayın</h3><p>Öneriler her sabah yenilenir. Kontrol her zaman sizdedir.</p></li>
-    </ol>
+    <h2 class="band-title">Panelinizde her pencere bir gecedir</h2>
+    <p class="band-lede">Işığı yanan gecelerde fiyat değişmeli. Birine dokunun, önerilen fiyatı ve nedenini okuyun.</p>
+    {{ shot('panel.jpg', 'Bugün ekranı: 14 gecenin önerisi, seçili gecenin fiyatı ve nasıl oluştuğu', 2240, 1400, ('panel-telefon.jpg', 860, 1440)) }}
+    <div class="trio">
+      <div>{{ shot('rakipler.jpg', 'Rakiplerim ekranı: çevredeki rakipler harita üzerinde', 1208, 1040) }}<h3>Rakipleriniz haritada</h3><p>Rakip adaylarınızı biz buluruz. Gerçek rakibiniz olmayanı listeden çıkarırsınız.</p></div>
+      <div>{{ shot('oneri.jpg', 'Öneri ayrıntısı: önerilen fiyat ve gerekçesi', 1208, 1040) }}<h3>Her önerinin gerekçesi</h3><p>Nedeni ve güven düzeyi yanında yazar. Hesabı adım adım açabilirsiniz.</p></div>
+      <div>{{ shot('talep.jpg', 'Talep takvimi: önümüzdeki günlerin talep düzeyi', 1208, 1040) }}<h3>Hareketli günler önceden</h3><p>Uçuş fiyatları, etkinlikler ve tatiller tek takvimde durur.</p></div>
+    </div>
   </div>
 </section>
 
-<section class="band" id="olcum">
+<section class="wrap asks">
+  <div><h2>Fiyatlar nereden geliyor?</h2><p>Satış kanallarında herkesin görebildiği oda fiyatlarından. Son tarama saati panelinizde yazar.</p></div>
+  <div><h2>Sizden ne istiyoruz?</h2><p>Otelinizin adını ve yerini. Sisteminize bağlanmayız, satış verisi istemeyiz.</p></div>
+  <div><h2>Fiyatı kim değiştiriyor?</h2><p>Siz. Biz öneririz, uygulayıp uygulamamak size kalır.</p></div>
+</section>
+
+<section class="measure-band" id="olcum">
   <div class="wrap measure">
     <div>
-      <h2 class="band-title">Sonuç iddia edilmez, ölçülür.</h2>
-      <p class="band-lede">Önerilerin ne kadar isabetli olduğunu üç yoldan sınarız ve sonucu panelinizde olduğu gibi gösteririz.</p>
+      <h2 class="band-title">Sonuç iddia edilmez, ölçülür</h2>
+      <p class="band-lede">Önerilerin ne kadar isabetli olduğunu üç yoldan sınarız. Sonucu panelinizde olduğu gibi gösteririz.</p>
     </div>
     <div class="faq">
       <details><summary>Geçmiş test</summary><p>Geçmiş her gece için, yalnızca o gün bilinen veriyle öneri üretilir ve gerçekleşen piyasa fiyatıyla karşılaştırılır.</p></details>
@@ -98,20 +111,12 @@
   </div>
 </section>
 
-<section class="band band-tint" id="paketler">
-  <div class="wrap">
-    <h2 class="band-title">Tesisinize göre paket.</h2>
-    <p class="band-lede">14 gün ücretsiz. Sözleşme yok, istediğiniz gün bırakırsınız.</p>
-    {{ ui.plan_cards(plans) }}
-    <p class="fineprint">Fiyatlara KDV dahil değildir. <a href="/fiyatlar">Paketleri karşılaştırın</a></p>
-  </div>
-</section>
-
-<section class="band band-sky closing sky sky-dawn"><div class="sky-bg" aria-hidden="true">{{ ui.ridge() }}</div>
-  <div class="wrap closing-grid">
-    <h2 class="band-title">Yarının fiyatı bugünden hazır olsun.</h2>
-    <div>{{ start_form('otel-alt') }}</div>
-  </div>
+<section class="wrap plans-band" id="paketler">
+  <h2 class="band-title">Paketler</h2>
+  <p class="band-lede">14 gün ücretsiz. Sözleşme yok, istediğiniz gün bırakırsınız.</p>
+  {{ ui.plan_cards(plans) }}
+  <p class="fineprint">Fiyatlara KDV dahil değildir. <a href="/fiyatlar">Paketleri karşılaştırın</a></p>
 </section>
 {% endblock %}
-{% block scripts %}<script src="/static/js/horizon.js?v=2" defer></script>{% endblock %}
+{% block foot_lead %}<div class="wrap foot-lead"><h2>Otelinizi ekleyin, ilk fiyatlarınızı görün</h2><div>{{ start_form('otel-alt') }}</div></div>{% endblock %}
+{% block scripts %}<script src="/static/js/scene.js?v=1" defer></script>{% endblock %}

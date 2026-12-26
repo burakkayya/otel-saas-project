@@ -13,7 +13,7 @@ web
 
 ## Users
 
-- **Butik otel ve pansiyon sahipleri** (Muğla ve Antalya pilot bölgeleri): gelir yöneticisi yok, fiyatı sahibi ya da
+- **Butik otel ve pansiyon sahipleri** (Türkiye'nin her yerinde: kıyı, şehir, iç bölge, termal, kayak): gelir yöneticisi yok, fiyatı sahibi ya da
   resepsiyon belirler. Sabah kahvesiyle telefondan veya resepsiyon bilgisayarından bakar. *(kullanım anı: çıkarım)*
 - **Resort gelir yöneticileri**: birden çok oda kategorisi ve uzun ufukla çalışır; masaüstünde, tabloları ve dışa
   aktarımı kullanır.
@@ -37,7 +37,7 @@ Her rakam gerekçesiyle ve belirsizliğiyle birlikte gösterilir; ürün gelir v
 
 ## Operating Context
 
-- Pilot bölgeler Muğla ve Antalya; MVP demo veri modunda çalışır (`DATA_PROVIDER=demo`), otel adları ve etkinlikler kurgusal.
+- Kapsam bütün Türkiye (kullanıcı 26 Aralık 2026): 81 ilden otel kaydolabilir. Bir il, ilk otel eklenince ya da `SCAN_PROVINCES` ile taramaya girer. MVP demo veri modunda çalışır (`DATA_PROVIDER=demo`), otel adları ve etkinlikler kurgusal.
 - Günlük veri hattı sabah çalışır; öneriler 7–90 günlük ufukta, oda kategorisi bazında (Standart, Deluxe, Suit, Aile).
 - Otel öneriyi kendi PMS/kanal yöneticisine elle girer, uygulamayı işaretlemesi gerekmez: uygulama, satış kanalında gözlenen fiyattan otomatik tespit edilir (`stay_outcomes`); CSV dışa aktarım vardır.
 - Yönetim paneli aynı uygulamadadır; yönetici bir otelin panelini "yönetici görünümü" ile görebilir.
@@ -55,13 +55,13 @@ Her rakam gerekçesiyle ve belirsizliğiyle birlikte gösterilir; ürün gelir v
 
 - Ürün adı **OtelRadar** (çalışma adı, tescil kontrolü yapılmadı).
 - Ton: **sakin, güven veren, Türkçe**. Abartı, aciliyet ve satış dili yok.
-- Görsel kimlik (kullanıcı 22 Aralık 2026'da seçti): **"Ufuk"**. Bölüme göre renk değiştiren gökyüzü, 60 gecelik etkileşimli
-  fiyat ufku, eylem ve yükseltme için mercan, Bricolage Grotesque + Instrument Sans. Hareket dengeli: tanıtım ve Bugün
-  gösterişli, diğer ekranlar kısa ve akıcı. Ayrıntılar `DESIGN.md` içinde.
+- Görsel kimlik (kullanıcı 26 Aralık 2026'da örnekler arasından seçti): **"Harita ve cephe"**. Tanıtımda gerçek Türkiye
+  haritası, Bugün ekranında her penceresi bir gece olan otel cephesi. Gece laciverti, kum rengi, eylem için mercan;
+  Bricolage Grotesque + Instrument Sans. Ayrıntılar `DESIGN.md` içinde.
 
 ## Evidence on Hand
 
-- Demo veri: 72 kurgusal otel (Muğla 34, Antalya 38), ~187.000 fiyat gözlemi, 8 abone otel.
+- Demo veri: 98 kurgusal otel (Muğla, Antalya, İstanbul, Nevşehir, Bursa), 11 abone otel.
 - Gerçek müşteri, referans, vaka çalışması veya ölçülmüş gelir artışı **yok**. Bunlar uydurulmamalı.
 - Demo veride öneri motoru bazı otellerde "bugünkü medyanı kopyala" kıyasını geçemiyor; bu arayüzde dürüstçe gösteriliyor.
 

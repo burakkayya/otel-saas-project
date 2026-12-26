@@ -238,32 +238,33 @@ def test_rationale_drivers_plain_language():
     assert rationale_drivers(None) == []
 
 
-def test_dashboard_hero_shows_confidence_and_drivers(hotel_browser):
+def test_dashboard_answer_shows_confidence_and_sum(hotel_browser):
     html = hotel_browser.get("/panel").text
-    hero = html.split('class="hero-rec"', 1)[1].split("</section>", 1)[0]
+    hero = html.split('class="answer-row"', 1)[1].split("</section>", 1)[0]
     assert "güven" in hero.lower()
-    assert 'class="drivers"' in hero
+    assert 'class="sum"' in hero and "Önerilen fiyat" in hero
 
 
-def test_radar_outlier_does_not_crush_near_competitors():
-    """Çok uzak tek bir rakip, yakın rakipleri merkeze sıkıştırmaz; kenara 'uzak' işaretiyle yerleşir."""
+def test_far_rival_does_not_crush_the_map():
+    """Çok uzak tek bir rakip yakın rakipleri merkeze sıkıştırmaz; kenara "uzak" olarak konur. İşaretler üst üste binmez."""
     from types import SimpleNamespace as NS
 
-    from app.services.analytics import radar_layout
+    from app.services.analytics import rival_map
 
     me = NS(lat=37.03, lng=27.43)
 
     def comp(rank, dlat, dlng):
-        return NS(competitor=NS(id=rank, lat=37.03 + dlat, lng=27.43 + dlng, name=f"R{rank}", star_rating=4),
-                  rank=rank, is_manual=False, similarity_score=0.7)
+        return NS(competitor=NS(id=rank, lat=37.03 + dlat, lng=27.43 + dlng, name=f"R{rank}"), rank=rank, is_manual=False)
 
-    comps = [comp(1, 0.01, 0), comp(2, 0, 0.02), comp(3, -0.02, 0), comp(4, 0, -0.03), comp(5, 0.85, 0)]  # 5: ~94 km
-    lay = radar_layout(me, comps)
-    near = [p for p in lay["points"] if p["rank"] != 5]
-    far = next(p for p in lay["points"] if p["rank"] == 5)
-    assert far["outlier"] is True and abs(far["y"] - 50) > 40
-    assert max(((p["x"] - 50) ** 2 + (p["y"] - 50) ** 2) ** 0.5 for p in near) > 15
-    assert lay["max_km"] > 90
+    comps = [comp(1, 0.01, 0), comp(2, 0, 0.02), comp(3, -0.02, 0), comp(4, 0, -0.03), comp(5, 0.85, 0), comp(6, 0.01, 0)]  # 5: ~94 km
+    area = rival_map(me, comps)
+    near, far = [p for p in area["points"] if p["rank"] != 5], next(p for p in area["points"] if p["rank"] == 5)
+    assert far["far"] and far["y"] < -150 and far["km"] > 90
+    assert max((p["x"] ** 2 + p["y"] ** 2) ** 0.5 for p in near) > 120 and not any(p["far"] for p in near)
+    for i, a in enumerate(area["points"]):
+        assert (a["x"] ** 2 + a["y"] ** 2) ** 0.5 > 30
+        assert all(((a["x"] - b["x"]) ** 2 + (a["y"] - b["y"]) ** 2) ** 0.5 > 26 for b in area["points"][:i])
+    assert rival_map(NS(lat=None, lng=None), comps) is None and rival_map(NS(lat=51.5, lng=-0.1), comps) is None
 
 
 def test_admin_destructive_forms_confirm(admin_browser):

@@ -337,3 +337,16 @@ Bütün ekranların görünümü yenilendi; kurallar `DESIGN.md` içinde.
   strateji eğrileri, yönetimde gelir kuleleri.
 - **Tanıtım, giriş, kayıt:** açılıştaki radarın yerini örnek veriyle çalışan ufuk aldı.
 - **Hareket:** sayfa geçişi, bölüm açılışı ve çubuklar; azaltılmış hareket tercihinde kapalı.
+
+## 19. "Harita ve cephe" arayüzü ve Türkiye geneli (26 Aralık 2026)
+
+- **Kapsam:** iki ile bağlı yerler açıldı. 81 ilin konumu, ilçeleri, mevsim ve havalimanı bilgisi `app/services/regions.py`
+  içinde; kayıt formu bütün illeri kabul eder, taranan iller abonelerden ve `SCAN_PROVINCES` ayarından gelir.
+- **Harita verisi:** `app/geo/` (kıyı, göl, akarsu, yol, il sınırı, 35.940 yerleşim, yükselti). `scripts/build_map.py`
+  üretir, kaynak ve lisanslar `app/geo/README.md` içinde. Uygulama haritayı internetsiz çizer.
+- **Tanıtım:** gerçek harita üzerinde örnek otel ve rakipleri; Bodrum, İstanbul, Kapadokya ve Uludağ arasında geçilir, 14
+  geceden biri seçilir, altında fiyatın nasıl oluştuğu yazar (`app/services/samples.py`, `scene.js`).
+- **Bugün:** otel cephesi; her pencere bir gece (`app/services/facade.py`, `facade.js`). Altında fiyat, neden ve toplama tablosu.
+- **Diğer ekranlar:** başlıkta otelin kendi çevresi, Rakiplerim'de gerçek harita, yönetim özetinde ülke haritası. Gökyüzü
+  geçişleri, gölgeler ve büyük yuvarlak köşeler kaldırıldı.
+- **Demo veri:** 98 otel, 11 abone; İstanbul, Kapadokya ve Uludağ eklendi.

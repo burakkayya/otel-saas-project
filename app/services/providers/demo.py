@@ -12,6 +12,7 @@ from datetime import date, timedelta
 
 from app.services.calendar_tr import holiday_score
 from app.services.providers.base import EventInfo, HotelInfo, PlaceInfo, RateItem
+from app.services.turkey_map import on_land
 
 
 def _rand(*parts) -> float:
@@ -38,6 +39,18 @@ DISTRICTS: dict[str, list[dict]] = {
         {"name": "Alanya", "lat": 36.5440, "lng": 31.9990, "profile": "antalya", "price": 0.85, "n": 6},
         {"name": "Kaş", "lat": 36.2010, "lng": 29.6370, "profile": "long", "price": 1.05, "n": 4},
     ],
+    # Kıyı dışı örnekler: şehir, iç bölge ve dağ. "view" oda adındaki manzarayı, "r" otellerin merkeze en çok uzaklığını (derece) belirler.
+    "İstanbul": [
+        {"name": "Beyoğlu", "lat": 41.0335, "lng": 28.9775, "profile": "city", "price": 1.30, "n": 7, "view": ("Boğaz", "Bosphorus"), "r": .013},
+        {"name": "Fatih", "lat": 41.0090, "lng": 28.9690, "profile": "city", "price": 1.05, "n": 4, "view": ("Haliç", "Golden Horn"), "r": .012},
+    ],
+    "Nevşehir": [
+        {"name": "Göreme", "lat": 38.6431, "lng": 34.8300, "profile": "kapadokya", "price": 1.15, "n": 6, "view": ("Vadi", "Valley"), "r": .02},
+        {"name": "Ürgüp", "lat": 38.6310, "lng": 34.9130, "profile": "kapadokya", "price": 1.05, "n": 3, "view": ("Vadi", "Valley"), "r": .02},
+    ],
+    "Bursa": [
+        {"name": "Uludağ", "lat": 40.1040, "lng": 29.1320, "profile": "ski", "price": 1.20, "n": 6, "view": ("Dağ", "Mountain"), "r": .02},
+    ],
 }
 
 # Aylık sezon çarpanları (Ocak..Aralık)
@@ -45,6 +58,9 @@ SEASON_PROFILES = {
     "summer": [0.55, 0.55, 0.62, 0.78, 0.98, 1.32, 1.62, 1.66, 1.26, 0.86, 0.60, 0.56],
     "long": [0.62, 0.62, 0.72, 0.90, 1.06, 1.28, 1.48, 1.52, 1.28, 1.02, 0.70, 0.64],
     "antalya": [0.66, 0.66, 0.76, 0.92, 1.08, 1.26, 1.42, 1.46, 1.28, 1.08, 0.76, 0.68],
+    "city": [0.88, 0.88, 0.96, 1.05, 1.08, 1.04, 1.00, 1.02, 1.09, 1.08, 0.98, 0.94],
+    "kapadokya": [0.70, 0.72, 0.90, 1.20, 1.25, 1.05, 0.95, 0.98, 1.15, 1.25, 0.95, 0.90],
+    "ski": [1.55, 1.50, 1.15, 0.78, 0.72, 0.76, 0.86, 0.86, 0.76, 0.74, 0.82, 1.50],
 }
 
 PREFIXES = [
@@ -52,6 +68,10 @@ PREFIXES = [
     "Yakamoz", "Martı", "Sedir", "Nergis", "Palmiye", "Rüzgar", "Kumsal", "Mercan",
     "Gün Işığı", "Turkuaz", "Sakız", "Nar", "Badem", "Asmalı", "Deniz Feneri", "Kuytu",
     "Akdeniz", "Lir", "Pırlanta", "İnci", "Vadi",
+]
+INLAND_PREFIXES = [
+    "Çınar", "Sedir", "Kervan", "Konak", "Gün Işığı", "Vadi", "Lavanta", "Taş Avlu", "Çatı", "Kuytu", "Ardıç", "Asmalı",
+    "Nar", "Zirve", "Pırlanta", "Badem", "Saklı", "Gökyüzü", "Kandil", "Üzüm",
 ]
 TYPES = [
     # (tip, yıldız aralığı, ad soneki, oda sayısı aralığı, olasılık ağırlığı)
@@ -94,6 +114,22 @@ EVENT_TEMPLATES = {
         ("Kemer Müzik Festivali (demo)", "concerts", "Kemer", (8, 8), 4, 60),
         ("Antalya Turizm Fuarı (demo)", "expos", "Lara", (11, 25), 4, 55),
         ("Side Antik Tiyatro Konserleri (demo)", "concerts", "Side", (7, 25), 6, 50),
+    ],
+    "İstanbul": [
+        ("Boğaz Kongresi (demo)", "conferences", "Beyoğlu", (10, 12), 4, 65),
+        ("İstanbul Tasarım Haftası (demo)", "expos", "Beyoğlu", (4, 14), 6, 55),
+        ("Yılbaşı Gecesi (demo)", "festivals", "Beyoğlu", (12, 30), 3, 75),
+        ("Tarihi Yarımada Koşusu (demo)", "sports", "Fatih", (11, 2), 2, 50),
+    ],
+    "Nevşehir": [
+        ("Göreme Balon Şenliği (demo)", "festivals", "Göreme", (5, 9), 4, 65),
+        ("Ürgüp Bağ Bozumu (demo)", "festivals", "Ürgüp", (9, 18), 4, 55),
+        ("Kapadokya Yılbaşı (demo)", "festivals", None, (12, 30), 3, 60),
+    ],
+    "Bursa": [
+        ("Uludağ Kar Festivali (demo)", "festivals", "Uludağ", (1, 22), 5, 75),
+        ("Uludağ Yılbaşı (demo)", "festivals", "Uludağ", (12, 29), 4, 80),
+        ("Kayak Kupası (demo)", "sports", "Uludağ", (2, 12), 3, 55),
     ],
 }
 
@@ -143,17 +179,19 @@ class DemoProvider:
                 htype, stars, suffix, rooms, _ = chosen
                 star = stars[0] if _rand(self.seed, sid, "star") < 0.5 else stars[1]
                 room_count = int(rooms[0] + _rand(self.seed, sid, "rooms") * (rooms[1] - rooms[0]))
-                pi = int(_rand(self.seed, sid, "name") * len(PREFIXES))
-                name = f"{PREFIXES[pi]} {dist['name']} {suffix}"
+                prefixes = INLAND_PREFIXES if "view" in dist else PREFIXES
+                pi = int(_rand(self.seed, sid, "name") * len(prefixes))
+                if "view" in dist and htype == "resort":
+                    suffix = "Hotel & Spa"
+                name = f"{prefixes[pi]} {dist['name']} {suffix}"
                 k = 1
                 while name in used_names:
-                    name = f"{PREFIXES[(pi + k) % len(PREFIXES)]} {dist['name']} {suffix}"
+                    name = f"{prefixes[(pi + k) % len(prefixes)]} {dist['name']} {suffix}"
                     k += 1
                 used_names.add(name)
-                ang = _rand(self.seed, sid, "ang") * 2 * math.pi
-                rad = 0.004 + _rand(self.seed, sid, "rad") * 0.045  # ~0.4-5 km
-                lat = dist["lat"] + rad * math.sin(ang)
-                lng = dist["lng"] + rad * math.cos(ang) * 1.25
+                far = dist.get("r", .049)  # varsayılan ~0,4-5 km
+                rad = far * .08 + _rand(self.seed, sid, "rad") * far * .92
+                lat, lng = self._spot(dist, rad, _rand(self.seed, sid, "ang"))
                 rc = _rand(self.seed, sid, "cur")
                 acc = 0.0
                 currency = "EUR"
@@ -172,6 +210,9 @@ class DemoProvider:
                 room_names = [
                     ROOM_NAMES[c][int(_rand(self.seed, sid, c) * len(ROOM_NAMES[c]))] for c in cats
                 ]
+                if "view" in dist:  # kıyıda olmayan otelin "deniz manzaralı" odası olmaz
+                    tr, en = dist["view"]
+                    room_names = [n.replace("Deniz", tr).replace("Sea View", f"{en} View") for n in room_names]
                 info = HotelInfo(
                     source_id=sid,
                     name=name,
@@ -182,7 +223,7 @@ class DemoProvider:
                     star_rating=star,
                     hotel_type=htype,
                     room_count=room_count,
-                    address=f"{dist['name']} Mah. {PREFIXES[pi]} Sk. No:{1 + int(_rand(sid, 'no') * 120)}, {dist['name']}/{province}",
+                    address=f"{dist['name']} Mah. {prefixes[pi]} Sk. No:{1 + int(_rand(sid, 'no') * 120)}, {dist['name']}/{province}",
                     currency=currency,
                     room_names=room_names,
                 )
@@ -196,6 +237,16 @@ class DemoProvider:
                 hotels.append(info)
         return hotels
 
+    @staticmethod
+    def _spot(dist: dict, rad: float, turn: float) -> tuple[float, float]:
+        """Merkezden `rad` derece uzakta, denize ya da göle düşmeyen nokta."""
+        for i in range(24):
+            ang = (turn + i / 24) * 2 * math.pi
+            lat, lng = dist["lat"] + rad * math.sin(ang), dist["lng"] + rad * math.cos(ang) * 1.25
+            if on_land(lat, lng):
+                return lat, lng
+        return dist["lat"], dist["lng"]
+
     def _ensure(self, sid: str) -> None:
         if sid not in self._meta:
             for prov in DISTRICTS:
@@ -205,13 +256,19 @@ class DemoProvider:
             raise KeyError(f"Demo otel bulunamadı: {sid}")
 
     # ------------------------------------------------------------------ talep
+    @staticmethod
+    def _profile(province: str) -> str:
+        """İlin talebini belirleyen sezon: ilk ilçesinin profili (veri olmayan il şehir sayılır)."""
+        if province in ("Muğla", "Antalya"):
+            return "summer" if province == "Muğla" else "antalya"
+        return DISTRICTS[province][0]["profile"] if province in DISTRICTS else "city"
+
     def demand_index(self, province: str, d: date) -> float:
         """0-100 talep endeksi (uçuş arama + etkinlik + tatil bileşimi)."""
         key = (province, d)
         if key in self._demand_cache:
             return self._demand_cache[key]
-        profile = "antalya" if province == "Antalya" else "summer"
-        season = season_multiplier(profile, d)
+        season = season_multiplier(self._profile(province), d)
         flight = self.flight_search_index(province, [d])[d]
         ev = sum(e.impact for e in self.events(province, d, d))
         val = max(0.0, min(100.0, 0.45 * flight + 0.35 * min(ev, 100) + 0.2 * holiday_score(d) + (season - 1) * 10))
@@ -219,7 +276,7 @@ class DemoProvider:
         return val
 
     def flight_search_index(self, province: str, dates: list[date]) -> dict[date, float]:
-        profile = "antalya" if province == "Antalya" else "summer"
+        profile = self._profile(province)
         out = {}
         for d in dates:
             # aramalar konaklamadan ~4-8 hafta önce yükselir; endeks konaklama tarihine göre
@@ -304,13 +361,17 @@ class DemoProvider:
         dists = DISTRICTS.get(province, [])
         dist = next((d for d in dists if district and d["name"].lower() == district.lower()), dists[0] if dists else None)
         if not dist:
-            return PlaceInfo(None, None, None)
-        ang = _rand(self.seed, name, "pang") * 2 * math.pi
+            from app.services.regions import PROVINCES  # döngüsel içe aktarma olmasın
+
+            if province not in PROVINCES:
+                return PlaceInfo(None, None, None)
+            dist = {"lat": PROVINCES[province][0], "lng": PROVINCES[province][1]}
         rad = 0.003 + _rand(self.seed, name, "prad") * 0.02
+        lat, lng = self._spot(dist, rad, _rand(self.seed, name, "pang"))
         return PlaceInfo(
             place_id=f"demo-place-{hashlib.md5(name.encode()).hexdigest()[:10]}",
-            lat=round(dist["lat"] + rad * math.sin(ang), 6),
-            lng=round(dist["lng"] + rad * math.cos(ang), 6),
+            lat=round(lat, 6),
+            lng=round(lng, 6),
             types=["lodging"],
             rating=round(3.8 + _rand(name, "rating") * 1.1, 1),
             formatted_address=address,

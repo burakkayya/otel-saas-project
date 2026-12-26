@@ -1,6 +1,6 @@
 {% extends "partials/public_layout.html" %}
 {% block title %}{{ title }}{% endblock %}
-{% block hero %}<div class="site-title"><h1>{{ title }}</h1></div>{% endblock %}
+{% block hero %}{% call ui.site_title(title) %}{% endcall %}{% endblock %}
 {% block content %}
 <article class="prose site-prose">
   <div class="alert warning" style="margin:16px 0 24px">{{ ui.icon('alert') }}<span>Bu metin bir taslaktır ve yayına alınmadan önce bir hukukçu tarafından gözden geçirilmelidir.</span></div>

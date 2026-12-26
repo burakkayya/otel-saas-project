@@ -25,7 +25,7 @@
   </div>
 </div>
 <div class="more-group">
-{% call ui.more("Öneri ne kadar isabetliydi?", (("Rakipleri kopyalamaktan " ~ (imp|abs)|num(1) ~ " puan " ~ ("daha iyi" if imp > 0 else "daha kötü")) if imp is not none else none)) %}
+{% call ui.more("Öneri ne kadar isabetliydi?", (("Rakipleri kopyalamakla aynı" if imp|abs < 0.05 else "Rakipleri kopyalamaktan " ~ (imp|abs)|num(1) ~ " puan " ~ ("daha iyi" if imp > 0 else "daha kötü")) if imp is not none else none)) %}
   {{ ui.facts([
     ("Önerinin sapması", sm.mape_suggestion|pct(1), "ne kadar düşükse o kadar iyi"),
     ("Rakiplerin ortasını kopyalasaydınız", sm.mape_naive|pct(1), "kıyas yöntemi"),

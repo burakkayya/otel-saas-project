@@ -60,9 +60,51 @@
 </svg>
 {%- endmacro %}
 
-{# Göğün altındaki uzak tepeler #}
-{% macro ridge() -%}
-<svg class="sky-ridge" viewBox="0 0 1440 118" preserveAspectRatio="none"><path d="M0 118V70C90 62 150 34 250 40S400 78 520 66 700 14 830 24s170 50 290 40 190-44 320-26v80z"/><path d="M0 118V96c120 4 200-22 330-18s210 28 340 18 200-40 330-30 230 34 440 8v44z"/></svg>
+{# Harita atfı: lisans gereği haritanın göründüğü her yerde durur #}
+{% macro map_credit(note="") -%}<p class="map-credit">{{ note ~ " " if note }}Harita © OpenStreetMap katkıcıları</p>{%- endmacro %}
+
+{# Örnek sahne (tanıtım, giriş): gerçek harita, kurgusal otel ve fiyatlar. n: gösterilen gece.
+   night=true ise gündüz haritası yalnız radarın taradığı alanda açılır; kalanı lacivert gece haritasıdır (üstüne yazı gelir). #}
+{% macro scene_map(s, n, night=False) -%}
+{% set pic = '<img src="/harita/%s.svg?v=3" alt="" width="' ~ s.w ~ '" height="' ~ s.h ~ '">' %}
+{% set plane = '--px:' ~ s.fx ~ ';--py:' ~ s.fy ~ ';--w:' ~ s.w ~ ';--h:' ~ s.h %}
+{% if night %}<div class="map-plane" style="{{ plane }}">{{ (pic % (s.slug ~ '-cizgi'))|safe }}</div>{% endif %}
+<div class="map-day"><div class="map-plane" data-day style="{{ plane }}">{{ (pic % s.slug)|safe }}
+  {% for l in s.labels %}<span class="map-lbl{{ ' wide' if not l.small }}{{ ' small' if not l.wide }}" style="--x:{{ l.x }};--y:{{ l.y }}">{{ l.name }}</span>{% endfor %}
+</div></div>
+<div class="map-plane">
+  <i class="sweep" style="--r:{{ s.rings[-1][1] }}"></i>
+  {% for km, px in s.rings %}<i class="ring" style="--r:{{ px }}"><small>{{ km }} km</small></i>{% endfor %}
+  {% for v in s.rivals %}<div class="pin{{ ' far' if v.x|abs > 250 }}" style="--x:{{ v.x }};--y:{{ v.y }}"><span>{{ v.name }}</span><b data-t="r{{ loop.index0 }}">{{ n.t['r' ~ loop.index0] }}</b></div>{% endfor %}
+  <div class="pin me{{ ' up' if s.up }}" style="--x:0;--y:0"><span data-t="do">{{ n.t.do }}</span><b><span data-t="me">{{ n.t.me }}</span><s data-t="own">{{ n.t.own }}</s></b></div>
+</div>
+{%- endmacro %}
+
+{# Tanıtım sayfalarının başlığı: lacivert bant, sağda ülke haritası #}
+{% macro site_title(title) -%}
+<div class="head-band site-title"><div class="head-map" aria-hidden="true"><img src="/harita/ulke-cizgi.svg?v=2" alt=""></div>
+  <div class="wrap"><h1>{{ title }}</h1>{{ caller() }}</div>{{ map_credit() }}</div>
+{%- endmacro %}
+
+{# Cephedeki pencere: panjur, korkuluk ve cam. Camın rengini gecenin durumu verir (.win.raise, .hot, .lower). #}
+{% macro window_symbols() -%}
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="pencere" viewBox="0 0 86 126">
+    <path d="M7 4h66l8 8v70h-66l-8-8z" fill="var(--shade)"/><path d="M6 108h74l9 12h-74z" fill="var(--shade)"/>
+    <path d="M20 1h46v80H20z" fill="var(--frame)"/><path class="glass" d="M24 6h38v72H24z"/>
+    <path class="curtain" d="M24 6h11.400q-1 40-7.600 72H24zM62 6H50.600q1 40 7.600 72H62z" fill="#fff"/>
+    <path d="M24 50 62 13v15L24 68z" fill="#fff" opacity=".06"/><path d="M43 6v72M24 27.500h38" stroke="var(--frame)" stroke-width="2.600"/>
+    <path d="M8 5h13v74H8zM65 5h13v74H65z" fill="var(--shut)"/><path d="M10 12h9M10 20.4h9M10 28.8h9M10 37.2h9M10 45.6h9M10 54h9M10 62.4h9M10 70.8h9M67 12h9M67 20.4h9M67 28.8h9M67 37.2h9M67 45.6h9M67 54h9M67 62.4h9M67 70.8h9" stroke="var(--shut-2)" stroke-width="1.600"/>
+  </symbol>
+  <symbol id="pencere-kapali" viewBox="0 0 86 126">
+    <path d="M7 4h66l8 8v70h-66l-8-8z" fill="var(--shade)"/><path d="M6 108h74l9 12h-74z" fill="var(--shade)"/><path d="M20 1h46v80H20z" fill="var(--frame)"/>
+    <path d="M24 5h18.400v74H24zM43.600 5H62v74H43.600z" fill="var(--shut)"/><path d="M27.5 12h9M27.5 20.4h9M27.5 28.8h9M27.5 37.2h9M27.5 45.6h9M27.5 54h9M27.5 62.4h9M27.5 70.8h9M49 12h9M49 20.4h9M49 28.8h9M49 37.2h9M49 45.6h9M49 54h9M49 62.4h9M49 70.8h9" stroke="var(--shut-2)" stroke-width="1.600"/>
+  </symbol>
+  <symbol id="korkuluk" viewBox="0 0 86 126">
+    <path d="M8 80v24M15.8 80v24M23.6 80v24M31.4 80v24M39.2 80v24M47 80v24M54.8 80v24M62.6 80v24M70.4 80v24M78.2 80v24" stroke="var(--iron)" stroke-width="1.500"/><path d="M7 80h72" stroke="var(--iron)" stroke-width="2.600"/>
+    <path d="M4 102h78v7H4z" fill="var(--frame)"/><path d="M4 109h78v3H4z" fill="var(--sill)"/>
+  </symbol>
+</defs></svg>
 {%- endmacro %}
 
 {# Fiyat hareketi: boş uç bugünkü fiyat, dolu uç öneri; ölçek listede ortaktır #}
@@ -192,36 +234,6 @@
 
 {% macro avatar(name, size="") -%}
 <span class="avatar {{ size }}" style="--h: {{ name|hue }}" aria-hidden="true">{{ name|initials }}</span>
-{%- endmacro %}
-
-{# Rakip radarı: oteliniz merkezde, rakipler yön ve mesafeye göre #}
-{% macro radar(layout, hotel_name, animate=True) -%}
-<div class="radar {{ 'animate' if animate }}">
-  <svg viewBox="0 0 100 100" role="img" aria-label="Rakip radarı: {{ layout.points|length }} rakip, en uzak {{ layout.max_km|num(1) }} km">
-    <defs>
-      <radialGradient id="rg-bg" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="var(--radar-1)"/><stop offset="100%" stop-color="var(--radar-2)"/></radialGradient>
-      <linearGradient id="rg-sweep" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="var(--series-3)" stop-opacity="0"/><stop offset="100%" stop-color="var(--series-3)" stop-opacity=".35"/></linearGradient>
-    </defs>
-    <circle cx="50" cy="50" r="48" fill="url(#rg-bg)"/>
-    {% for ring in layout.rings %}
-      <circle cx="50" cy="50" r="{{ ring.r }}" fill="none" stroke="var(--radar-line)" stroke-width=".35" stroke-dasharray="1 1.2"/>
-      <text x="51" y="{{ 50 + ring.r - 0.9 }}" class="radar-km">{{ ring.km }} km</text>
-    {% endfor %}
-    <circle cx="50" cy="50" r="48" fill="none" stroke="var(--radar-line)" stroke-width=".5"/>
-    <line x1="50" y1="3" x2="50" y2="97" stroke="var(--radar-line)" stroke-width=".3"/>
-    <line x1="3" y1="50" x2="97" y2="50" stroke="var(--radar-line)" stroke-width=".3"/>
-    <text x="50" y="7.5" text-anchor="middle" class="radar-n">K</text>
-    <g class="radar-sweep"><path d="M50 50 L50 2 A48 48 0 0 1 83.9 16.1 Z" fill="url(#rg-sweep)"/></g>
-    {% for p in layout.points %}
-      <g class="radar-pt" style="--d: {{ loop.index0 * 0.12 }}s">
-        <title>{{ p.rank }}. {{ p.hotel.name }}, {{ p.dist|num(1) }} km{% if p.outlier %} (ölçek dışı, kenarda gösteriliyor){% endif %}{% if p.price %}, {{ p.price|eur }}{% endif %}</title>
-        <circle cx="{{ p.x }}" cy="{{ p.y }}" r="{{ 2.6 + (p.score or 0.5) * 1.6 }}" class="{{ 'manual' if p.manual }} {{ 'outlier' if p.outlier }}"/>
-        <text x="{{ p.x }}" y="{{ p.y + 1.15 }}" text-anchor="middle">{{ p.rank }}</text>
-      </g>
-    {% endfor %}
-    <g class="radar-self"><title>{{ hotel_name }} (siz)</title><rect x="47.2" y="47.2" width="5.6" height="5.6" rx="1" transform="rotate(45 50 50)"/></g>
-  </svg>
-</div>
 {%- endmacro %}
 
 {# Paket kartları: tanıtım ve paketler sayfasında ortak #}

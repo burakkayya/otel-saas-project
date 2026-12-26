@@ -2,7 +2,7 @@
 
 Otelin hiçbir iç sistemine (PMS, kanal yöneticisi) bağlanmadan, halka açık fiyat ve envanter verisiyle
 rakip analizi yapıp her oda tipi ve konaklama tarihi için **fiyat önerisi, taban, tavan ve gerekçe** üreten SaaS.
-Pilot bölgeler: **Muğla ve Antalya**. Kaynak doküman: `otel-fiyatlandirma-proje-dokumani.md` (v1.0).
+Kapsam: **Türkiye'nin 81 ili** (kıyı, şehir, iç bölge, dağ). Kaynak doküman: `otel-fiyatlandirma-proje-dokumani.md` (v1.0).
 
 > Çalışma adı "OtelRadar"dır; `APP_NAME` ile değiştirilebilir (marka tescili kontrol edilmedi).
 
@@ -117,10 +117,10 @@ Ağırlıklar yönetim panelinden değiştirilebilir; yayına almadan önce "den
 ## Testler
 
 ```bash
-pytest tests/unit tests/integration          # 178 test, ~25 sn (SQLite)
+pytest tests/unit tests/integration          # 375 test, ~10 dk; dosyaları paylaştırıp koşunca ~4 dk (SQLite)
 pytest --cov=app tests/unit tests/integration # kapsam ~%94
 python -m playwright install chromium
-pytest -m e2e tests/e2e                       # 7 gerçek tarayıcı testi (~50 sn)
+pytest -m e2e tests/e2e                       # 13 gerçek tarayıcı testi
 ```
 
 PostgreSQL üzerinde çalıştırmak için:
@@ -140,6 +140,9 @@ python -m app.cli create-admin yeni@ornek.com Parola123 "Ad Soyad"
 ```
 
 ## Canlı veriye geçiş
+
+Taranan iller: abonesi olan iller kendiliğinden taranır; `SCAN_PROVINCES="Muğla,İstanbul"` ile il eklenir.
+Harita verisi `app/geo/` içindedir (`scripts/build_map.py` üretir); uygulama harita için internete çıkmaz.
 
 `.env` içinde `DATA_PROVIDER=live` yapıp API anahtarlarını girin. Canlı modda anahtarı olmayan bileşen için
 **sahte veri kullanılmaz**: fiyat kaynağı yoksa iş açık hatayla durur, uçuş/etkinlik yoksa nötr değer (50) ve

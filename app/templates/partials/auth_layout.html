@@ -2,14 +2,14 @@
 {% import "partials/ui.html" as ui with context %}
 {% block body %}
 <div class="auth-wrap">
-  <aside class="auth-side sky sky-dusk has-hero">
-    <div class="sky-bg" aria-hidden="true"></div>
-    <a class="brand" href="/">{{ ui.brand_mark() }}<span class="brand-name">{{ settings.app_name }}</span></a>
-    <p class="quote">{% block side_quote %}Bu gecenin fiyatı her sabah hazır.{% endblock %}</p>
-    <p class="sub">{% block side_sub %}{% endblock %}</p>
-    <div class="hero-rec" data-horizon="ufuk-veri" data-compact><div class="hz-heat"></div><div class="hz-stage"></div>
-      <div class="hz-foot"><div class="hz-legend"><span><i></i>Önerilen fiyat, örnek veri</span></div></div>
-      <script type="application/json" id="ufuk-veri">{{ horizon|json }}</script></div>
+  <aside class="auth-side">
+    <div class="auth-say">
+      <a class="brand" href="/">{{ ui.brand_mark() }}<span class="brand-name">{{ settings.app_name }}</span></a>
+      <p class="quote">{% block side_quote %}Bu gecenin fiyat önerisi her sabah panelinizde.{% endblock %}</p>
+      <p class="sub">{% block side_sub %}{% endblock %}</p>
+    </div>
+    <div class="map" aria-hidden="true">{{ ui.scene_map(scene, scene.nights[scene.pick]) }}</div>
+    {{ ui.map_credit("Örnek otel ve fiyatlar.") }}
   </aside>
   <main class="auth-main" id="icerik">
     {{ ui.demo_banner() }}
@@ -22,4 +22,3 @@
   </main>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/js/horizon.js?v=2" defer></script>{% endblock %}

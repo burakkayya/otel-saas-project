@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from app.config import settings
 from app.db import SessionLocal, init_db
 from app.routers import admin, api, auth, hotel, public
+from app.services import turkey_map
 from app.web import CsrfError, Forbidden, LoginRequired, render
 
 
@@ -52,6 +54,8 @@ async def lifespan(_app: FastAPI):
 
     with SessionLocal() as db:
         ensure_base(db)
+    # harita verisi arka planda belleğe alınır; uygulama beklemeden açılır
+    threading.Thread(target=turkey_map.warm, name="harita", daemon=True).start()
     scheduler = None
     if settings.scheduler_enabled:
         from app.scheduler import start_scheduler
