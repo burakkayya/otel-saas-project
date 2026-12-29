@@ -73,7 +73,7 @@ def complete_registration(
     db.add(Subscription(hotel_id=hotel.id, plan_id=plan.id, status="trial", started_at=today,
                         renews_at=today + timedelta(days=14)))
     db.flush()
-    build_compset(db, hotel, size=settings.compset_size, today=today)
+    build_compset(db, hotel, today=today)
     horizon = min(int(get_setting(db, "horizon_days", settings.horizon_days)), plan.horizon_days)
     generate_for_hotel(db, hotel, today, today + timedelta(days=horizon), as_of=today)
     db.add(Notification(hotel_id=hotel.id, title="Hoş geldiniz!",

@@ -18,8 +18,8 @@ from app.services import analytics
 from app.services.backtest import run_backtest
 from app.services.compset import add_manual_competitor, build_compset, compset_accuracy, set_feedback
 from app.services.costs import EconomicsInput, measured_usage, unit_economics
-from app.services.market import compset_ids
-from app.services.pipeline import run_job
+from app.services.market import compset_ids, subscriber_hotels
+from app.services.pipeline import run_job, scan_scope_hotels
 from app.services.pricing import generate_for_hotel, position_index
 from app.services.roi import estimate_did, select_control_group
 from app.services.seasonality import monthly_coefficients
@@ -32,10 +32,10 @@ def test_seed_created_full_dataset(db, seeded_database):
     assert db.execute(select(func.count(PriceSuggestion.id))).scalar() > 500
     assert db.execute(select(func.count(AppliedObservation.id))).scalar() > 0
     assert db.execute(select(func.count(ApiUsage.id))).scalar() > 0
-    # her abonenin rakip seti var ve en fazla 5
+    # her abonenin rakip seti var; büyüklüğü paketin sınırını ve en çok 8'i aşmaz
     for h in db.execute(select(Hotel).where(Hotel.is_subscriber.is_(True))).scalars():
         ids = compset_ids(db, h.id)
-        assert 1 <= len(ids) <= 5 and h.id not in ids
+        assert 1 <= len(ids) <= min(8, h.active_subscription.plan.max_competitors) and h.id not in ids
 
 
 def test_compset_respects_manual_and_rejected(db, demo_hotel):
@@ -94,6 +94,17 @@ def test_backtest_produces_metrics(db, demo_hotel):
     assert {"suggested", "market_final", "market_asof", "floor", "ceiling"} <= set(row)
 
 
+def test_backtest_reads_rates_once_and_gives_the_same_result(db, demo_hotel, monkeypatch):
+    """Bellekten okunan geçmiş test, her gün veritabanına giden hesapla birebir aynı olmalı."""
+    from contextlib import nullcontext
+
+    from app.services import backtest
+    fast = run_backtest(db, demo_hotel, days=6, lead=7)
+    assert fast["rows"] and "rate_book" not in db.info
+    monkeypatch.setattr(backtest, "preloaded_rates", lambda *a: nullcontext())
+    assert run_backtest(db, demo_hotel, days=6, lead=7) == fast
+
+
 def test_uptake_and_roi(db, demo_hotel):
     st = uptake_stats(db, demo_hotel.id)
     assert st["total"] > 0 and 0 <= st["rate"] <= 100
@@ -124,15 +135,61 @@ def test_unit_economics(db):
     econ = unit_economics(db, EconomicsInput(subscribers=20))
     assert econ["total"] > 0 and econ["plans"]
     assert all(p["cost_per_sub"] == econ["per_subscriber"] for p in econ["plans"])
-    assert measured_usage(db)["by_provider"].get("liteapi", 0) > 0
+    assert measured_usage(db)["by_provider"].get("dataforseo", 0) > 0
 
 
 def test_daily_pipeline_job(db):
+    scope = {h.id for h in scan_scope_hotels(db)}
+    subs = {h.id for h in subscriber_hotels(db)}
+    assert subs < scope and scope == subs | {c for s in subs for c in compset_ids(db, s)}  # yalnız aboneler ve rakipleri
+    assert len(scope) < db.execute(select(func.count(Hotel.id))).scalar()
     before = db.execute(select(func.count(RateSnapshot.id))).scalar()
     run = run_job(db, "daily_pipeline", trigger="manual")
     assert run.status == "success", run.message
-    assert run.records > 0
-    assert db.execute(select(func.count(RateSnapshot.id))).scalar() > before
+    assert run.records > 0 and f"{len(scope)} otel tarandı" in run.message
+    assert db.execute(select(func.count(RateSnapshot.id))).scalar() == before  # aynı gün ikinci tarama üstüne yazar
+
+
+def test_new_subscriber_gets_rivals_and_prices_on_the_first_day(db, monkeypatch):
+    """Canlıda ilk gün: rakip seti taramadan önce, liste fiyatına da bakılarak kurulur ve yalnız o oteller taranır."""
+    from app.services import pipeline
+    from app.services.providers.base import HotelInfo, ProviderBundle, RateItem
+    from app.services.providers.live import GOOGLE_ROOM_NAME, NeutralDemand, NullPlaces
+
+    today = date.today()
+    infos = [HotelInfo(f"google-t{i}", f"Van Otel {i}", "Van", "Edremit", lat=38.42 + i / 1000, lng=43.25, star_rating=4 if i < 12 else 2,
+                       hint_price=100 + i if i < 12 else 22, hint_date=today + timedelta(days=14)) for i in range(16)]
+    asked = set()
+
+    class Rates:
+        name = "google_hotels"
+
+        def list_hotels(self, province):
+            return infos if province == "Van" else []
+
+        def get_rates(self, hotel, stay, observed):
+            asked.add(hotel.source_id)
+            return [RateItem(GOOGLE_ROOM_NAME, hotel.hint_price + stay.day % 3, "EUR", None)]
+
+    class Fx:
+        def rates(self, day):
+            return {"EUR": 1.0}
+
+    monkeypatch.setattr(pipeline, "get_providers",
+                        lambda tracker=None: ProviderBundle(Rates(), NeutralDemand(), NullPlaces(), Fx(), mode="live"))
+    for h in db.execute(select(Hotel).where(Hotel.is_subscriber.is_(True))).scalars():
+        h.is_subscriber = False  # test sonunda geri alınır
+    own = Hotel(source_id="google-t0", name="Van Otel 0", province="Van", district="Edremit", is_subscriber=True)
+    db.add(own)
+    db.flush()
+    pipeline.job_daily(db, today=today)
+    rivals = {db.get(Hotel, c).source_id for c in compset_ids(db, own.id)}
+    assert len(rivals) == 8 and not rivals & {"google-t12", "google-t13", "google-t14", "google-t15"}  # ucuz 2 yıldızlılar değil
+    assert asked == rivals | {"google-t0"}
+    n = db.execute(select(func.count(PriceSuggestion.id)).join(RoomType, RoomType.id == PriceSuggestion.room_type_id)
+                   .where(RoomType.hotel_id == own.id)).scalar()
+    assert n > 25
+    db.rollback()
 
 
 def test_all_jobs_succeed(db):

@@ -81,7 +81,7 @@ def base_provinces() -> tuple[str, ...]:
         return raw or tuple(DISTRICTS)
     from app.services.providers.live import parse_city_map
 
-    return tuple(parse_city_map(settings.liteapi_cities)) or ("Muğla", "Antalya")
+    return tuple(parse_city_map(settings.hotel_cities)) or ("Muğla", "Antalya")
 
 
 def active_provinces(db: Session) -> list[str]:

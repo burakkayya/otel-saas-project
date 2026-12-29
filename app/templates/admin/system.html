@@ -4,8 +4,8 @@
 {% block content %}
 <div class="panel"><div class="panel-head"><h2>Fiyat taraması</h2></div><div class="panel-body"><form class="form" method="post" action="/admin/sistem">{{ ui.csrf() }}
         <div class="field"><span class="label-text">Kapsam</span><div class="choice">
-          <label><input type="radio" name="scan_scope" value="all" {{ 'checked' if scan_scope == 'all' }}><div><strong>Pilot bölgedeki tüm oteller</strong><div class="small muted">Kontrol grubu ölçümü için gerekli; maliyet daha yüksek.</div></div></label>
-          <label><input type="radio" name="scan_scope" value="compset" {{ 'checked' if scan_scope == 'compset' }}><div><strong>Yalnızca aboneler ve rakipleri</strong><div class="small muted">Daha ucuz; etki ölçümü yapılamaz.</div></div></label></div></div>
+          <label><input type="radio" name="scan_scope" value="compset" {{ 'checked' if scan_scope == 'compset' }}><div><strong>Yalnızca aboneler ve rakipleri</strong><div class="small muted">Önerilen. Maliyet yalnız abone sayısıyla büyür; etki her otelin kendi karşılaştırma geceleriyle ölçülür.</div></div></label>
+          <label><input type="radio" name="scan_scope" value="all" {{ 'checked' if scan_scope == 'all' }}><div><strong>Taranan illerdeki tüm oteller</strong><div class="small muted">Etki ayrıca abone olmayan otellerle de karşılaştırılır; maliyet daha yüksek.</div></div></label></div></div>
         <div class="field"><label for="s-horizon_days">Kaç gün ilerisi taransın?</label><input id="s-horizon_days" type="number" name="horizon_days" min="7" max="180" value="{{ horizon }}"></div>
         <div><button class="btn primary" type="submit">Kaydet</button></div></form></div></div>
 <div class="more-group">

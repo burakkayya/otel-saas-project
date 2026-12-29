@@ -24,6 +24,12 @@
       });
     });
 
+    // Dar ekranda sekmeler kayar: etkin sekme kenarda yarım kalmasın
+    document.querySelectorAll(".subnav [aria-current]").forEach(function (a) {
+      var nav = a.parentNode;
+      nav.scrollLeft = a.offsetLeft + a.offsetWidth / 2 - nav.clientWidth / 2;
+    });
+
     document.querySelectorAll("form[data-confirm]").forEach(function (f) {
       f.addEventListener("submit", function (e) {
         if (!window.confirm(f.getAttribute("data-confirm"))) e.preventDefault();

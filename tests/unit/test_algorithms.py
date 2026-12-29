@@ -128,10 +128,9 @@ def test_high_season_widens_ceiling():
     assert high > low
 
 
-def test_dead_season_moves_towards_floor():
-    normal = compute(_inp(season_coef=0.85)).price
-    dead = compute(_inp(season_coef=0.6)).price
-    assert dead < normal
+def test_season_is_not_counted_twice():
+    """Rakip fiyatı mevsimi zaten yansıtır: yalnız mevsim sakin diye ayrıca indirim önerilmez."""
+    assert compute(_inp(season_coef=0.6)).price == compute(_inp(season_coef=0.85)).price == 120
 
 
 def test_no_competitors_uses_fallback_with_low_confidence():
@@ -185,6 +184,10 @@ def test_holidays():
     assert calendar_tr.holiday_name(date(2026, 10, 29)) == "Cumhuriyet Bayramı"
     assert calendar_tr.holiday_score(date(2026, 5, 28)) >= 70  # Kurban Bayramı
     assert calendar_tr.holiday_score(date(2026, 11, 4)) == 0  # sıradan çarşamba
+    assert calendar_tr.holiday_score(date(2026, 12, 31)) >= 80  # yılbaşı gecesi
+    assert calendar_tr.holiday_score(date(2026, 5, 31)) == 0  # bayramın son akşamı: ertesi gün iş var
+    assert calendar_tr.holiday_score(date(2026, 10, 28)) >= 40  # 29 Ekim perşembe: köprüyle uzun tatil
+    assert calendar_tr.holiday_score(date(2026, 10, 29)) > calendar_tr.holiday_score(date(2026, 11, 6)) == 15
     assert calendar_tr.is_school_break(date(2026, 7, 15))
     assert len(calendar_tr.holidays_between(date(2026, 1, 1), date(2026, 12, 31))) >= 12
 
@@ -192,7 +195,9 @@ def test_holidays():
 def test_demand_combine_and_levels():
     assert demand.combine(100, 100, 100) == 100
     assert demand.combine(0, 0, 0) == 0
-    assert demand.combine(50, 50, 50) == 50
+    assert demand.combine(50, 0, 0) == 50  # etkinlik ya da tatil olmaması talebi düşürmez
+    assert demand.combine(50, 50, 0) > 50 and demand.combine(50, 0, 50) > 50
+    assert sum(demand.parts(60, 40, 75)) == pytest.approx(demand.combine(60, 40, 75), abs=0.05)
     assert demand.demand_level(75) == "Çok yüksek"
     assert demand.demand_level(10) == "Çok düşük"
 

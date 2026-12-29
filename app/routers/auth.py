@@ -3,13 +3,23 @@ from __future__ import annotations
 
 import re
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.db import get_db
 from app.models import Hotel, Plan, User, utcnow
-from app.security import login_limiter, password_problems, verify_password
+from app.security import (
+    hash_password,
+    login_limiter,
+    make_reset_token,
+    password_problems,
+    read_reset_token,
+    reset_limiter,
+    verify_password,
+)
+from app.services import mail
 from app.services.onboarding import complete_registration, find_candidates
 from app.services.regions import ALL_PROVINCES, SCAN_CITIES
 from app.web import audit, csrf_protect, current_user, redirect, render
@@ -159,14 +169,45 @@ def complete(request: Request, hotel_choice: str = Form(...), password: str = Fo
 
 @router.get("/sifremi-unuttum")
 def forgot_page(request: Request):
-    return render(request, "public/forgot.html", sent=False)
+    return render(request, "public/forgot.html", sent=False, mail_on=mail.configured())
 
 
 @router.post("/sifremi-unuttum", dependencies=[Depends(csrf_protect)])
-def forgot(request: Request, email: str = Form(...), db: Session = Depends(get_db)):
-    # E-posta gönderimi henüz bağlı değil (bkz. docs/ACIK_KONULAR.md). Hesap varlığı sızdırılmaz.
+def forgot(request: Request, background: BackgroundTasks, email: str = Form(...), db: Session = Depends(get_db)):
+    # Hesap varlığı sızdırılmaz: her durumda aynı yanıt; gönderim arka planda (süre farkı oluşmasın)
     user = db.execute(select(User).where(User.email == email.lower().strip())).scalar_one_or_none()
-    if user:
+    if user and not reset_limiter.is_blocked(user.email):
+        reset_limiter.register_failure(user.email)
         audit(db, request, user, "password_reset_requested", "user", user.id)
         db.commit()
-    return render(request, "public/forgot.html", sent=True)
+        link = f"{settings.public_url.rstrip('/')}/sifre-sifirla?t={make_reset_token(user.id, user.password_hash)}"
+        background.add_task(mail.send, user.email, f"{settings.app_name}: parola sıfırlama",
+                            f"Parolanızı yenilemek için bağlantı (1 saat geçerli):\n{link}\n\n"
+                            "Bu isteği siz yapmadıysanız bu iletiyi yok sayın.")
+    return render(request, "public/forgot.html", sent=True, mail_on=mail.configured())
+
+
+def _reset_user(db: Session, token: str) -> User | None:
+    def hash_of(uid: int):
+        u = db.get(User, uid)
+        return u.password_hash if u else None
+
+    uid = read_reset_token(token, hash_of)
+    return db.get(User, uid) if uid else None
+
+
+@router.get("/sifre-sifirla")
+def reset_page(request: Request, t: str = "", db: Session = Depends(get_db)):
+    return render(request, "public/reset.html", token=t, valid=_reset_user(db, t) is not None, errors=[])
+
+
+@router.post("/sifre-sifirla", dependencies=[Depends(csrf_protect)])
+def reset_save(request: Request, t: str = Form(""), password: str = Form(""), db: Session = Depends(get_db)):
+    user = _reset_user(db, t)
+    errors = password_problems(password) if user else []
+    if not user or errors:
+        return render(request, "public/reset.html", status_code=422, token=t, valid=user is not None, errors=errors)
+    user.password_hash = hash_password(password)
+    audit(db, request, user, "password_reset", "user", user.id)
+    db.commit()
+    return redirect("/giris", request, "Parolanız yenilendi. Yeni parolanızla giriş yapabilirsiniz.")

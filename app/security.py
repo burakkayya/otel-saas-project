@@ -44,6 +44,33 @@ def password_problems(password: str) -> list[str]:
     return problems
 
 
+# ------------------------------------------------------------- Parola sıfırlama
+RESET_TTL = 3600
+
+
+def _reset_sig(user_id: int, expires: int, password_hash: str) -> str:
+    msg = f"reset:{user_id}:{expires}:{password_hash}".encode()
+    return hmac.new(settings.secret_key.encode(), msg, hashlib.sha256).hexdigest()
+
+
+def make_reset_token(user_id: int, password_hash: str, now: float | None = None) -> str:
+    expires = int((now or time.time()) + RESET_TTL)
+    return f"{user_id}.{expires}.{_reset_sig(user_id, expires, password_hash)}"
+
+
+def read_reset_token(token: str, hash_of, now: float | None = None) -> int | None:
+    """Geçerliyse kullanıcı kimliği. İmza mevcut parola özetini içerdiği için bağlantı tek kullanımlıktır."""
+    try:
+        uid, expires, sig = token.split(".")
+        uid, expires = int(uid), int(expires)
+    except ValueError:
+        return None
+    stored = hash_of(uid)
+    if not stored or expires < (now or time.time()):
+        return None
+    return uid if hmac.compare_digest(sig, _reset_sig(uid, expires, stored)) else None
+
+
 # ----------------------------------------------------------------------------- CSRF
 def get_csrf_token(session: dict) -> str:
     token = session.get("csrf_token")
@@ -85,3 +112,4 @@ class LoginRateLimiter:
 
 
 login_limiter = LoginRateLimiter()
+reset_limiter = LoginRateLimiter(max_attempts=3, window_seconds=900)

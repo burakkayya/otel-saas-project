@@ -82,15 +82,20 @@ app/
   web.py             şablon motoru, Türkçe biçimlendirme, yetki, CSRF
   routers/           public, auth, hotel (/panel), admin (/admin), api (/api/v1)
   services/
-    providers/       demo (sentetik) ve live (RapidAPI, Amadeus, PredictHQ, Google Places, Fixer, ECB) istemcileri
+    providers/       demo (sentetik) ve live (DataForSEO, SerpApi, Google Places, ECB; PredictHQ kapalı) istemcileri
     room_mapping.py  kural sözlüğü + (yalnızca belirsizler için) LLM
     compset.py       mesafe/yıldız/oda tipi/fiyat bandı puanlaması, elle ekleme, geri bildirim
     seasonality.py   aylık katsayı (gözlem + bölgesel ön bilgi)
-    demand.py        talep skoru = %45 uçuş + %35 etkinlik + %20 tatil
+    demand.py        talep skoru: 50 = normal; uçuş ve arama ilgisi temel, etkinlik ve tatil ek
+    market_level.py  pazarın o gece otele söylediği fiyat (rakip rakip olağan fark)
+    ical.py          oda takvimleri: hangi gece kaç oda satıldı
+    demand_model.py  otelin kendi satışından gecenin talebi, fiyat duyarlılığı ve en kazançlı fiyat (saf hesap)
+    own_sales.py     takvim ve fiyat kayıtlarını demand_model ile impact'e bağlar; karşılaştırma geceleri
+    impact.py        karşılaştırma geceleriyle etki ölçümü (saf hesap, her zaman "tahmini")
     pricing.py       öneri motoru (taban/tavan zorunlu, gerekçe JSON, model sürümü)
     backtest.py      o gün bilinen veriyle geriye dönük test
     uptake.py        öneriye uyum (davranış ölçümü)
-    roi.py           kontrol grubu fark-içinde-fark (her zaman "tahmini")
+    roi.py           kontrol otelleriyle fark-içinde-fark; yalnız bütün il taranıyorsa (her zaman "tahmini")
     costs.py         abone başına API maliyeti
     pipeline.py      zamanlanmış işler ve iş kaydı
   scheduler.py       APScheduler (Docker'da ayrı 'worker' servisi)
@@ -101,14 +106,19 @@ tests/               birim, entegrasyon, tarayıcı (E2E) testleri
 
 ### Fiyat önerisi nasıl hesaplanır?
 
-1. Rakip setindeki otellerin **aynı kategorideki** en uygun satılabilir oda fiyatı alınır (EUR'a çevrilmiş).
-2. Dağılımın medyanı, otelin **konumlama endeksiyle** (son 60 günde fiyatınız / rakip medyanı) ölçeklenir.
-3. Talep skoru, rakiplerde kalan oda sinyali ve sezon etkisiyle sınırlı bir ayarlama yapılır
-   (strateji: temkinli ×0,6 / dengeli ×1 / agresif ×1,4; varsayılan sınır +%30 / −%25).
-4. **Taban** = P25 × (1 − %taban), **tavan** = P90 × (1 + marj); yüksek sezonda marj artar, ölü sezonda öneri
-   tabana yaklaşır. Otelin mutlak min/maks fiyatları her zaman geçerlidir. Öneri bu sınırların dışına çıkamaz.
-5. Her öneri, gerekçe metni ve tüm girdileriyle `price_suggestions.rationale` (JSONB) alanına `model_version`
-   etiketiyle kaydedilir.
+1. **Pazarın sözü.** Rakiplerin o geceki fiyatı, her rakibin otele göre olağan farkıyla düzeltilir; ortancası otelin
+   o geceki pazar fiyatıdır. Talep, tatil, etkinlik ve sıkışıklık sınırlı bir ayarlama yapar.
+2. **Otelin kendi satışı** (oda takvimleri bağlıysa). Gecenin beklenen talebi, misafirin fiyata duyarlılığı ve kalan oda
+   birlikte hesaplanır; oda gideri düşüldükten sonra en çok kazandıran fiyat seçilir. Duyarlılık her fiyat değişikliğinden
+   öğrenilir: aynı gecenin rezervasyonu yeni fiyatla hızlandı mı, yavaşladı mı? **Deneme gecelerinde** öneri kurayla en çok %8
+   yukarıda ya da aşağıda tutulur; **karşılaştırma gecelerinde** (ilk iki ay sekiz, sonra on altı haftada bir) otel kendi
+   fiyatında kalır ve önerilerin etkisi bunlarla ölçülür.
+3. Fark olağan oynamadan küçükse mevcut fiyat korunur. Dolu otele ve özel geceye indirim, boş ve yakın geceye zam önerilmez.
+4. **Taban** ve **tavan** ile otelin kendi en düşük ve en yüksek fiyatı her zaman geçerlidir.
+5. Her öneri, gerekçesi ve tüm girdileriyle `price_suggestions.rationale` (JSONB) alanına `model_version` etiketiyle
+   kaydedilir.
+
+Etki aynı karşılaştırma geceleriyle ölçülür; başka otel taramak gerekmez. Ayrıntı: `docs/YAPILANLAR.md` §22–23.
 
 Ağırlıklar yönetim panelinden değiştirilebilir; yayına almadan önce "deneme backtest" ile karşılaştırılır.
 
@@ -117,7 +127,7 @@ Ağırlıklar yönetim panelinden değiştirilebilir; yayına almadan önce "den
 ## Testler
 
 ```bash
-pytest tests/unit tests/integration          # 375 test, ~10 dk; dosyaları paylaştırıp koşunca ~4 dk (SQLite)
+pytest tests/unit tests/integration          # 520 test; dosyaları dört gruba bölüp koşunca ~7 dk (SQLite)
 pytest --cov=app tests/unit tests/integration # kapsam ~%94
 python -m playwright install chromium
 pytest -m e2e tests/e2e                       # 13 gerçek tarayıcı testi

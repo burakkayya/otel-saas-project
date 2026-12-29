@@ -33,19 +33,20 @@ from app.models import (
     utcnow,
 )
 from app.security import hash_password, password_problems
-from app.services import analytics
+from app.services import analytics, own_sales
 from app.services.backtest import run_backtest
 from app.services.compset import compset_accuracy
-from app.services.costs import EconomicsInput, ensure_provider_costs, measured_usage, unit_economics
+from app.services.costs import EconomicsInput, ensure_provider_costs, measured_usage, provider_labels, unit_economics
 from app.services.demand import demand_map
+from app.services.impact import pooled
 from app.services.market import category_price_by_hotel, subscriber_hotels
-from app.services.pipeline import JOBS, get_setting, run_job, set_setting
+from app.services.pipeline import DEFAULT_SCAN_SCOPE, JOBS, get_setting, run_job, set_setting
 from app.services.pricing import DEFAULT_WEIGHTS, MODEL_VERSION, load_weights
 from app.services.regions import ALL_PROVINCES, active_provinces
 from app.services.roi import estimate_did
 from app.services.room_mapping import REVIEW_THRESHOLD
 from app.services.uptake import uptake_stats
-from app.web import audit, csrf_protect, paginate, redirect, render, require_admin
+from app.web import audit, csrf_protect, fmt_pct, paginate, redirect, render, require_admin, tr_key
 
 router = APIRouter(prefix="/admin")
 
@@ -64,7 +65,8 @@ def dashboard(request: Request, user: User = Depends(require_admin), db: Session
         bt = db.get(AppSetting, f"backtest:{h.id}")
         subs.append({"hotel": h, "uptake": up["rate"], "backtest": (bt.value or {}).get("summary") if bt else None})
     return render(request, "admin/dashboard.html", **actx(user, "dashboard", ov=ov, subs=subs, pins=analytics.province_pins(ov["by_province"]),
-                                                            accuracy=compset_accuracy(db)))
+                                                            accuracy=compset_accuracy(db), provider_labels=provider_labels(db),
+                                                            job_labels={"seed_demo": "Demo veri kurulumu", **{k: v[0] for k, v in JOBS.items()}}))
 
 
 # --------------------------------------------------------------------------- oteller
@@ -356,7 +358,7 @@ def pipeline_run(request: Request, background: BackgroundTasks, job: str = Form(
 
 # --------------------------------------------------------------------------- API & maliyet
 @router.get("/api-maliyet")
-def costs(request: Request, abone: int = Query(10, ge=1, le=5000), rakip: int = Query(5, ge=1, le=20),
+def costs(request: Request, abone: int = Query(10, ge=1, le=5000), rakip: int = Query(8, ge=1, le=20),
           ufuk: int = Query(60, ge=7, le=365), tarama: int = Query(1, ge=1, le=24), tarih_basina: int = Query(1, ge=1, le=60),
           ortak: float = Query(30, ge=0, le=90), user: User = Depends(require_admin), db: Session = Depends(get_db)):
     ensure_provider_costs(db)
@@ -366,7 +368,7 @@ def costs(request: Request, abone: int = Query(10, ge=1, le=5000), rakip: int = 
     usage = measured_usage(db)
     providers = list(db.execute(select(ProviderCost).order_by(ProviderCost.provider)).scalars())
     db.commit()
-    return render(request, "admin/costs.html", **actx(user, "costs", econ=econ, usage=usage, providers=providers, inp=inp,
+    return render(request, "admin/costs.html", **actx(user, "costs", provider_labels=provider_labels(db), econ=econ, usage=usage, providers=providers, inp=inp,
                                                         keys=settings.configured_keys()))
 
 
@@ -439,13 +441,17 @@ def mapping_update(rt_id: int, request: Request, category: str = Form(...), filt
 
 # --------------------------------------------------------------------------- model
 @router.get("/model")
-def model(request: Request, deneme: int = 0, demand: float | None = None, inventory: float | None = None,
-          season: float | None = None, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+def model(request: Request, deneme: int = 0, demand: str = "", inventory: str = "", season: str = "",
+          user: User = Depends(require_admin), db: Session = Depends(get_db)):
     weights = load_weights(db)
     version = get_setting(db, "model_version", MODEL_VERSION)
     comparison = None
     if deneme:
-        proposed = {**weights, **{k: v for k, v in (("demand", demand), ("inventory", inventory), ("season", season)) if v is not None}}
+        try:
+            proposed = {**weights, **{k: float(v.replace(",", ".")) for k, v in
+                                      (("demand", demand), ("inventory", inventory), ("season", season)) if v.strip()}}
+        except ValueError:
+            return redirect("/admin/model", request, "Ağırlıklar sayısal olmalı.", "error")
         comparison = []
         for h in subscriber_hotels(db)[:4]:  # yanıt süresini makul tutmak için ilk 4 abone, son 21 gün
             cur = run_backtest(db, h, days=21, weights=weights).get("summary")
@@ -490,10 +496,11 @@ def impact(request: Request, user: User = Depends(require_admin), db: Session = 
     for h in subscriber_hotels(db):
         est = db.execute(select(RoiEstimate).where(RoiEstimate.hotel_id == h.id, RoiEstimate.method == "control_group_did")
                          .order_by(RoiEstimate.created_at.desc())).scalars().first()
-        rows.append({"hotel": h, "est": est, "uptake": uptake_stats(db, h.id)["rate"]})
+        own = own_sales.latest(db, h.id)
+        rows.append({"hotel": h, "est": est, "own": own, "ready": own_sales.readiness(db, h), "uptake": uptake_stats(db, h.id)["rate"]})
     by_prov = dict(db.execute(select(Hotel.province, func.count()).where(Hotel.is_subscriber.is_(False))
                               .group_by(Hotel.province)).all())
-    return render(request, "admin/impact.html", **actx(user, "impact", rows=rows, controls=by_prov))
+    return render(request, "admin/impact.html", **actx(user, "impact", rows=rows, pooled=pooled([r["own"].details for r in rows if r["own"] and r["own"].details]), controls=dict(sorted(by_prov.items(), key=lambda x: tr_key(x[0])))))
 
 
 @router.post("/etki/{hotel_id}", dependencies=[Depends(csrf_protect)])
@@ -501,8 +508,11 @@ def impact_run(hotel_id: int, request: Request, user: User = Depends(require_adm
     h = db.get(Hotel, hotel_id)
     if h is None or h.active_subscription is None:
         raise HTTPException(400)
+    own = own_sales.measure(db, h)
     res = estimate_did(db, h, h.active_subscription.started_at)
     db.commit()
+    if own["status"] == "ok":
+        return redirect("/admin/etki", request, f"{h.name}: tahmini etki {fmt_pct(own['effect_pct'], 1, True)} ({fmt_pct(own['low_pct'], 1, True)} ile {fmt_pct(own['high_pct'], 1, True)} arası).")
     if res.get("status") != "ok":
         return redirect("/admin/etki", request, res.get("message", "Hesaplanamadı."), "warning")
     return redirect("/admin/etki", request, f"{h.name} için DiD tahmini güncellendi (güven: {res['confidence']}).")
@@ -594,7 +604,7 @@ def system(request: Request, user: User = Depends(require_admin), db: Session = 
                       m.RoiEstimate, m.DemandSignal, m.Event, m.User, m.Subscription, m.ApiUsage, m.AuditLog):
         counts[model_cls.__tablename__] = db.execute(select(func.count()).select_from(model_cls)).scalar()
     return render(request, "admin/system.html", **actx(
-        user, "system", counts=counts, provinces=active_provinces(db), keys=settings.configured_keys(), scan_scope=get_setting(db, "scan_scope", "all"),
+        user, "system", counts=counts, provinces=active_provinces(db), keys=settings.configured_keys(), scan_scope=get_setting(db, "scan_scope", DEFAULT_SCAN_SCOPE),
         horizon=get_setting(db, "horizon_days", settings.horizon_days),
         db_kind="PostgreSQL" if not settings.is_sqlite else "SQLite"))
 

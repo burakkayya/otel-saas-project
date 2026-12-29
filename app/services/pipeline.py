@@ -25,6 +25,7 @@ from app.models import (
     utcnow,
 )
 from app.services import backtest as backtest_svc
+from app.services import ical, own_sales
 from app.services.compset import build_compset
 from app.services.demand import refresh_demand
 from app.services.market import compset_ids, latest_observations, subscriber_hotels
@@ -32,8 +33,8 @@ from app.services.outcomes import evaluate_outcomes, tune_weights
 from app.services.pricing import generate_for_hotel
 from app.services.providers import ProviderBundle, UsageTracker, get_providers
 from app.services.providers.base import HotelInfo
-from app.services.roi import estimate_did
 from app.services.regions import active_provinces
+from app.services.roi import estimate_did
 from app.services.room_mapping import map_room
 from app.services.uptake import record_uptake
 
@@ -161,10 +162,13 @@ def ingest_rates(
     return len(rows)
 
 
+DEFAULT_SCAN_SCOPE = "compset"
+
+
 def scan_scope_hotels(db: Session) -> list[Hotel]:
-    """Taranacak oteller. 'all': pilot bölgedeki tüm oteller (kontrol grubu için gerekli),
-    'compset': yalnızca aboneler ve rakipleri (maliyet tasarrufu)."""
-    scope = get_setting(db, "scan_scope", "all")
+    """Taranacak oteller. 'compset' (varsayılan): yalnızca aboneler ve rakipleri; 'all': taranan illerdeki tüm
+    oteller (kontrol grubu ölçümü için gerekli, maliyeti otel sayısıyla büyür)."""
+    scope = get_setting(db, "scan_scope", DEFAULT_SCAN_SCOPE)
     if scope == "compset":
         ids: set[int] = set()
         for h in subscriber_hotels(db):
@@ -191,6 +195,28 @@ def notify_big_moves(db: Session, hotel: Hotel, suggestions: list[PriceSuggestio
     return 1
 
 
+def store_listing_prices(db: Session, infos: dict[str, HotelInfo], observed: datetime, source: str) -> int:
+    """Otel listesiyle birlikte gelen tek gecelik fiyatı saklar. Ek istek gerektirmez; takvimi çekilmeyen otelin
+    fiyat bandı bilinir, böylece 30 €'luk pansiyon 120 €'luk otele rakip seçilmez."""
+    from app.services.providers.live import GOOGLE_ROOM_NAME
+
+    hints = {sid: i for sid, i in infos.items() if i.hint_price and i.hint_date}
+    if not hints:
+        return 0
+    hotels = list(db.execute(select(Hotel).where(Hotel.source_id.in_(hints))).scalars())
+    rows = []
+    for h in hotels:
+        info = hints[h.source_id]
+        rt = ensure_room_type(db, h, GOOGLE_ROOM_NAME)
+        rows.append({"room_type_id": rt.id, "stay_date": info.hint_date, "observed_at": observed, "price_original": info.hint_price,
+                     "currency": "EUR", "price_eur": info.hint_price, "available_rooms": None, "source": source})
+    db.execute(delete(RateSnapshot).where(RateSnapshot.observed_at == observed,
+                                          RateSnapshot.room_type_id.in_([r["room_type_id"] for r in rows])))
+    db.execute(insert(RateSnapshot), rows)
+    db.flush()
+    return len(rows)
+
+
 # --------------------------------------------------------------------------- işler
 def job_daily(db: Session, today: date | None = None, tracker: UsageTracker | None = None) -> tuple[int, str]:
     today = today or date.today()
@@ -204,21 +230,26 @@ def job_daily(db: Session, today: date | None = None, tracker: UsageTracker | No
         for info in providers.rates.list_hotels(prov):
             infos[info.source_id] = info
             upsert_hotel(db, info, providers)
+    observed = datetime.combine(today, time(6, 0), tzinfo=timezone.utc)
+    store_listing_prices(db, infos, observed, providers.rates.name)
+    # Yeni abonenin rakipleri taramadan ÖNCE belirlenir; yoksa ilk gün fiyatları çekilmez ve öneri çıkmaz
+    for h in subscriber_hotels(db):
+        if not compset_ids(db, h.id):
+            build_compset(db, h, today=today)
     hotels = scan_scope_hotels(db)
     horizon = int(get_setting(db, "horizon_days", settings.horizon_days))
     stays = [today + timedelta(days=i) for i in range(horizon + 1)]
-    observed = datetime.combine(today, time(6, 0), tzinfo=timezone.utc)
     # Aynı gün ikinci kez çalıştırılırsa önceki gözlemlerin yerine yazar (idempotent)
     rt_ids = select(RoomType.id).where(RoomType.hotel_id.in_([h.id for h in hotels]))
     db.execute(delete(RateSnapshot).where(RateSnapshot.observed_at == observed, RateSnapshot.room_type_id.in_(rt_ids)))
     db.execute(delete(InventoryEvent).where(InventoryEvent.observed_at == observed, InventoryEvent.room_type_id.in_(rt_ids)))
+    if hasattr(providers.rates, "prefetch"):
+        providers.rates.prefetch([infos.get(h.source_id) or h.source_id for h in hotels], today)
     n = ingest_rates(db, providers, hotels, stays, observed, infos)
     for prov in active_provinces(db):
         refresh_demand(db, providers.demand, prov, today - timedelta(days=7), today + timedelta(days=horizon), providers.mode)
     sugg = 0
     for h in subscriber_hotels(db):
-        if not compset_ids(db, h.id):
-            build_compset(db, h, today=today)
         created = generate_for_hotel(db, h, today, today + timedelta(days=horizon), as_of=today)
         sugg += len(created)
         notify_big_moves(db, h, created)
@@ -228,6 +259,11 @@ def job_daily(db: Session, today: date | None = None, tracker: UsageTracker | No
         tune_weights(db, today=today)
     tracker.flush(db, today)
     return n + sugg, f"{len(hotels)} otel tarandı, {n} fiyat gözlemi, {sugg} öneri üretildi ({providers.mode} modu)."
+
+
+def job_ical(db: Session, **_) -> tuple[int, str]:
+    ok, failed = ical.sync_all(db)
+    return ok, f"{ok} takvim eşitlendi, {failed} takvim okunamadı."
 
 
 def job_demand(db: Session, today: date | None = None, tracker: UsageTracker | None = None) -> tuple[int, str]:
@@ -281,9 +317,10 @@ def job_roi(db: Session, today: date | None = None, **_) -> tuple[int, str]:
         sub = h.active_subscription
         if not sub:
             continue
+        own = own_sales.measure(db, h, today)
         res = estimate_did(db, h, sub.started_at, today=today)
-        n += 1 if res.get("status") == "ok" else 0
-    return n, f"{n} abone için kontrol grubu (DiD) tahmini güncellendi."
+        n += 1 if "ok" in (own["status"], res.get("status")) else 0
+    return n, f"{n} abone için etki ölçümü güncellendi."
 
 
 def job_backtest(db: Session, today: date | None = None, **_) -> tuple[int, str]:
@@ -299,12 +336,13 @@ def job_backtest(db: Session, today: date | None = None, **_) -> tuple[int, str]
 JOBS: dict[str, tuple[str, Callable]] = {
     "daily_pipeline": ("Günlük veri hattı (fiyat + talep + öneri + uyum)", job_daily),
     "demand_refresh": ("Talep sinyali yenileme", job_demand),
+    "ical_sync": ("Otel takvimlerini eşitle (iCal)", job_ical),
     "suggestions": ("Fiyat önerisi üretimi", job_suggestions),
     "compset_rebuild": ("Rakip setlerini yeniden hesapla", job_compsets),
     "uptake": ("Öneriye uyum hesabı", job_uptake),
     "outcomes": ("Uygulama tespiti ve sonuç ölçümü", job_outcomes),
     "weights_tune": ("Motor ağırlıklarını sonuçlarla ayarla", job_tune),
-    "roi_did": ("Kontrol grubu (DiD) tahmini", job_roi),
+    "roi_did": ("Etki ölçümü (karşılaştırma geceleri, kontrol otelleri)", job_roi),
     "backtest": ("Backtest özetleri", job_backtest),
 }
 

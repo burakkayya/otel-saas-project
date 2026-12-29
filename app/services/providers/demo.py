@@ -269,22 +269,25 @@ class DemoProvider:
         if key in self._demand_cache:
             return self._demand_cache[key]
         season = season_multiplier(self._profile(province), d)
-        flight = self.flight_search_index(province, [d])[d]
+        flight = self._search_volume(province, d)
         ev = sum(e.impact for e in self.events(province, d, d))
         val = max(0.0, min(100.0, 0.45 * flight + 0.35 * min(ev, 100) + 0.2 * holiday_score(d) + (season - 1) * 10))
         self._demand_cache[key] = val
         return val
 
+    def _search_volume(self, province: str, d: date, seasonal: bool = False) -> float:
+        """Kurgusal dünyadaki arama hacmi; seasonal=True ise yalnız mevsimin beklenen düzeyi."""
+        base = 15 + (season_multiplier(self._profile(province), d) - 0.5) / 1.2 * 85
+        if seasonal:
+            return base
+        weekly = 6 * math.sin(d.toordinal() / 7 * 2 * math.pi)
+        noise = (_rand(self.seed, province, d, "fl") - 0.5) * 14
+        return round(max(0.0, min(100.0, base + weekly + noise + holiday_score(d) * 0.15)), 1)
+
     def flight_search_index(self, province: str, dates: list[date]) -> dict[date, float]:
-        profile = self._profile(province)
-        out = {}
-        for d in dates:
-            # aramalar konaklamadan ~4-8 hafta önce yükselir; endeks konaklama tarihine göre
-            base = 15 + (season_multiplier(profile, d) - 0.5) / 1.2 * 85
-            weekly = 6 * math.sin(d.toordinal() / 7 * 2 * math.pi)
-            noise = (_rand(self.seed, province, d, "fl") - 0.5) * 14
-            out[d] = round(max(0.0, min(100.0, base + weekly + noise + holiday_score(d) * 0.15)), 1)
-        return out
+        """Canlı kaynaklarla aynı anlam: 50 = yılın bu zamanı için normal, üstü normalden yoğun."""
+        return {d: round(max(5.0, min(95.0, 50 + 2 * (self._search_volume(province, d) - self._search_volume(province, d, True)))), 1)
+                for d in dates}
 
     def events(self, province: str, start: date, end: date) -> list[EventInfo]:
         out = []

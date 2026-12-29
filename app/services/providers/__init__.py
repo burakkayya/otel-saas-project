@@ -54,9 +54,9 @@ class _Counting:
     """Demo sağlayıcı çağrılarını gerçek sağlayıcı adıyla sayan vekil."""
 
     MAP = {
-        "list_hotels": ("liteapi", "data/hotels"),
-        "get_rates": ("liteapi", "hotels/rates"),
-        "flight_search_index": ("travelpayouts", "month-matrix"),
+        "list_hotels": ("dataforseo", "hotel_searches"),
+        "get_rates": ("dataforseo", "hotel_info"),
+        "flight_search_index": ("serpapi", "google_flights"),
         "events": ("predicthq", "events"),
         "lookup": ("google_places", "searchText"),
         "rates": ("ecb", "daily"),
@@ -69,7 +69,7 @@ class _Counting:
 
     def __getattr__(self, item):
         attr = getattr(self._inner, item)
-        if item in self.MAP and callable(attr):
+        if item in self.MAP and callable(attr) and (item != "events" or default_settings.predicthq_enabled):
             provider, endpoint = self.MAP[item]
 
             def wrapped(*a, **k):
@@ -103,36 +103,38 @@ def get_providers(tracker: UsageTracker | None = None, cfg: Settings | None = No
     # Canlı modda anahtarı olmayan bileşen için SAHTE veri kullanılmaz:
     # fiyat -> açık hata, uçuş/etkinlik -> nötr, konum -> boş, kur -> ECB (anahtarsız).
     missing: list[str] = []
+    cache = BASE_DIR / "data" / "cache"
     try:
-        lite = live.LiteApiHotelClient(
-            cfg.liteapi_key, live.parse_city_map(cfg.liteapi_cities) or None, cfg.liteapi_max_hotels_per_city,
-            room_ladder=tuple(int(x) for x in cfg.liteapi_room_ladder.split(",") if x.strip().isdigit()),
-            hotel_ids=[x.strip() for x in cfg.liteapi_hotel_ids.split(",") if x.strip()],
-            recorder=tracker.record)
-        rates = lite
+        rates = live.DataForSeoClient(
+            cfg.dataforseo_login, cfg.dataforseo_password, cache_path=str(cache / "dataforseo_hotels.json"),
+            cities=live.parse_city_map(cfg.hotel_cities) or None, max_per_city=cfg.hotel_max_per_city,
+            horizon_days=cfg.horizon_days, recorder=tracker.record)
+    except ProviderError:
+        rates, _ = live.MissingRates(), missing.append("otel fiyatları (DataForSEO)")
+    trends = flights = None
+    try:
+        trends = live.GoogleTrendsClient(cfg.dataforseo_login, cfg.dataforseo_password,
+                                         cache_path=str(cache / "google_trends.json"), recorder=tracker.record)
+    except ProviderError:
+        missing.append("arama ilgisi (Google Trends)")
+    try:
+        flights = live.SerpApiFlightsClient(cfg.serpapi_key, cache_path=str(cache / "serpapi_flights.json"),
+                                            monthly_limit=cfg.serpapi_monthly_limit, recorder=tracker.record)
+    except ProviderError:
+        missing.append("uçuş fiyatı (SerpApi)")
+    demand = live.LiveDemand(trends, flights)
+    events = live.NeutralDemand()  # PredictHQ kapalıyken etkinlik yok sayılır; eksik kaynak uyarısı verilmez
+    if cfg.predicthq_enabled:
         try:
-            google = live.DataForSeoClient(cfg.dataforseo_login, cfg.dataforseo_password,
-                                           cache_path=str(BASE_DIR / "data" / "cache" / "dataforseo_hotels.json"),
-                                           recorder=tracker.record)
-            rates = live.LiteApiWithGoogleRates(lite, google, cfg.horizon_days)
+            events = live.PredictHQClient(cfg.predicthq_token, recorder=tracker.record)
         except ProviderError:
-            missing.append("Google fiyat kapsamı (DataForSEO)")
-    except ProviderError:
-        rates, _ = live.MissingRates(), missing.append("otel fiyatları (LITEAPI_KEY)")
-    try:
-        flights = live.TravelpayoutsClient(cfg.travelpayouts_token, recorder=tracker.record)
-    except ProviderError:
-        flights, _ = live.NeutralDemand(), missing.append("uçuş talebi (Travelpayouts)")
-    try:
-        events = live.PredictHQClient(cfg.predicthq_token, recorder=tracker.record)
-    except ProviderError:
-        events, _ = live.NeutralDemand(), missing.append("etkinlikler (PredictHQ)")
+            missing.append("etkinlikler (PredictHQ)")
     try:
         places = live.GooglePlacesClient(cfg.google_maps_key, recorder=tracker.record)
     except ProviderError:
         places, _ = live.NullPlaces(), missing.append("konum (Google Places)")
     fx = live.EcbFxClient(recorder=tracker.record)
-    bundle = ProviderBundle(rates=rates, demand=_CombinedDemand(flights, events), places=places, fx=fx,
+    bundle = ProviderBundle(rates=rates, demand=_CombinedDemand(demand, events), places=places, fx=fx,
                             mode="live" if not missing else "mixed")
     bundle.missing = missing
     if missing:
@@ -150,4 +152,8 @@ class _CombinedDemand:
         return self._f.flight_search_index(province, dates)
 
     def events(self, province, start, end):
-        return self._e.events(province, start, end)
+        try:
+            return self._e.events(province, start, end)
+        except ProviderError as exc:  # etkinlik kaynağı düşerse günlük iş durmasın
+            log.warning("Etkinlikler alınamadı: %s", exc)
+            return []

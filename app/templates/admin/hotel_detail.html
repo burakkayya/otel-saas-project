@@ -38,11 +38,11 @@
   {% else %}<li class="muted">Rakip seti yok.</li>{% endfor %}</ul>
 {% endcall %}
 {% call ui.more("Kullanıcılar", (users|length ~ " kullanıcı") if users else "Yok", flush=True) %}
-  <ul class="list rows">{% for u in users %}<li><div class="grow">{{ u.full_name }}<div class="when">{{ u.email }}</div></div>{{ ui.status_badge('active' if u.is_active else 'canceled') }}</li>{% else %}<li class="muted">Kullanıcı yok.</li>{% endfor %}</ul>
+  <ul class="list rows">{% for u in users %}<li><div class="grow">{{ u.full_name }}<div class="when">{{ u.email }}</div></div>{{ ui.status_badge('active' if u.is_active else 'disabled') }}</li>{% else %}<li class="muted">Kullanıcı yok.</li>{% endfor %}</ul>
 {% endcall %}
 {% if roi %}
 {% call ui.more("Etki tahminleri", roi|length ~ " tahmin", flush=True) %}
-  <ul class="list rows">{% for r in roi %}<li><div class="grow">Tahmini {{ r.estimated_revenue_delta|eur }}<div class="when">{{ r.period_start|dt }} – {{ r.period_end|dt }}, {{ r.control_group_size }} kontrol oteli{% if r.details and r.details.significant is defined %}, {{ 'anlamlı' if r.details.significant else 'anlamlı değil' }}{% endif %}</div></div>{{ ui.conf_badge(r.confidence) }}</li>{% endfor %}</ul>
+  <ul class="list rows">{% for r in roi %}<li><div class="grow">{% if r.method == "comparison_nights" %}{% if r.details.status == "ok" %}Tahmini etki {{ r.details.effect_pct|pct(1, true) }} ({{ r.details.low_pct|pct(1, true) }} … {{ r.details.high_pct|pct(1, true) }}){% else %}Ölçüm sürüyor{% endif %}{% else %}Tahmini {{ r.estimated_revenue_delta|eur }}{% endif %}<div class="when">{{ r.period_start|dt }} – {{ r.period_end|dt }}, {{ r.control_group_size }} {{ "karşılaştırma gecesi" if r.method == "comparison_nights" else "kontrol oteli" }}{% if r.details and r.details.significant is defined %}, {{ 'anlamlı' if r.details.significant else 'anlamlı değil' }}{% endif %}</div></div>{{ ui.conf_badge(r.confidence) }}</li>{% endfor %}</ul>
 {% endcall %}
 {% endif %}
 </div>

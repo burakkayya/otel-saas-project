@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from app.models import AppSetting, AuditLog, Hotel, PriceSuggestion, RoomType, StayOutcome, utcnow
 from app.services.market import _aware, all_observations, category_price_by_hotel, compset_ids
 from app.services.occupancy import hotel_occupancy, median_occ
+from app.services.own_sales import held_between
 
 STATUS_LABELS = {
     "applied": "Uygulandı",
@@ -80,7 +81,10 @@ def evaluate_outcomes(db: Session, hotel: Hotel, today: date | None = None, look
 
     comp_prices: dict[str, dict[int, dict]] = {}
     n = 0
+    held = held_between(db, hotel, start, end, today)
     for (rt, stay), lst in sugg.items():
+        if stay in held:
+            continue  # karşılaştırma gecesinde değişiklik önerilmez; uygulama oranına da sayılmaz
         first_at, _, _ = lst[0]
         obs = [o for o in own_obs.get((rt, stay), []) if o.price_eur]
         before = [o for o in obs if o.observed_at < first_at]

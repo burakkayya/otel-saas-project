@@ -25,7 +25,7 @@
 {% endif %}
 {% call ui.more("Faturalar", (invoices|length ~ " fatura") if invoices else "Henüz fatura yok", flush=True) %}
   <div class="table-wrap"><table class="data"><thead><tr><th>No</th><th>Dönem</th><th class="num">Tutar</th><th>Durum</th></tr></thead><tbody>
-    {% for i in invoices %}<tr><td>{{ i.number }}</td><td class="nowrap">{{ i.period_start|dt }}</td><td class="num">{{ i.amount_eur|eur }}</td><td>{{ ui.status_badge(i.status) }}</td></tr>
+    {% for i in invoices %}<tr><td class="nowrap">{{ i.number }}</td><td class="nowrap">{{ i.period_start|dt }}</td><td class="num">{{ i.amount_eur|eur }}</td><td>{{ ui.status_badge(i.status) }}</td></tr>
     {% else %}<tr><td colspan="4" class="muted">Henüz fatura yok.</td></tr>{% endfor %}
   </tbody></table></div>
 {% endcall %}
@@ -33,7 +33,7 @@
 {% call ui.more("Aboneliği iptal et") %}
   <p>Verileriniz iptalden sonra 30 gün saklanır.</p>
   <form class="inline-form" method="post" action="/panel/abonelik/iptal">{{ ui.csrf() }}
-    <div class="field"><label for="confirm">Onaylamak için IPTAL yazın</label><input id="confirm" name="confirm" autocomplete="off"></div>
+    <div class="field"><label for="confirm">Onaylamak için İPTAL yazın</label><input id="confirm" name="confirm" autocomplete="off"></div>
     <button class="btn danger" type="submit">Aboneliği iptal et</button></form>
 {% endcall %}
 {% endif %}

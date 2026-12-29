@@ -18,6 +18,13 @@
           <div class="field"><label for="max_price_eur">En yüksek fiyat (€)</label><input id="max_price_eur" type="number" step="1" min="1" name="max_price_eur" value="{{ f['max_price_eur'] if 'max_price_eur' in f else (hs.max_price_eur|int if hs.max_price_eur else '') }}"{{ ui.invalid(fe, 'max_price_eur') }}>{{ ui.field_error(fe, 'max_price_eur') }}</div>
         </div>
       </div>
+      <div>
+        <h2>Dolu bir odanın size gideri</h2>
+        <p class="muted">Bir oda bir gece satıldığında cebinizden çıkan para: temizlik, çamaşır, kahvaltı, elektrik. Fiyat düşürmenin kazandırıp kazandırmadığı buna göre hesaplanır. Komisyonu eklemeyin.</p>
+        <div class="two">
+          <div class="field"><label for="room_cost_eur">Gecelik gider (€)</label><input id="room_cost_eur" type="number" step="0.5" min="0.5" name="room_cost_eur" value="{{ f['room_cost_eur'] if 'room_cost_eur' in f else ('%g'|format(room_cost) if room_cost else '') }}"{{ ui.invalid(fe, 'room_cost_eur') }}>{{ ui.field_error(fe, 'room_cost_eur') }}<div class="hint">Boş bırakırsanız fiyatınızın %20'si sayılır. Doluluk takvimleriniz bağlıyken kullanılır.</div></div>
+        </div>
+      </div>
       <fieldset class="choice pace"><legend><h2>Öneriler ne kadar cesur olsun?</h2></legend>
         {% for k, label in strategies.items() %}
         <label><input type="radio" name="strategy" value="{{ k }}" {{ 'checked' if f.get('strategy', hs.strategy) == k }}><svg viewBox="0 0 160 54" preserveAspectRatio="none" aria-hidden="true"><path class="base" d="M4 30H156"/><path d="{{ {'conservative': 'M4 34C40 34 50 24 80 24S120 34 156 34', 'balanced': 'M4 40C40 40 50 16 80 16S120 40 156 40', 'aggressive': 'M4 49C40 49 50 5 80 5S120 49 156 49'}[k] }}"/></svg><div><strong>{{ label }}</strong>
@@ -49,4 +56,30 @@
   </div>
   <div class="form-end"><button class="btn primary lg" type="submit">Kaydet</button></div>
 </form>
+
+<div class="more-group" id="takvimler">
+{% call ui.more("Doluluk takvimleri (iCal)", (feeds|length ~ " takvim bağlı") if feeds else "Bağlı takvim yok") %}
+  <p class="muted">Booking.com, Airbnb gibi kanalların verdiği .ics bağlantısını ekleyin; dolu geceleriniz saatte bir okunur. Kapalı gece her zaman satış demek değildir.</p>
+  {% if ready.on %}<p><strong>Öneriler kendi satışınızdan öğreniyor.</strong> Takvimlerden {{ ready.rooms }} odanızın satışı izleniyor.</p>
+  {% else %}<p><strong>Öneriler henüz kendi satışınızdan öğrenmiyor.</strong> Bunun için her odanın takvimini ayrı ayrı bağlayın: en az {{ ready.need }} oda gerekiyor, şu an {{ ready.rooms }} oda bağlı. Birçok odayı birlikte gösteren takvim ancak hepsi dolunca kapanır; satış sayısı ondan okunamaz.</p>{% endif %}
+  {% if feeds %}<div class="table-wrap feeds"><table class="data"><thead><tr><th>Takvim</th><th class="num">Oda</th><th>Durum</th><th></th></tr></thead><tbody>
+  {% for f in feeds %}<tr><td>{{ f.label }}</td><td class="num">{{ f.units }}</td><td>{% if f.error %}<span class="badge">{{ f.error }}</span>{% else %}{{ (f.busy or {})|length }} dolu gece, {{ f.synced_at|dt('datetime') }}{% endif %}</td>
+    <td><form method="post" action="/panel/ayarlar/takvim/{{ f.id }}/sil">{{ ui.csrf() }}<button class="btn" type="submit" aria-label="{{ f.label }} takvimini kaldır">Kaldır</button></form></td></tr>{% endfor %}
+  </tbody></table></div>{% endif %}
+  <form class="form" method="post" action="/panel/ayarlar/takvim">
+    {{ ui.csrf() }}
+    <div class="two">
+      <div class="field"><label for="ical_label">Ad</label><input id="ical_label" name="label" maxlength="50" placeholder="Deniz manzaralı oda"></div>
+      <div class="field"><label for="ical_units">Her takvimdeki oda sayısı</label><input id="ical_units" type="number" name="units" min="1" max="500" value="1"></div>
+    </div>
+    <div class="field"><label for="ical_url">Takvim bağlantıları</label><textarea id="ical_url" name="url" rows="3" required placeholder="https://…/oda-1.ics" spellcheck="false"></textarea><div class="hint">Her satıra bir bağlantı. Oda oda bağlıyorsanız hepsini birlikte yapıştırabilirsiniz.</div></div>
+    <button class="btn" type="submit">Takvim ekle</button>
+  </form>
+{% endcall %}
+{% if ready.on %}{% call ui.more("Karşılaştırma ve deneme geceleri", "Açık" if ready.measuring else "Kapalı") %}
+  <p><strong>Karşılaştırma geceleri.</strong> İlk iki ay sekiz haftada bir, sonra on altı haftada bir, hafta içi ve hafta sonu için ayrı ayrı kurayla seçilir. O gecelerde kendi fiyatınızda kalırsınız; önerilerin işe yarayıp yaramadığı bu gecelerle kıyaslanarak ölçülür.</p>
+  <p><strong>Deneme geceleri.</strong> Diğer gecelerde öneri kurayla biraz yukarıda ya da biraz aşağıda tutulur (en çok %8). Fiyat değişince satışınızın ne kadar değiştiği böyle daha çabuk öğrenilir; öğrendikçe pay küçülür. Bayram ve özel geceler kuraya girmez.</p>
+  <form method="post" action="/panel/ayarlar/olcum">{{ ui.csrf() }}{% if not ready.measuring %}<input type="hidden" name="on" value="1">{% endif %}<button class="btn" type="submit">{{ "Bu geceleri kapat" if ready.measuring else "Bu geceleri aç" }}</button></form>
+{% endcall %}{% endif %}
+</div>
 {% endblock %}

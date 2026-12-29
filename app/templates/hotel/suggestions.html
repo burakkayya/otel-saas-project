@@ -52,7 +52,7 @@
              style="background: color-mix(in srgb, {{ base }} {{ strength|round|int }}%, var(--div-mid))">
             <span class="d">{{ r.date.day }}</span>
             <span class="p">{{ r.suggested|eur }}</span>
-            <span class="c">{{ r.change|pct(0, true) if r.change is not none else 'fiyat yok' }}</span>
+            <span class="c">{% if r.change is none %}fiyat yok{% elif r.change|round|int == 0 %}aynı{% else %}{{ r.change|pct(0, true) }}{% endif %}</span>
           </a>
         {% endif %}{% endfor %}
       </div>

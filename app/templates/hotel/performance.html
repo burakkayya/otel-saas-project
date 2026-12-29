@@ -3,11 +3,42 @@
 {% block page_title %}Etki{% endblock %}
 {% block crumbs %}<div class="crumbs">Buradaki rakamlar tahminidir; kesin gelir iddiası değildir.</div>{% endblock %}
 {% block content %}
-{% set up = outcome.uplift_pct %}
-<section class="panel" aria-labelledby="rgi-title">
-  {% if outcome.index_applied is not none or outcome.index_other is not none %}
-  <div class="panel-head"><div><h2 id="rgi-title" class="answer">{% if up is none %}Karşılaştırma için henüz yeterli gün yok{% elif up|abs < 1 %}Öneriyi uyguladığınız günler, diğer günlerle aynı düzeyde{% elif up > 0 %}Öneriyi uyguladığınız günler, rakiplere göre tahmini {{ up|abs|pct(0) }} daha iyi geçti{% else %}Öneriyi uyguladığınız günler, rakiplere göre tahmini {{ up|abs|pct(0) }} daha zayıf geçti{% endif %}</h2></div><div class="actions">{{ ui.conf_badge(outcome.confidence) }}</div></div>
+{% set m = measured.details if measured and ready.on and ready.measuring else none %}
+<section class="panel" aria-labelledby="etki-title">
+  {% if m and m.status == "ok" %}
+  <div class="panel-head"><div><h2 id="etki-title" class="answer">{% if not m.significant %}Önerilerin etkisi henüz tesadüften ayırt edilemiyor{% elif m.effect_pct > 0 %}Öneri verilen gecelerde oda başına geliriniz tahmini {{ m.effect_pct|pct(0) }} daha yüksek{% else %}Öneri verilen gecelerde oda başına geliriniz tahmini {{ m.effect_pct|abs|pct(0) }} daha düşük{% endif %}</h2></div>{% if m.significant %}<div class="actions">{{ ui.conf_badge(measured.confidence) }}</div>{% endif %}</div>
   <div class="panel-body">
+    {% set mn = [m.low_pct, 0]|min - 4 %}{% set k = 100 / ([m.high_pct, 0]|max + 4 - mn) %}
+    <div class="pband spaced" role="img" aria-label="Tahmini etki {{ m.effect_pct|pct(1, true) }}, gerçek etki büyük olasılıkla {{ m.low_pct|pct(1, true) }} ile {{ m.high_pct|pct(1, true) }} arasında">
+      <span class="pband-track"></span><span class="pband-range" style="left:{{ ((m.low_pct - mn) * k)|round(1) }}%;width:{{ ((m.high_pct - m.low_pct) * k)|round(1) }}%"></span>
+      <span class="pband-m low" style="left:{{ ((0 - mn) * k)|round(1) }}%"><b>fark yok</b></span>
+      <span class="pband-m sug" style="left:{{ ((m.effect_pct - mn) * k)|round(1) }}%"><b>tahmini {{ m.effect_pct|pct(1, true) }}</b></span>
+    </div>
+    {{ ui.facts(([
+        ("Doluluk", (m.occ.suggested_pct|pct(0)), "karşılaştırma gecelerinde " ~ (m.occ.control_pct|pct(0)) ~ ("" if m.occ.significant else "; fark henüz tesadüften ayırt edilemiyor")),
+    ] if m.occ else []) + [
+        ("Olası aralık", m.low_pct|pct(0, true) ~ " ile " ~ m.high_pct|pct(0, true), "on ölçümün dokuzunda gerçek etki bu aralıktadır"),
+        ("Öneri verilen", (m.n_suggested|num) ~ " gece", none),
+        ("Karşılaştırma", (m.n_control|num) ~ " gece", "kendi fiyatınızda kaldınız"),
+    ]) }}
+    <p class="note">Kurayla seçilen karşılaştırma gecelerinde değişiklik önerilmez; öneri verilen geceler onlarla kıyaslanır. Gelir, takvimde kapanan gecenin o günkü fiyatından tahmin edilir. {{ measured.period_start|dt }} – {{ measured.period_end|dt }}.</p>
+  </div>
+  {% elif ready.on and ready.measuring %}
+  {% set done, need = (m.n_control if m else 0), (m.need if m else need_nights) %}
+  <div class="panel-head"><div><h2 id="etki-title" class="answer">{% if done < need %}Ölçüm sürüyor: {{ need }} karşılaştırma gecesinden {{ done }} tanesi tamam{% else %}Ölçüm sürüyor: sıradaki karşılaştırma geceleri bekleniyor{% endif %}</h2></div></div>
+  <div class="panel-body"><p>Kurayla seçilen gecelerde kendi fiyatınızda kalırsınız. Bu geceler yeterince birikince önerilerin oda başına gelirinize etkisi burada görünür; genellikle iki ay sürer.</p></div>
+  {% elif ready.on %}
+  <div class="panel-head"><div><h2 id="etki-title" class="answer">Etki ölçülmüyor: karşılaştırma geceleri kapalı</h2></div></div>
+  <div class="panel-body"><p>Açtığınızda bazı gecelerde kendi fiyatınızda kalırsınız ve önerilerin etkisi bu gecelerle kıyaslanarak ölçülür. <a href="/panel/ayarlar#takvimler">Ayarlardan açın</a>.</p></div>
+  {% else %}
+  <div class="panel-head"><div><h2 id="etki-title" class="answer">Etkiyi ölçmek için oda takvimlerinizi bağlayın</h2></div></div>
+  <div class="panel-body"><p>Satışınızı görmeden önerilerin işe yarayıp yaramadığı ölçülemez. Her odanın iCal bağlantısını eklediğinizde hem etki ölçülür hem öneriler kendi satışınızdan öğrenir. En az {{ ready.need }} oda gerekiyor. <a href="/panel/ayarlar#takvimler">Takvimleri bağlayın</a>.</p></div>
+  {% endif %}
+</section>
+
+<div class="more-group">
+{% if outcome.index_applied is not none or outcome.index_other is not none %}
+{% call ui.more("Uyguladığınız günler, uygulamadığınız günler", (outcome.n_applied|num) ~ " gün uygulandı, " ~ (outcome.n_other|num) ~ " gün uygulanmadı") %}
   {% set ia, io = outcome.index_applied, outcome.index_other %}
   {% if ia is not none and io is not none %}{% set top = [ia, io, 1]|max * 1.12 %}
   <div class="versus" style="--ref:{{ (100 / top)|round(1) }}%" role="img" aria-label="Rakiplere göre oda başına gelir: uyguladığınız günler {{ ia|num(2) }}, uygulamadığınız günler {{ io|num(2) }}, rakiplerin düzeyi 1,00">
@@ -20,12 +51,20 @@
       ("Uyguladığınız", (outcome.n_applied|num) ~ " gün", none if both or ia is none else "rakiplere göre " ~ ia|num(2)),
       ("Uygulamadığınız", (outcome.n_other|num) ~ " gün", none if both or io is none else "rakiplere göre " ~ io|num(2)),
   ]) }}
-  <p class="note">Kesik çizgi 1,00: rakiplerle aynı; üzeri rakiplerden iyi demektir (oda başına gelir). Fark nedensellik kanıtı değildir.</p></div>
-  {% else %}<div class="panel-body">{{ ui.empty("Henüz sonuçlanmış gün yok", "Öneri verilen konaklama günleri geçtikçe tahmini sonuçları burada görürsünüz.") }}</div>{% endif %}
-</section>
-
-<div class="more-group">
-{% call ui.more("Benzer otellerle karşılaştırma", (("Fark anlamlı" if roi.details.significant else "Henüz anlamlı bir fark yok") if roi and roi.details and roi.details.did else "Henüz tahmin yok")) %}
+  <p class="note">Kesik çizgi 1,00: rakiplerle aynı; üzeri rakiplerden iyi demektir (oda başına gelir).</p>
+  <p class="note">Bu kıyas etki ölçümü değildir: hangi günlerde uyguladığınızı siz seçersiniz, o günlerin talebi de farklı olabilir.</p>
+{% endcall %}
+{% endif %}
+{% if calendar_impact %}{% set c = calendar_impact %}
+{% call ui.more("Takvimdeki karşılığı", (c.raise_nights + c.lowered_nights)|num ~ " gece kapandı") %}
+  {{ ui.facts([
+      ("Zam önerisiyle kapanan geceler", c.raise_nights|num, "uygulanan fiyat farkı (tahmini): " ~ c.raise_diff_eur|eur),
+      ("İndirim sonrası kapanan geceler", c.lowered_nights|num, none),
+  ]) }}
+  <p class="note">iCal takvimine göre, öneriyi uyguladıktan sonra kapanan geceler. Kapanma satış kanıtı değildir; fark öneriden kaynaklandığını göstermez.</p>
+{% endcall %}
+{% endif %}
+{% call ui.more("Benzer otellerle karşılaştırma", ((("Fark anlamlı" if roi.details.significant else "Henüz anlamlı bir fark yok") if not m else (roi.control_group_size|num) ~ " otelle, ayrı bir yöntem") if roi and roi.details and roi.details.did else "Henüz tahmin yok")) %}
   {% if roi and roi.details and roi.details.did %}{% set d = roi.details.did %}
     <p>Abonelik öncesi ve sonrası değişiminiz, abone olmayan {{ roi.control_group_size }} benzer otelin değişimiyle karşılaştırılır.{% if not roi.details.significant %} Şu anki fark, otellerin doğal oynaklığından ayırt edilemiyor.{% endif %} {{ ui.conf_badge(roi.confidence) }}</p>
     <div class="legend"><span><i style="background:var(--series-1)"></i>Oteliniz</span><span><i class="dash" style="background:var(--series-3);color:var(--series-3)"></i>Benzer oteller</span></div>
@@ -52,13 +91,14 @@
   <div class="table-wrap"><table class="data">
     <thead><tr><th>Gözlem</th><th>Oda</th><th>Konaklama</th><th class="num">Fiyatınız</th><th class="num">Öneri</th><th>Sonuç</th></tr></thead>
     <tbody>{% for a, name in recent %}
-      <tr><td class="nowrap">{{ a.observed_at|dt('datetime') }}</td><td>{{ name }}</td><td class="nowrap">{{ a.stay_date|dt('day') }}</td><td class="num">{{ a.observed_price|eur }}</td><td class="num">{{ sugg_prices.get(a.suggestion_id)|eur }}</td>
+      <tr><td class="nowrap">{{ a.observed_at|dt('datetime') }}</td><td class="nowrap">{{ name }}</td><td class="nowrap">{{ a.stay_date|dt('day') }}</td><td class="num">{{ a.observed_price|eur }}</td><td class="num">{{ sugg_prices.get(a.suggestion_id)|eur }}</td>
         <td>{% if a.within_tolerance %}<span class="badge good">{{ ui.icon('check') }}Yakın</span>{% else %}<span class="badge">Uzak</span>{% endif %}</td></tr>
     {% else %}<tr><td colspan="6" class="muted">Henüz gözlem yok.</td></tr>{% endfor %}</tbody></table></div>
   <p class="note pad"><a href="/panel/raporlar/uyum.csv">Tüm gözlemleri CSV indir</a></p>
 {% endcall %}
 
 {% call ui.more("Bu rakamlar nasıl hesaplanıyor?") %}
+  <p><strong>Etki.</strong> İlk iki ay sekiz haftada bir, sonra on altı haftada bir, hafta içi ve hafta sonu için ayrı ayrı kurayla seçilen karşılaştırma gecelerinde kendi fiyatınızda kalırsınız. Öneri verilen gecelerin oda başına geliri bunlarla kıyaslanır. Geceleri kura seçtiği için aradaki fark talepten değil öneriden gelir; tesadüfün payı da aralıkla gösterilir. Uygulamadığınız öneriler de hesaba katılır.</p>
   <p>Sistem, satış kanalındaki fiyatınızı her taramada öneriyle karşılaştırır; bir işaretleme yapmanız gerekmez. Eşleşme tesadüf de olabilir.</p>
   <p>Oda başına gelir, gözlenen fiyatınız ile kalan odadan tahmin edilen doluluğun çarpımıdır; sizin değeriniz rakiplerinkine bölünür. Uyguladığınız ve uygulamadığınız günlerin talebi farklı olabilir.</p>
   <p>Sistem bu sonuçlara bakarak öneri ağırlıklarını haftalık olarak ayarlar.</p>

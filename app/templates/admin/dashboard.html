@@ -40,11 +40,11 @@
   <h3>Günlük fiyat gözlemi</h3>
   {{ ui.chart("bar", {"labels": ov.snap_series|map(attribute='day')|list, "unit": "score", "series": [{"label": "Gözlem", "data": ov.snap_series|map(attribute='count')|list, "color": "series-3"}]}, "snap-bar", "short", "Günlük gözlem") }}
   <h3 style="margin-top:20px">Son işler</h3>
-  <ul class="list">{% for r in ov.last_runs[:6] %}<li><div class="grow">{{ r.job_name }}<div class="when">{{ r.started_at|ago }}, {{ r.records|num }} kayıt</div></div>{{ ui.status_badge(r.status) }}</li>{% endfor %}</ul>
+  <ul class="list">{% for r in ov.last_runs[:6] %}<li><div class="grow">{{ job_labels.get(r.job_name, r.job_name) }}<div class="when">{{ r.started_at|ago }}, {{ r.records|num }} kayıt</div></div>{{ ui.status_badge(r.status) }}</li>{% endfor %}</ul>
 {% endcall %}
 {% call ui.more("API istekleri", "Son 30 gün: " ~ (ov.usage.values()|sum|num)) %}
   {% set mx = (ov.usage.values()|max) if ov.usage else 1 %}
-  {% for p, n in ov.usage.items()|sort(attribute='1', reverse=true) %}{{ ui.meter(p, n, mx, n|num) }}{% else %}<p class="muted">Kayıt yok.</p>{% endfor %}
+  {% for p, n in ov.usage.items()|sort(attribute='1', reverse=true) %}{{ ui.meter(provider_labels.get(p, p), n, mx, n|num) }}{% else %}<p class="muted">Kayıt yok.</p>{% endfor %}
 {% endcall %}
 {% call ui.more("Rakip seti isabeti", accuracy.rate|pct(0) if accuracy.rate is not none else "Henüz geri bildirim yok") %}
   <p>Otellerin değerlendirdiği {{ accuracy.rated }} rakipten {{ accuracy.confirmed }} tanesi onaylandı.</p>

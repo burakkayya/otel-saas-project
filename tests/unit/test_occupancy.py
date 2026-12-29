@@ -50,12 +50,10 @@ def test_engine_raises_when_ahead_of_market_and_lowers_when_behind():
     assert ahead.rationale["adjustments_pct"]["occupancy"] > 0
 
 
-def test_compression_and_last_minute_slack():
+def test_compression_raises_but_empty_market_does_not_cut():
     from app.services.pricing import occupancy_adjustment
 
     _, up = occupancy_adjustment(None, 0.95, 40, 0.08, 0.05)
     assert up > 0.03
-    _, down = occupancy_adjustment(None, 0.2, 5, 0.08, 0.05)
-    assert down < 0
-    _, far = occupancy_adjustment(None, 0.2, 40, 0.08, 0.05)
-    assert far == 0.0
+    # Sakin mevsimde herkes boştur ve fiyatlar bunu yansıtır; boşluk tek başına indirim nedeni değildir
+    assert occupancy_adjustment(None, 0.2, 5, 0.08, 0.05)[1] == 0.0

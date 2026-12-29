@@ -4,6 +4,7 @@ kayıtlar (paketler, yönetici, uyumluluk listesi) oluşturulur."""
 from __future__ import annotations
 
 import logging
+import math
 import random
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta, timezone
@@ -16,6 +17,7 @@ from app.models import (
     AuditLog,
     ComplianceItem,
     Hotel,
+    IcalFeed,
     Invoice,
     JobRun,
     Notification,
@@ -28,10 +30,13 @@ from app.models import (
 )
 from app.security import hash_password
 from app.services import backtest as backtest_svc
+from app.services import own_sales
 from app.services.compset import build_compset, set_feedback
 from app.services.costs import ensure_provider_costs
 from app.services.demand import refresh_demand
+from app.services.ical import MAX_FEEDS
 from app.services.market import _aware
+from app.services.occupancy import hotel_occupancy
 from app.services.outcomes import evaluate_outcomes
 from app.services.pipeline import ensure_hotel_settings, ingest_rates, set_setting, upsert_hotel
 from app.services.pricing import MODEL_VERSION, generate_for_hotel
@@ -57,9 +62,9 @@ PLANS = [
 ]
 
 COMPLIANCE = [
-    ("data_source_terms", "Veri kaynakları (LiteAPI, DataForSEO) kullanım koşulları ve izleme amaçlı kullanım yazılı olarak teyit edildi", "high"),
+    ("data_source_terms", "Veri kaynakları (DataForSEO, SerpApi) kullanım koşulları ve izleme amaçlı kullanım yazılı olarak teyit edildi", "high"),
     ("ota_commercial_use", "Booking.com ve aggregator verilerinin ticari kullanım durumu teyit edildi", "high"),
-    ("amadeus_terms", "Travelpayouts Data API verisinin satış ortaklığı dışında talep sinyali olarak kullanımı teyit edildi", "medium"),
+    ("amadeus_terms", "SerpApi ile alınan uçuş fiyatının talep sinyali olarak ticari kullanımı teyit edildi", "medium"),
     ("predicthq_terms", "PredictHQ Developer Plan ticari kullanım kapsamı teyit edildi", "medium"),
     ("google_caching", "Google Places ve Distance Matrix önbellekleme ve saklama kısıtları kontrol edildi", "medium"),
     ("kvkk", "Kişisel veri (otel yetkilisi iletişim bilgisi) için KVKK uyumu değerlendirildi", "high"),
@@ -76,7 +81,7 @@ SUBSCRIBER_PICKS = [
     ("Muğla", "Dalyan", "boutique", "baslangic", 21, 0.60),
     ("Antalya", "Belek", "resort", "resort", 42, 0.75),
     ("Antalya", "Kaş", "boutique", "profesyonel", 28, 0.50),
-    ("İstanbul", "Beyoğlu", "boutique", "profesyonel", 35, 0.70),
+    ("İstanbul", "Beyoğlu", "boutique", "profesyonel", 98, 0.70),
     ("Nevşehir", "Göreme", "boutique", "profesyonel", 30, 0.65),
     ("Bursa", "Uludağ", "midscale", "baslangic", 24, 0.55),
 ]
@@ -106,11 +111,11 @@ def ensure_base(db: Session) -> None:
         if db.execute(select(ComplianceItem).where(ComplianceItem.key == key)).scalar_one_or_none() is None:
             db.add(ComplianceItem(key=key, title=title, risk=risk))
     ensure_provider_costs(db)
-    from app.services.pipeline import get_setting
-    if get_setting(db, "model_version") is None:
+    from app.services.pipeline import DEFAULT_SCAN_SCOPE, get_setting
+    if get_setting(db, "model_version") in (None, "v2.0-market"):
         set_setting(db, "model_version", MODEL_VERSION)
     if get_setting(db, "scan_scope") is None:
-        set_setting(db, "scan_scope", "all")
+        set_setting(db, "scan_scope", DEFAULT_SCAN_SCOPE)
     if get_setting(db, "horizon_days") is None:
         set_setting(db, "horizon_days", settings.horizon_days)
     db.commit()
@@ -159,8 +164,57 @@ def _pick_subscribers(db: Session, scale: float) -> list[tuple[Hotel, str, int, 
     return picks
 
 
-def _simulate_adoption(db: Session, hotel: Hotel, start: date, adoption: float, rng: random.Random) -> int:
-    """DEMO: abone otelin önerilerin bir kısmını uyguladığını simüle eder."""
+DEMO_SENSITIVITY = 1.8  # demo misafirinin fiyat duyarlılığı: fiyat %10 artınca satış yaklaşık %17 azalır
+
+
+def _demo_calendars(db: Session, hotel: Hotel, start: date, today: date, horizon: int, rng: random.Random) -> list[IcalFeed]:
+    """DEMO: otelin her odası için takvim. Gecenin satışı, satış kanalındaki kalan odadan çıkarılan doluluktur."""
+    rooms = min(hotel.room_count or 20, MAX_FEEDS)
+    first, last = start - timedelta(days=7), today + timedelta(days=horizon)
+    busy: list[dict[str, str]] = [{} for _ in range(rooms)]
+    before: dict[date, float] = {}
+    known: dict[date, date] = {}
+    as_of = start - timedelta(days=30)
+    while as_of <= today:
+        for d, o in hotel_occupancy(db, [hotel.id], max(as_of, first), last, as_of).get(hotel.id, {}).items():
+            sold, had = round(o.occ * rooms), int(before.get(d, 0))
+            for k in range(had, sold):
+                span = max(1, (as_of - known.get(d, as_of - timedelta(days=6))).days)
+                seen = as_of - timedelta(days=rng.randrange(span))
+                busy[(k + d.toordinal() // 3) % rooms][d.isoformat()] = seen.isoformat() if seen >= start else ""
+            before[d], known[d] = max(had, sold), as_of
+        as_of += timedelta(days=2)
+    feeds = [IcalFeed(hotel_id=hotel.id, label=f"Oda {101 + i}", url=f"demo:oda-{101 + i}", units=1, busy=dict(sorted(b.items())),
+                      synced_at=utcnow(), created_at=datetime.combine(start, time(5, 0), tzinfo=timezone.utc)) for i, b in enumerate(busy)]
+    db.add_all(feeds)
+    db.flush()
+    return feeds
+
+
+def _own_night_prices(db: Session, hotel: Hotel, start: date) -> dict[date, float]:
+    _, ids = own_sales.main_rooms(db, hotel)
+    return {stay: float(p) for stay, p in db.execute(
+        select(RateSnapshot.stay_date, func.avg(RateSnapshot.price_eur)).where(
+            RateSnapshot.room_type_id.in_(ids), RateSnapshot.observed_at >= datetime.combine(start, time(0), tzinfo=timezone.utc),
+            RateSnapshot.price_eur.is_not(None)).group_by(RateSnapshot.stay_date))}
+
+
+def _react(feeds: list[IcalFeed], old: dict[date, float], new: dict[date, float], start: date, rng: random.Random) -> None:
+    """DEMO: uygulanan öneri satışı da değiştirsin. Pahalanan gecede bazı satışlar silinir, ucuzlayanda eklenir."""
+    for d, was in old.items():
+        change = math.exp(-DEMO_SENSITIVITY * (new.get(d, was) / was - 1)) - 1
+        key = d.isoformat()
+        for f in feeds:
+            closed = (f.busy or {}).get(key)
+            if closed and change < 0 and rng.random() < -change:
+                f.busy = {k: v for k, v in f.busy.items() if k != key}
+            elif closed is None and change > 0 and rng.random() < change * sum(key in (x.busy or {}) for x in feeds) / len(feeds):
+                f.busy = {**(f.busy or {}), key: max(start, d - timedelta(days=rng.randrange(1, 15))).isoformat()}
+
+
+def _simulate_adoption(db: Session, hotel: Hotel, start: date, adoption: float, rng: random.Random,
+                       held: set[date] = frozenset()) -> int:
+    """DEMO: abone otelin önerilerin bir kısmını uyguladığını simüle eder. Karşılaştırma gecelerinde fiyat değişmez."""
     rt_ids = [r.id for r in hotel.room_types]
     sugg: dict[tuple[int, date], list[tuple[datetime, float]]] = defaultdict(list)
     for rt, stay, created, price in db.execute(
@@ -180,7 +234,7 @@ def _simulate_adoption(db: Session, hotel: Hotel, start: date, adoption: float, 
     changed = 0
     for sid, rt, stay, obs, price_eur, price_orig in snaps:
         lst = sugg.get((rt, stay))
-        if not lst:
+        if not lst or stay in held:
             continue
         obs = _aware(obs)
         prior = [p for c, p in lst if c <= obs - timedelta(hours=1)]
@@ -264,18 +318,25 @@ def seed_demo(db: Session, scale: float = 1.0, history_days: int = 120, horizon:
         build_compset(db, h, today=start)
         db.flush()
         coefs = monthly_coefficients(db, h.province, h.district, today=today)["coef"]
+        feeds = _demo_calendars(db, h, start, today, horizon, rng) if idx % 3 == 2 else []  # üç aboneden birinin takvimi bağlı
         as_of = start
         while as_of < today:  # haftalık geçmiş öneri çalıştırmaları; bugünkü set aşağıda
             created = datetime.combine(as_of, time(5, 0), tzinfo=timezone.utc)
             generate_for_hotel(db, h, as_of, as_of + timedelta(days=horizon), as_of=as_of, created_at=created, coefs=coefs)
             as_of += timedelta(days=7)
         db.commit()
-        _simulate_adoption(db, h, start, adoption, rng)
+        was = _own_night_prices(db, h, start) if feeds else {}
+        _simulate_adoption(db, h, start, adoption, rng,
+                           own_sales.held_between(db, h, start, today + timedelta(days=horizon), today) if feeds else set())
+        if feeds:
+            _react(feeds, was, _own_night_prices(db, h, start), start, rng)
+            db.flush()
         # Bugünkü güncel öneri seti (uyum simülasyonundan sonra, güncel fiyatlarla)
         generate_for_hotel(db, h, today, today + timedelta(days=horizon), as_of=today,
                            created_at=datetime.combine(today, time(5, 0), tzinfo=timezone.utc), coefs=coefs)
         record_uptake(db, h)
         evaluate_outcomes(db, h, today=today, lookback_days=min(history_days, 45))
+        own_sales.measure(db, h, today)
         db.commit()
         if verbose:
             print(f"  abone: {h.name} ({plan_code})")

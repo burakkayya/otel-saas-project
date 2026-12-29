@@ -3,9 +3,9 @@
 fiyatıyla karşılaştırılır. Doküman 6.2 — MVP'nin kanıtı.
 
 Ölçütler:
-- Öneri MAPE: önerinin, konaklamadan bir gün önceki (otelin konumlama endeksiyle
-  ölçeklenmiş) rakip medyanına uzaklığı
-- Saf yöntem MAPE: "bugünkü rakip medyanını (aynı endeksle) kopyala" yaklaşımının hatası
+- Öneri MAPE: önerinin, konaklamadan bir gün önceki rakip fiyatlarının otele söylediği düzeye
+  (market_level: her rakibe göre olağan fark) uzaklığı
+- Saf yöntem MAPE: "bugünkü pazar düzeyini kopyala" yaklaşımının hatası
 - Yön isabeti: piyasa %2'den fazla hareket ettiğinde önerinin yönü doğru mu
 - Bant isabeti: gerçekleşen medyan, [taban, tavan] aralığına düştü mü
 - Talep–doluluk korelasyonu: talep skoru ile otelin satış ilerlemesi vekili
@@ -22,8 +22,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import AppSetting, Hotel, RoomType, utcnow
-from app.services.market import category_price_by_hotel, compset_ids, latest_observations
-from app.services.pricing import generate_for_hotel
+from app.services.market import category_price_by_hotel, compset_ids, latest_observations, preloaded_rates
+from app.services.market_level import market_level
+from app.services.pricing import WINDOW_AHEAD, WINDOW_BACK, generate_for_hotel
 from app.services.seasonality import monthly_coefficients
 
 
@@ -49,41 +50,51 @@ def run_backtest(db: Session, hotel: Hotel, days: int = 45, lead: int = 7, today
     start, end = today - timedelta(days=days), today - timedelta(days=1)
     coefs = monthly_coefficients(db, hotel.province, hotel.district, today=today)["coef"]
     rows = []
-    for i in range((end - start).days + 1):
-        stay = start + timedelta(days=i)
-        as_of = stay - timedelta(days=lead)
-        final_day = stay - timedelta(days=1)
-        sugg = [s for s in generate_for_hotel(db, hotel, stay, stay, as_of=as_of, persist=False, coefs=coefs, weights=weights) if s.room_type_id == rt.id]
-        if not sugg:
-            continue
-        s = sugg[0]
-        final = category_price_by_hotel(db, comp_ids, category, stay, stay, as_of=final_day)
-        final_prices = [final.get(c, {}).get(stay).price_eur for c in comp_ids
-                        if final.get(c, {}).get(stay) and final.get(c, {}).get(stay).price_eur]
-        if not final_prices:
-            continue
-        pi = s.rationale.get("position_index", 1.0) * s.rationale.get("room_premium", 1.0)
-        # Hedef: otelin konumlamasına göre ayarlanmış, konaklamadan bir gün önceki piyasa fiyatı
-        m_final = statistics.median(final_prices) * pi
-        if s.rationale.get("comp_median") is None:
-            continue  # öneri anında rakip fiyatı yoktu: piyasa kıyası yapılamaz
-        m_asof = s.rationale["comp_median"] * pi
-        own_asof = latest_observations(db, [rt.id], stay, stay, as_of).get((rt.id, stay))
-        own_final = latest_observations(db, [rt.id], stay, stay, final_day).get((rt.id, stay))
-        sell = None
-        if own_asof and own_final and own_asof.available:
-            sell = max(0.0, (own_asof.available - (own_final.available or 0)) / own_asof.available)
-        rows.append({
-            "stay_date": stay.isoformat(),
-            "suggested": float(s.suggested_price),
-            "floor": float(s.price_floor),
-            "ceiling": float(s.price_ceiling),
-            "market_asof": round(m_asof, 2),
-            "market_final": round(m_final, 2),
-            "own_final": own_final.price_eur if own_final else None,
-            "demand": s.rationale["demand_score"],
-            "sell_through": round(sell, 3) if sell is not None else None,
-        })
+    rt_ids = list(db.execute(select(RoomType.id).where(RoomType.hotel_id.in_([hotel.id, *comp_ids]))).scalars())
+    # her gün için aynı 7 aylık gözlemlere bakılır: bir kez okunur (en erken: doluluk kotası, bir hafta öncesinin 90 günü)
+    with preloaded_rates(db, rt_ids, start - timedelta(days=lead + 97), end + timedelta(days=90)):
+        for i in range((end - start).days + 1):
+            stay = start + timedelta(days=i)
+            as_of = stay - timedelta(days=lead)
+            final_day = stay - timedelta(days=1)
+            sugg = [s for s in generate_for_hotel(db, hotel, stay, stay, as_of=as_of, persist=False, coefs=coefs, weights=weights,
+                                                    category=category, own_sales=False) if s.room_type_id == rt.id]
+            if not sugg:
+                continue
+            s = sugg[0]
+            final = category_price_by_hotel(db, comp_ids, category, stay, stay, as_of=final_day)
+            final_prices = [final.get(c, {}).get(stay).price_eur for c in comp_ids
+                            if final.get(c, {}).get(stay) and final.get(c, {}).get(stay).price_eur]
+            if not final_prices:
+                continue
+            if s.rationale.get("comp_median") is None:
+                continue  # öneri anında rakip fiyatı yoktu: piyasa kıyası yapılamaz
+            # Hedef: rakiplerin konaklamadan bir gün önceki fiyatı, otelin öneri günü bilinen olağan farkıyla
+            lo, hi = as_of - timedelta(days=WINDOW_BACK), stay + timedelta(days=WINDOW_AHEAD)
+            own_series = {d: o.price_eur for (_, d), o in latest_observations(db, [rt.id], lo, hi, as_of).items() if o.price_eur}
+            rivals = {c: {d: o.price_eur for d, o in v.items() if o.price_eur}
+                      for c, v in category_price_by_hotel(db, comp_ids, category, lo, hi, as_of).items()}
+            tonight = {c: final[c][stay].price_eur for c in comp_ids if final.get(c, {}).get(stay) and final[c][stay].price_eur}
+            level = market_level(own_series, rivals, stay, tonight=tonight)
+            m_asof = s.rationale["anchor_price"]
+            pi = m_asof / s.rationale["comp_median"]
+            m_final = level.price if level else statistics.median(final_prices) * pi
+            own_asof = latest_observations(db, [rt.id], stay, stay, as_of).get((rt.id, stay))
+            own_final = latest_observations(db, [rt.id], stay, stay, final_day).get((rt.id, stay))
+            sell = None
+            if own_asof and own_final and own_asof.available:
+                sell = max(0.0, (own_asof.available - (own_final.available or 0)) / own_asof.available)
+            rows.append({
+                "stay_date": stay.isoformat(),
+                "suggested": float(s.suggested_price),
+                "floor": float(s.price_floor),
+                "ceiling": float(s.price_ceiling),
+                "market_asof": round(m_asof, 2),
+                "market_final": round(m_final, 2),
+                "own_final": own_final.price_eur if own_final else None,
+                "demand": s.rationale["demand_score"],
+                "sell_through": round(sell, 3) if sell is not None else None,
+            })
     if not rows:
         return {"rows": [], "summary": None, "category": category, "lead": lead}
 

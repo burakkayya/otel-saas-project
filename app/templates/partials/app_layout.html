@@ -22,7 +22,6 @@
 {% endif %}
 {% set here = namespace(tabs=[], label="") %}
 {% for ic, label, tabs in nav %}{% if active in tabs|map(attribute=0)|list %}{% set here.tabs = tabs %}{% set here.label = label %}{% endif %}{% endfor %}
-{% set width = self.content_class()|trim %}
 <div class="app">
   <div class="top">
     {% if impersonating %}
@@ -56,7 +55,7 @@
   {% set near = hotel and not admin and map_covers(hotel.lat, hotel.lng) %}
   <div class="head-band {% block head_class %}{% endblock %}">
     {% if 'plain' not in self.head_class() %}<div class="head-map" aria-hidden="true"><img src="{{ '/panel/harita.svg?v=' ~ hotel.lat ~ ',' ~ hotel.lng if near else '/harita/ulke-cizgi.svg?v=2' }}" alt="">{% if near %}<i></i>{% endif %}</div>{% endif %}
-    <div class="page-head {{ width }}">
+    <div class="page-head">
       <div class="title"><h1>{% block page_title %}{% endblock %}</h1>{% block crumbs %}{% endblock %}</div>
       <div class="actions">{% block top_actions %}{% endblock %}</div>
       {% if here.tabs|length > 1 %}
@@ -76,5 +75,5 @@
 {% endblock %}
 {% block scripts %}
 <script src="/static/vendor/chart.umd.min.js?v=4" defer></script>
-<script src="/static/js/charts.js?v=8" defer></script>
+<script src="/static/js/charts.js?v=9" defer></script>
 {% endblock %}

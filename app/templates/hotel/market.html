@@ -1,7 +1,6 @@
 {% extends "partials/app_layout.html" %}
 {% block title %}Rakip fiyatları{% endblock %}
 {% block page_title %}Rakip fiyatları{% endblock %}
-{% block content_class %}wide{% endblock %}
 {% block top_actions %}{% call ui.menu() %}<a href="/panel/raporlar/pazar.csv?kategori={{ cat }}&gun={{ gun }}">{{ ui.icon('download') }}CSV indir</a>{% endcall %}{% endblock %}
 {% block content %}
 <div class="toolbar">

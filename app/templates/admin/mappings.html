@@ -2,7 +2,6 @@
 {% block title %}Oda eşlemeleri{% endblock %}
 {% block page_title %}Oda eşlemeleri{% endblock %}
 {% block crumbs %}<div class="crumbs">Güveni %{{ (threshold * 100)|int }}'in altındaki eşlemeler incelemeye düşer.</div>{% endblock %}
-{% block content_class %}wide{% endblock %}
 {% block content %}
 {% set own_f = [('rule', 'Kelime sözlüğü'), ('llm', 'Dil modeli'), ('manual', 'Elle')] %}
 <div class="toolbar"><div class="seg" role="group" aria-label="Görünüm">
@@ -19,7 +18,7 @@
   <div class="panel-body flush"><div class="table-wrap"><table class="data">
     <thead><tr><th><input type="checkbox" data-check-all=".bulk-id" aria-label="Tümünü seç"></th><th>Oda adı</th><th>Otel</th><th>Kategori</th><th>Eşleyen</th><th class="num">Güven</th><th>Düzelt</th></tr></thead>
     <tbody>{% for rt in rows %}
-      <tr><td><input type="checkbox" class="bulk-id" name="ids" value="{{ rt.id }}" form="bulk" aria-label="Seç"></td><td><b>{{ rt.raw_name }}</b></td><td class="small">{{ rt.hotel.name }}</td><td>{{ CATEGORY_LABELS.get(rt.category) }}</td><td>{{ ui.mapped_badge(rt.mapped_by) }}</td>
+      <tr><td><input type="checkbox" class="bulk-id" name="ids" value="{{ rt.id }}" form="bulk" aria-label="Seç"></td><td class="cell-name"><b>{{ rt.raw_name }}</b></td><td class="small cell-name">{{ rt.hotel.name }}</td><td>{{ CATEGORY_LABELS.get(rt.category) }}</td><td>{{ ui.mapped_badge(rt.mapped_by) }}</td>
         <td class="num"><span class="badge {{ 'good' if rt.confidence|float >= threshold else 'warn' }}">{{ (rt.confidence|float * 100)|round|int }}</span></td>
         <td><form method="post" action="/admin/oda-eslemeleri/{{ rt.id }}" class="row" style="gap:6px;flex-wrap:nowrap">{{ ui.csrf() }}<input type="hidden" name="filtre" value="{{ filtre }}">
           <select name="category" class="input-sm" aria-label="Kategori">{% for k, v in CATEGORY_LABELS.items() %}<option value="{{ k }}" {{ 'selected' if k == rt.category }}>{{ v }}</option>{% endfor %}</select><button class="btn sm" type="submit">Kaydet</button></form></td></tr>

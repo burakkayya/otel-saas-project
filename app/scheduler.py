@@ -20,6 +20,7 @@ TZ = "Europe/Istanbul"
 SCHEDULE = [
     ("daily_pipeline", CronTrigger(hour=5, minute=30, timezone=TZ)),
     ("demand_refresh", CronTrigger(hour="*/6", minute=10, timezone=TZ)),
+    ("ical_sync", CronTrigger(minute=40, timezone=TZ)),
     ("uptake", CronTrigger(hour=14, minute=0, timezone=TZ)),
     ("roi_did", CronTrigger(day_of_week="mon", hour=7, minute=0, timezone=TZ)),
     ("backtest", CronTrigger(day_of_week="mon", hour=7, minute=30, timezone=TZ)),
@@ -28,6 +29,7 @@ SCHEDULE = [
 SCHEDULE_LABELS = {
     "daily_pipeline": "Her gün 05:30",
     "demand_refresh": "6 saatte bir",
+    "ical_sync": "Saatte bir",
     "uptake": "Her gün 14:00",
     "roi_did": "Pazartesi 07:00",
     "backtest": "Pazartesi 07:30",
