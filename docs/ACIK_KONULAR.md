@@ -91,6 +91,13 @@ denetimi kapatıldı.
 | 4b.7 | Tablo semantiği | O | Kısmen: pazar ızgarası ve paket karşılaştırmasında satır başlıkları `th scope`, ızgarada `caption` var. Diğer tablolarda yok. |
 | 4b.8 | Giriş ekranındaki demo hesap kutusu | O | Yönetici e-postasını herkese gösteriyor. Yalnızca demo modda göründüğü için kabul edildi; canlıya geçişte kaldırılmalı. |
 
+## 4c. Telefon uygulaması (ayrıntı: `mobile/README.md`)
+
+- **Mağazaya çıkış:** https ile yayında bir alan adı, Google Play ve Apple Developer hesapları, imza anahtarları ve inceleme için deneme hesabı gerekiyor. Uygulama kimliği `com.otelradar.app`; ilk yüklemeden sonra değiştirilemez.
+- **Anlık bildirim:** şimdilik telefonun kendi günlük hatırlatması var. Sunucudan bildirim için Firebase ve Apple anahtarları gerekir.
+- **Apple incelemesi:** siteyi gösteren uygulamalar "yetersiz işlev" gerekçesiyle reddedilebilir (madde 4.2). Hatırlatma, paylaşım ve çevrimdışı ekranı bunun için var; anlık bildirim eklemek kabul olasılığını artırır.
+- **Sürüm:** Capacitor 9, Node 24 ve Xcode 27 istiyor; Apple yeni Xcode'u zorunlu tuttuğunda geçilecek.
+
 ## 5. Doküman yol haritasına göre durum
 
 - **Faz 1 (MVP):** veri katmanı, compset, oda eşleme, fiyat önerisi v1, panel, backtest raporu: **tamam** (demo veriyle).

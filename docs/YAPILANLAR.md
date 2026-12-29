@@ -779,3 +779,21 @@ Ayar yapılan 64 denemede (2600-2603) kaybeden 10 → 5, en kötüsü −%13,4 �
 Denenip bırakılan: otelci ortalama doluluğunu yazdığında da aynı kısmayı uygulamak (yeni 64 denemede kaybeden 1 → 2, kâr %4,9 → %4,6); ucuz otelin pazar ucuzlayınca daha az inmesi (kaybeden 1 → 3).
 
 **Oynak şehirde dolan rakipler** (`market_level`). Dolan rakip artık "pahalanıyor" diyen bir oy sayılır. Gerçek Beyoğlu fiyatları, beş rakip dolu ve kalanlar %50 pahalı: "koruyun" %21 → %8, %25'ten çok sapan öneri %26 → %14. Diğer on durum değişmedi.
+
+## 35. iOS ve Android uygulaması (30 Aralık 2026)
+
+`mobile/`: iki telefon için tek kabuk (Capacitor 8). Sitenin ekranlarını açar; ayrı arayüz ya da API yoktur. Ayrıntı ve komutlar `mobile/README.md` içinde.
+
+- **Uygulamaya özel:** 30 günlük oturum (sitede 12 saat), günlük hatırlatma, CSV'nin paylaşım penceresiyle açılması, bağlantı yok ekranı, geri tuşu ve kenardan kaydırma.
+- **Uygulamada yok:** kayıt, paket ve fiyat ekranları. Mağazalar uygulama dışı satın almaya yönlendirmeyi kabul etmez.
+- **Güvenlik (site için de geçerli):** oturum parolanın özetine bağlandı; parola değişince öbür cihazlardaki oturumlar kapanır.
+- **Test:** `mobile/test/android.mjs` öykünücüde, `mobile/test/ios/OtelRadarTest.swift` GitHub Actions'taki iPhone benzeticisinde baştan sona dener.
+
+Android testinin yakaladığı ve düzeltilen kusurlar:
+
+| Kusur | Çözüm |
+|---|---|
+| Yanlış parolada çevrimdışı ekranı açılırdı (Capacitor her hata yanıtını bağlantı hatası sayıyor) | Yalnız sunucuya ulaşılamayınca açılır |
+| Hatırlatma, otelciyi "Alarmlar" sistem iznine gönderiyordu | Yaklaşık saatli bildirim; bu izin hiç istenmiyor |
+| Bağlantı gelince çevrimdışı ekranı kapanmıyordu | Site adresi derlemede ekranın içine yazılıyor |
+| Çıkıştan hemen sonra kapatılan uygulama oturumla açılıyordu | Çerez her sayfada diske yazılıyor |

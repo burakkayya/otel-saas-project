@@ -22,7 +22,7 @@ from app.security import (
 from app.services import mail
 from app.services.onboarding import complete_registration, find_candidates, first_scan, search_source
 from app.services.regions import ALL_PROVINCES, SCAN_CITIES
-from app.web import audit, csrf_protect, current_user, redirect, render
+from app.web import audit, csrf_protect, current_user, redirect, render, sign_in
 
 router = APIRouter()
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -60,7 +60,7 @@ def login(request: Request, email: str = Form(...), password: str = Form(...), n
                       error="E-posta veya parola hatalı.")
     login_limiter.reset(key)
     request.session.clear()
-    request.session["user_id"] = user.id
+    sign_in(request, user)
     user.last_login_at = utcnow()
     audit(db, request, user, "login", "user", user.id)
     db.commit()
@@ -170,7 +170,7 @@ def complete(request: Request, background: BackgroundTasks, hotel_choice: str = 
     if not settings.is_demo:
         background.add_task(first_scan, hotel.id)
     request.session.clear()
-    request.session["user_id"] = user.id
+    sign_in(request, user)
     return redirect("/panel/hos-geldiniz", request, f"Hesabınız oluşturuldu. {settings.trial_days} günlük deneme süreniz başladı!")
 
 

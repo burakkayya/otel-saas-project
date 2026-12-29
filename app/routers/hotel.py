@@ -45,7 +45,7 @@ from app.services.pipeline import ensure_hotel_settings, get_setting
 from app.services.pricing import STRATEGY_LABEL, generate_for_hotel
 from app.services.seasonality import MONTHS_TR, monthly_coefficients
 from app.services.uptake import uptake_stats
-from app.web import HotelContext, audit, csrf_protect, redirect, render, require_hotel, unread_count
+from app.web import HotelContext, audit, csrf_protect, redirect, render, require_hotel, sign_in, unread_count
 
 router = APIRouter(prefix="/panel")
 MAP_SIZE = {"cizgi": (1100, 260), "gun": (1400, 900)}
@@ -657,6 +657,7 @@ def account_save(request: Request, full_name: str = Form(...), current_password:
     hc.user.full_name = full_name.strip()
     if new_password:
         hc.user.password_hash = hash_password(new_password)
+        sign_in(request, hc.user)
         audit(db, request, hc.user, "password_changed", "user", hc.user.id)
     db.commit()
     return redirect("/panel/hesap", request, "Hesap bilgileriniz güncellendi.")
