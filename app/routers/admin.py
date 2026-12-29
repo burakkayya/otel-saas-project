@@ -611,17 +611,18 @@ def system(request: Request, user: User = Depends(require_admin), db: Session = 
         counts[model_cls.__tablename__] = db.execute(select(func.count()).select_from(model_cls)).scalar()
     return render(request, "admin/system.html", **actx(
         user, "system", counts=counts, provinces=active_provinces(db), keys=settings.configured_keys(), scan_scope=get_setting(db, "scan_scope", DEFAULT_SCAN_SCOPE),
-        horizon=get_setting(db, "horizon_days", settings.horizon_days),
+        horizon=get_setting(db, "horizon_days", settings.horizon_days), second_look=get_setting(db, "second_look", False),
         db_kind="PostgreSQL" if not settings.is_sqlite else "SQLite"))
 
 
 @router.post("/sistem", dependencies=[Depends(csrf_protect)])
-def system_save(request: Request, scan_scope: str = Form(...), horizon_days: int = Form(...),
+def system_save(request: Request, scan_scope: str = Form(...), horizon_days: int = Form(...), second_look: str = Form(""),
                 user: User = Depends(require_admin), db: Session = Depends(get_db)):
     if scan_scope not in ("all", "compset") or not 7 <= horizon_days <= 180:
         return redirect("/admin/sistem", request, "Geçersiz değer.", "error")
     set_setting(db, "scan_scope", scan_scope)
     set_setting(db, "horizon_days", horizon_days)
-    audit(db, request, user, "system_settings", "system", None, {"scan_scope": scan_scope, "horizon": horizon_days})
+    set_setting(db, "second_look", bool(second_look))
+    audit(db, request, user, "system_settings", "system", None, {"scan_scope": scan_scope, "horizon": horizon_days, "second_look": bool(second_look)})
     db.commit()
     return redirect("/admin/sistem", request, "Sistem ayarları kaydedildi.")

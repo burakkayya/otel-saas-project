@@ -373,7 +373,7 @@ LiteAPI ve Travelpayouts kaldırıldı.
 | DataForSEO Google Trends | Kaynak pazarlardan arama ilgisi, haftalık | 28 Aralık: canlı çalıştı (TR, DE) |
 | SerpApi Google Flights | Uçuş fiyat baskısı, haftalık, ayda en çok 240 istek | 28 Aralık: canlı çalıştı |
 | Google Places / ECB | Konum / kur | Çalışıyor |
-| PredictHQ | Etkinlik | Kapalı (`PREDICTHQ_ENABLED=false`); aboneliği bitmiş |
+| SerpApi | Etkinlik | İl başına haftada 3 sorgu (§34); PredictHQ çıkarıldı |
 | Otelin iCal takvimi | Kendi doluluğu, takvimdeki karşılık (tahmini), saatlik | Anahtar gerekmez |
 | SMTP | Parola sıfırlama e-postası | SMTP hesabı girilmeli |
 
@@ -420,7 +420,7 @@ Bu ölçüm motorun yanlış fiyatı bulduğunu gösterir; geliri artırdığın
 - Tarama varsayılanı yalnız aboneler ve rakipleri. Yeni abonenin rakipleri taramadan önce kurulur; ilk gün öneri çıkar.
 - Rakip sayısı 5 yerine en çok 8 (paketin sınırı içinde). Fiyat bandı rakip seçiminde daha ağır; liste aramasıyla gelen tek
   gecelik fiyat da kullanılır. Otel listesi haftada bir çekilir.
-- PredictHQ `PREDICTHQ_ENABLED` ile kapalı. DataForSEO isteklerinde 90 saniyelik süre gerçekten uygulanıyor.
+- DataForSEO isteklerinde 90 saniyelik süre gerçekten uygulanıyor.
 - Gerçek veriyle uçtan uca deneme: bir otel, 8 rakip, 61 öneri; geçici veritabanında, yaklaşık 0,02 $ ve 4 SerpApi isteği.
 - Gerileme testi: `tests/unit/test_market_decisions.py`, adları çıkarılmış gerçek fiyatlarla.
 
@@ -683,3 +683,99 @@ Gerçek yılbaşı verisinde (Beyoğlu, 8 rakip) 30 Aralık önerisi 82 €'dan 
 olağan 56 gecenin önerisi değişmedi.
 
 **Sınır.** Fiyatlar günde bir okunur; gün içinde başlayan yoğunluk ertesi sabah görülür. Rakip fiyatı yanlışlıkla yükseltilirse tek otel yetmez, en az üç rakip gerekir.
+
+## 32. Senaryo denetimi (29 Aralık 2026)
+
+Yanlış önerileri kullanıcıdan önce yakalamak için dört ayrı sınama kuruldu: doğru cevabı baştan yazılı 105 senaryo, önerinin her gün uygulandığı ardışık günler,
+rastgele girdilerle kural sınaması, gerçek Beyoğlu ve Bodrum fiyatlarının bozulması. İlk üçü kalıcı testtir (`tests/sim/senaryolar.py`, `tests/integration/test_scenarios.py`);
+bütün senaryolar ve hâlâ zayıf olduğumuz yerler: `docs/SENARYOLAR.md`. **Yeni bir yanlış öneri görülünce önce senaryosu eklenir, sonra motor düzeltilir.**
+
+Önceki motorda 105 durumun 15'i yanlıştı, şimdi hiçbiri değil (4'ü yavaş). Bulunan ve düzeltilenler:
+
+- **Pazarın topluca kayması görülmüyordu** (sezon, fuar, kur): kıyas yalnız komşu gecelerle yapıldığından herkes birden %30 pahalanınca "fiyatınız yerinde" deniyordu. Otel o dönemin
+  fiyatını hiç değiştirmediyse kıyas, 7-56 gün önce *geceye benzer süre kala* görülen fiyatlardan kurulur (son dakika indirimi kayma sanılmaz). Fiyatını bilerek değiştirmiş otelin farkına dokunulmaz.
+- **Rakiplerinden zaten pahalı otel** pazarla aynı oranda pahalanmaz: kaymanın %25-100'ü, tek gecede %50-100'ü izlenir.
+- **Yanlış girilmiş fiyat** (10 € ya da 1000 €): adım adım değil, bir kerede ve adı konarak düzeltilir. Otelin kendi alışılmış fiyatına dönüş de adıma bölünmez (son 3 gün hariç).
+- **Zaten doğru fiyattaki otele indirim** deniyordu: fiyat, temkinli hesap ile tam hesabın arasındaysa korunur.
+- **Ucuz odası dolan otelin** Google'da görünen üst oda fiyatı "pahalısınız" sayılıyordu; oranı bilinen oda tanınır.
+- **En az kalış şartı:** her cumartesi fiyat vermeyen rakip dolmuş sayılmaz (`unusual_gone`). Dolan rakiplerin etkisi basamaklı değil sürekli; tek kalan rakibin aşırı fiyatı en çok %60 zam söyler.
+- **Hafta sonunu bilerek ayrı fiyatlayan otel** her hafta sonu indirim önerisi almaz.
+- **Üst fiyat sınırı** bazı girdilerde aşılıyordu; otelin sınırı artık her hesaptan önce gelir. "Agresif" stratejisi artık gerçekten fark ediyor. 34 €'nun altında öneri yarım avroluk.
+
+**Benzetim** (kurallar seçilirken hiç bakılmamış oteller; takvimsiz 72, takvimli 30 deneme, 84 gün):
+
+| Takvimsiz otel, kâr artışı | Eski | Yeni |
+|---|---|---|
+| Olağan sezon | %0,0 | %0,0 |
+| Otel bütün sezon tek fiyat | %0,4 | %2,7 |
+| Pazar topluca pahalandı | %0,3 | %1,4 |
+| Pazar topluca ucuzladı | %0,4 | %2,7 |
+| Rakipler son dakikada kırıyor | −%0,1 | %0,0 |
+| Ani yoğunluk | %0,5 | %0,4 |
+| **Hepsi** | **%0,2** | **%1,2** |
+| %1'den çok kaybeden, en kötüsü | 3, %2,1 | 5, %2,4 |
+
+Takvimi bağlı otelde %8,7 → %8,9; %1'den çok kaybeden 0 → 1 (%1,1). §31'deki takvimsiz sayılar doluluğu biliyormuş gibi hesaplanmıştı; burada motor canlıdaki gibi doluluğu görmez, bu yüzden düşüktür.
+
+**Denenip bırakılanlar:** belirsizliği hesabın kendi hatasından ölçmek (kâr aynı, gereksiz değişiklik arttı); yoğun gecede kısmayı bütün pahalı otellere uygulamak (gerçek Bodrum verisinde zam geride kaldı).
+
+## 33. Dört zayıf nokta (29 Aralık 2026, motor v5.3)
+
+§32'nin sonunda açık kalan dört durum ele alındı.
+
+**1. Takvimsiz ve pahalı otel** (`blind_level.py`, `guest_scores.py`). Üç dolaylı işaret, ek istek gerektirmez:
+- Otel Google'da ne sıklıkta satışta görünmüyor. Son 35 gecenin beşte birinden çoğunda doluysa fiyat düzeyi en çok %15 yükselir. Üst üste on gece kapalı dönem ve her hafta kapalı gün sayılmaz.
+- Neredeyse hiç dolmuyor **ve** aynı ilçede yıldızı, misafir puanı, yorum sayısı benzeyen otellerden belirgin pahalıysa düzey en çok %25 iner. Puan haftalık listeyle zaten geliyordu, atılıyordu.
+  Kaba bir ölçüdür (gerçek veride log hata: Beyoğlu 0,33, Antalya 0,40, Bodrum 0,66), bu yüzden tek başına fiyat değiştirmez. En az 12 puanlı otel gerekir.
+- Otelci isterse tek sayı yazar: "Son 30 gecede ortalama kaç odanız doluydu?" (45 gün geçerli). %55'in altındaysa zammın yarısı istenir ve indirim daha erken gelir.
+
+| Takvimsiz otel, kâr artışı | Önceki | Şimdi | Ortalama yazılırsa |
+|---|---|---|---|
+| Olağan sezon | %0,4 | %3,1 | %3,3 |
+| Bütün sezon tek fiyat | %0,9 | %2,7 | %3,4 |
+| Pazar topluca pahalandı | %2,7 | %3,7 | %3,7 |
+| Pazar topluca ucuzladı | %5,6 | %9,2 | %11,1 |
+| **Hepsi** | **%2,4** | **%4,7** | **%5,4** |
+| Değerinin %30 üstündeki otel | %1,4 | %7,5 | %9,1 |
+| %1'den çok kaybeden, en kötüsü | 6, %3,4 | 7, %7,0 | 3, %3,1 |
+
+64'er deneme, 84 gün, ayar yapılırken hiç bakılmamış oteller (tohum 2400-2403; değerinin %20 altı, doğrusu, %15 ve %30 üstü). §32'deki tabloyla doğrudan kıyaslanmaz: orada %30 pahalı otel yoktu.
+Misafir puanının hatası benzetimde Beyoğlu'ndaki gibi alındı; puanın fiyatı daha kötü açıkladığı yerde (Bodrum) kazanç daha az olur.
+
+**2. Oynak şehir** (`market_level.AGREE`). Tek rakibin ±%20'si Beyoğlu'nda olağandır ama en az %90'ı aynı yöne kaymışsa bu rastlantı değildir; o zaman otele özgü oynama belirsizliğe katılmaz.
+Gerçek Beyoğlu fiyatları: rakipler %50 pahalanınca "koruyun" denen gece %14 → %6, %30 ucuzlayınca %25 → %9. Bozulmamış gecelerde öneri değişmedi. Açık kalan: beş rakip dolmuş, kalanlar %50 pahalıysa hâlâ %21.
+
+**3. İlk hafta** (`EARLY_LOOKS`, `SETTLED`). Pazarın topluca ucuzladığı artık bir haftalık geçmiş beklenmeden görülür: o durumda ilk 28 günün kârı %0,0 → %3,5 (24 deneme, tohum 2000-2007).
+Zam bilerek bir hafta bekletilir: 30 yeni otelde hemen istemek ortalamaya yalnız %0,2 ekledi ama %1'den çok kaybeden oteli 2'den 6'ya çıkardı.
+
+**4. Gün içi yoğunluk.** Takvimi bağlı otelde saatlik eşitlemede bir gecenin doluluğu %15 birden artarsa öneri hemen yenilenir ve haber verilir (ücretsiz). Rakipler için 14:30'da ilçe başına tek istekle bu geceye
+bir daha bakılır (`second_look`); yönetim panelinde açılır, **varsayılan kapalıdır**. Yaklaşık 0,36 $/ay/ilçe, aynı ilçedeki aboneler paylaşır. Canlı veriyle henüz denenmedi.
+
+Ayrıca bu gecesi dolan otel eskiden "veri yok" sayılıyordu; artık dolu diye kaydedilir (fiyat takvimi en çok 3 gün geç başlıyorsa).
+
+**Denenip bırakılan:** otelcinin haftada yedi sayı girmesi ve bunlardan takvimdeki gibi talep modeli kurulması. İlk 60 denemede %6,6 kazandırıyor görünüyordu; yeni otellerde %0,9'a düştü,
+üç otelden birine kaybettirdi (en kötü −%19). Gelecek gecelerin satışı görülmeden fiyat duyarlılığı öğrenilemiyor. Sınırlandırma denemeleri (konum, gece payı, zam tavanı) sonucu değiştirmedi.
+
+## 34. Şehrin etkinlikleri ve kalan kayıplar (30 Aralık 2026, motor v5.4)
+
+**Etkinlikler** (`providers/google_events.py`, `demand.refresh_events`). PredictHQ çıkarıldı. İstenen iki uç nokta canlı denendi, ikisi de kapalı: DataForSEO `google/events` 50304 "temporarily unavailable"
+(15 Eylül 2026'da kaldırıldığını duyurdu), SerpApi `google_events` boş dönüyor (Ağustos 2026'da kaldırdı). İkisinin de nedeni Google'ın etkinlik sayfasını kapatması. Etkinlikler artık aynı SerpApi anahtarıyla olağan aramadan okunuyor:
+- İl başına haftada 3 sorgu: bu ay ve gelecek ay için etkinlik kutusu, bir de fuar/festival/kongre takvimi sayfalarının özetleri. Ayda il başına yaklaşık 13 istek, var olan ücretsiz kotadan. Ayın son 20 isteğine dokunulmaz.
+- Liste `events` tablosunda durur, `events_read:{il}` bir hafta yeniden sorulmasını önler; ildeki bütün oteller aynı kaydı kullanır. Kaynak düşerse eski liste kalır, ertesi gün yeniden denenir. Elle eklenen etkinliğe dokunulmaz.
+- Tarih gecelerle eşleşir; büyük etkinliğin adı gerekçede geçer: "…; bu tarihte şehirde ANFAŞ Food Product ve Hotel Equipment fuarları var". Başka ilçedeyse ilçesi yazılır. "İndir" diyen önerinin başlığına eklenmez, ayrıntı metninde kalır.
+- Büyük sayılan: birden çok gün süren fuar, festival, kongre, spor organizasyonu; büyükşehir dışında arena, stat ve antik tiyatro konseri. Tek konser küçük etkidir, lig maçı ve kurs büyük sayılmaz.
+- Webden okunan bilgi kesin değildir: etkisi 45'i geçmez, aynı geceye düşenler toplanmaz. "Özel gece" eşiği 50 olduğu için tek başına indirimi durduramaz.
+
+**Takvimsiz otelde sakinlik** (`blind_level.QUIET_RISE`). Son 35 gecede hiç "dolu" görünmeyen otelde sıradan gecenin zammının dörtte biri istenir; pay, gecelerinin %12'si dolan otelde tama çıkar. Bölgenin yoğun gecesinde
+(pazar o geceye özgü %30 yukarıda ya da olağandan üç fazla rakip dolmuş) zam kısılmaz.
+
+| Takvimsiz otel, hiç bakılmamış 128 deneme (tohum 2700-2707) | v5.3 | v5.4 |
+|---|---|---|
+| Kâr artışı | %7,9 | %7,8 |
+| %1'den çok kaybeden | 9 | 6 |
+| En kötü sonuç | −%7,0 | −%3,8 |
+
+Ayar yapılan 64 denemede (2600-2603) kaybeden 10 → 5, en kötüsü −%13,4 → −%7,0. Takvimli otelde sonuç değişmedi (32 deneme, %13,8).
+Denenip bırakılan: otelci ortalama doluluğunu yazdığında da aynı kısmayı uygulamak (yeni 64 denemede kaybeden 1 → 2, kâr %4,9 → %4,6); ucuz otelin pazar ucuzlayınca daha az inmesi (kaybeden 1 → 3).
+
+**Oynak şehirde dolan rakipler** (`market_level`). Dolan rakip artık "pahalanıyor" diyen bir oy sayılır. Gerçek Beyoğlu fiyatları, beş rakip dolu ve kalanlar %50 pahalı: "koruyun" %21 → %8, %25'ten çok sapan öneri %26 → %14. Diğer on durum değişmedi.

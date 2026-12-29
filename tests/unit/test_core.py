@@ -127,5 +127,5 @@ def test_usage_tracker_counts_demo_calls():
 
 
 def test_unit_economics_serpapi_stays_within_free_plan():
-    assert estimate_monthly_requests(EconomicsInput(provinces=2, subscribers=1, compset_size=8, overlap_pct=0))["serpapi"] == 73  # 34 uçuş + 9 otel × 4,3
+    assert estimate_monthly_requests(EconomicsInput(provinces=2, subscribers=1, compset_size=8, overlap_pct=0))["serpapi"] == 99  # 34 uçuş + 26 etkinlik + 9 otel × 4,3
     assert estimate_monthly_requests(EconomicsInput(provinces=81))["serpapi"] == 240

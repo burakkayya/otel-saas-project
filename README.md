@@ -82,7 +82,7 @@ app/
   web.py             şablon motoru, Türkçe biçimlendirme, yetki, CSRF
   routers/           public, auth, hotel (/panel), admin (/admin), api (/api/v1)
   services/
-    providers/       demo (sentetik) ve live (DataForSEO, SerpApi, Google Places, ECB; PredictHQ kapalı) istemcileri
+    providers/       demo (sentetik) ve live (DataForSEO, SerpApi, Google Places, ECB) istemcileri
     room_mapping.py  kural sözlüğü + (yalnızca belirsizler için) LLM
     compset.py       mesafe/yıldız/oda tipi/fiyat bandı puanlaması, elle ekleme, geri bildirim
     seasonality.py   aylık katsayı (gözlem + bölgesel ön bilgi)

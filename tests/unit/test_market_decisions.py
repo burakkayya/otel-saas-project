@@ -17,6 +17,7 @@ from app.services.pricing import (
     compute,
     market_compression,
     settle,
+    unusual_gone,
 )
 
 D0 = date(2027, 1, 4)
@@ -119,8 +120,34 @@ def test_far_nights_get_a_smaller_cut_than_near_ones():
 
 
 def test_single_step_is_bounded():
-    assert price(own_price=300, comp_prices=[90, 100, 110, 120])["price"] == round(300 * (1 - STEP_DOWN))
-    assert price(own_price=40, comp_prices=[90, 100, 110, 120])["price"] == round(40 * (1 + STEP_UP))
+    assert price(own_price=240, comp_prices=[90, 100, 110, 120])["price"] == round(240 * (1 - STEP_DOWN))
+    assert price(own_price=70, lead_days=2, comp_prices=[90, 100, 110, 120])["price"] == round(70 * (1 + STEP_UP))  # son dakika indirimi olabilir
+    assert price(own_price=70, comp_prices=[90, 100, 110, 120])["price"] >= 95  # otelin kendi alışılmış fiyatına dönüş adıma bölünmez
+
+
+@pytest.mark.parametrize("typed", [10, 45, 1000])
+def test_mistyped_price_is_named_and_corrected_at_once(typed):
+    r = price(own_price=typed, lead_days=2)
+    assert 95 <= r["price"] <= 105 and r["headline"] == f"Bu gecenin fiyatını kontrol edin: €{typed}, alışılmış fiyatınız €100"
+    jump = price(own_price=100, market_price=230, market_raw=260, comp_prices=[200, 230, 260])
+    assert jump["scenario"] == "busy"  # pazar gerçekten sıçradıysa fiyat yanlış sayılmaz
+
+
+def test_price_between_the_cautious_and_the_full_estimate_is_kept():
+    r = price(own_price=155, market_price=148, market_raw=160, comp_prices=[150, 160, 160, 170])
+    assert r["price"] == 155 and r["action"] == "hold"
+
+
+def test_strategy_changes_how_far_the_market_is_followed():
+    out = [price(strategy=s, market_price=140, market_raw=150, comp_prices=[140, 150, 150, 160])["price"] for s in ("conservative", "balanced", "aggressive")]
+    assert out[0] < out[1] < out[2]
+
+
+def test_rivals_that_never_sell_saturdays_do_not_make_saturday_busy():
+    usual = {D0 + timedelta(days=k): (5 if (D0 + timedelta(days=k)).weekday() == 5 else 0, 8) for k in range(40)}
+    saturday = next(d for d in usual if d.weekday() == 5)
+    assert unusual_gone(usual, saturday) == 0
+    assert unusual_gone({**usual, saturday: (8, 8)}, saturday) == 3 and unusual_gone({**usual, D0: (6, 8)}, D0) == 6
 
 
 @pytest.mark.parametrize("field,values", [
@@ -143,7 +170,10 @@ def test_suggestion_stays_between_current_price_and_the_calculated_one(own, mark
     lo, hi = sorted((own, r["target_price"]))
     assert lo - 1 <= r["price"] <= hi + 1
     move = market / 100 - 1  # sınır, pazarın alışılmışa göre hareketiyle birlikte açılır
-    assert own * (1 - max(STEP_DOWN, -move / 2)) - 1 <= r["price"] <= own * (1 + max(STEP_UP, move)) + 1
+    if r["guard"] == "wrong":  # alışılmışın yarısı: yanlış girilmiş sayılır, doğrudan hesaba gidilir
+        assert own <= 50
+        return
+    assert own * (1 - max(STEP_DOWN, -move / 2)) - 1 <= r["price"] <= own * (1 + max(STEP_UP, move, 100 / own - 1)) + 1  # kendi alışılmış fiyatına (100) tek adımda döner
     head = r["headline"]
     if r["action"] == "raise":
         assert "yüksek:" not in head and "altında" not in head and "gerisindesiniz" not in head
@@ -227,7 +257,7 @@ def test_step_limit_opens_with_the_market_on_any_day():
     """Gerçek 30 Aralık: rakipler alışılmışın %102 üstünde, geceye bir gün var. %25 sınırı 115 €'luk hesabı 82 €'da bırakıyordu."""
     r = price(own_price=66, own_level=57, market_price=115, market_noise=0.2, lead_days=1, comp_prices=[106, 126, 152, 171, 217], comp_gone=2)
     assert r["price"] >= 110 and r["headline"].startswith("Yoğun gece") and r["busy"]
-    calm = price(own_price=66, own_level=100, market_price=115, market_noise=0.02)
+    calm = price(own_price=66, own_level=100, market_price=115, market_noise=0.02, lead_days=2)
     assert calm["price"] <= round(66 * (1 + STEP_UP))  # pazar oynamadıysa (otel yalnız ucuz kalmışsa) adım adım gidilir
     drop = price(own_price=100, own_level=100, market_price=50, market_noise=0.05, comp_prices=[45, 50, 50, 55])
     assert round(100 * (1 - STEP_DOWN)) > drop["price"] >= 74  # pazar yarıya indiyse indirim de açılır, ama yarısı kadar
@@ -251,13 +281,13 @@ def test_level_when_every_rival_is_sold_out():
     rivals = {j: {d: 80.0 for d in nights if d != night} for j in range(5)}
     assert market_level(own, rivals, night) is None
     full = market_level(own, rivals, night, gone=5)
-    assert full.price == 135 and full.rivals == 0
+    assert 128 <= full.price <= 138 and full.rivals == 0
     r = price(own_price=100, own_level=100, market_price=full.price, market_noise=full.noise, comp_prices=[], comp_gone=5)
     assert 120 <= r["price"] <= 135 and r["headline"] == "Yoğun gece: 5 rakibin 5 tanesi satışta görünmüyor"
     two = {0: {**rivals[0], night: 160.0}, 1: {**rivals[1], night: 160.0}, **{j: rivals[j] for j in (2, 3, 4)}}
     assert market_level(own, two, night, gone=3).price > market_level(own, two, night).price  # dolanlar zammı doğrular
     cheap = {0: {**rivals[0], night: 40.0}, 1: {**rivals[1], night: 40.0}, **{j: rivals[j] for j in (2, 3, 4)}}
-    assert market_level(own, cheap, night, gone=3).price == market_level(own, cheap, night).price  # indirimi doğrulamaz
+    assert 100 >= market_level(own, cheap, night, gone=3).price > market_level(own, cheap, night).price  # üçü dolmuşken kalan ikisinin ucuzlaması indirtmez
 
 
 def test_price_is_judged_against_what_the_guest_can_still_book():

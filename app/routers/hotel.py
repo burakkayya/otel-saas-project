@@ -104,7 +104,7 @@ def dashboard(request: Request, hc: HotelContext = Depends(require_hotel), db: S
         "comp": [round(v["comp"] * 100) if v["comp"] is not None else None for v in occ_days.values()],
         "expected": data["expected_occ"][:30],
     }
-    return render(request, "hotel/dashboard.html", **ctx(request, hc, db, "dashboard", data=data, rooms=rooms, occ=occ))
+    return render(request, "hotel/dashboard.html", **ctx(request, hc, db, "dashboard", data=data, rooms=rooms, occ=occ, ready=own_sales.readiness(db, hc.hotel)))
 
 
 @router.get("/hos-geldiniz")
@@ -222,12 +222,29 @@ def waterfall_steps(s: PriceSuggestion) -> list[dict]:
     return steps
 
 
+def _regenerate(db: Session, hotel: Hotel) -> int:
+    today = date.today()
+    plan_h = hotel.active_subscription.plan.horizon_days if hotel.active_subscription else 30
+    horizon = min(int(get_setting(db, "horizon_days", settings.horizon_days)), plan_h)
+    return len(generate_for_hotel(db, hotel, today, today + timedelta(days=horizon), as_of=today))
+
+
+@router.post("/doluluk", dependencies=[Depends(csrf_protect)])
+def average_rooms(request: Request, rooms: str = Form(""), nereden: str = Form(""), hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
+    """Takvimi olmayan otelin son 30 gecedeki ortalama dolu oda sayısı."""
+    back, total = "/panel/ayarlar#doluluk" if nereden == "ayarlar" else "/panel", hc.hotel.room_count or 0
+    if not rooms.strip().isdigit() or int(rooms) > total:
+        return redirect(back, request, f"Dolu oda sayısını 0 ile {total} arasında bir rakamla yazın.", "error")
+    own_sales.set_average_full(db, hc.hotel.id, int(rooms), date.today())
+    audit(db, request, hc.user, "average_rooms", "hotel", hc.hotel.id, {"rooms": int(rooms)})
+    _regenerate(db, hc.hotel)
+    db.commit()
+    return redirect(back, request, "Kaydedildi. Öneriler doluluğunuza göre yenilendi.")
+
+
 @router.post("/oneriler/yenile", dependencies=[Depends(csrf_protect)])
 def regenerate(request: Request, hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
-    today = date.today()
-    plan_h = hc.hotel.active_subscription.plan.horizon_days if hc.hotel.active_subscription else 30
-    horizon = min(int(get_setting(db, "horizon_days", settings.horizon_days)), plan_h)
-    n = len(generate_for_hotel(db, hc.hotel, today, today + timedelta(days=horizon), as_of=today))
+    n = _regenerate(db, hc.hotel)
     audit(db, request, hc.user, "suggestions_regenerated", "hotel", hc.hotel.id, {"count": n})
     db.commit()
     return redirect("/panel/oneriler", request, f"{n} öneri güncel ayarlarınızla yeniden hesaplandı.")

@@ -1,0 +1,6 @@
+{# Takvimi olmayan otel: son 30 gecede ortalama kaç oda doluydu. nereden = dönülecek ekran #}
+<form class="inline-form" method="post" action="/panel/doluluk">
+  {{ ui.csrf() }}<input type="hidden" name="nereden" value="{{ nereden }}">
+  <div class="field"><label for="ortalama-oda">Ortalama dolu oda <span class="muted">(toplam {{ hotel.room_count }})</span></label><input id="ortalama-oda" name="rooms" type="number" inputmode="numeric" min="0" max="{{ hotel.room_count }}" required autocomplete="off" value="{{ ready.average.rooms if ready.average and ready.average_fresh }}"></div>
+  <button class="btn primary" type="submit">Kaydet</button>
+</form>

@@ -26,14 +26,14 @@ from app.models import (
     utcnow,
 )
 from app.services import backtest as backtest_svc
-from app.services import billing, hotel_type, ical, offers, own_sales
+from app.services import billing, guest_scores, hotel_type, ical, offers, own_sales
 from app.services.compset import build_compset
 from app.services.demand import refresh_demand
 from app.services.market import compset_ids, latest_observations, subscriber_hotels
 from app.services.outcomes import evaluate_outcomes, tune_weights
 from app.services.pricing import generate_for_hotel
 from app.services.providers import ProviderBundle, UsageTracker, get_providers
-from app.services.providers.base import HotelInfo
+from app.services.providers.base import HotelInfo, ProviderError
 from app.services.regions import active_provinces
 from app.services.roi import estimate_did
 from app.services.room_mapping import map_room
@@ -237,6 +237,7 @@ def job_daily(db: Session, today: date | None = None, tracker: UsageTracker | No
             upsert_hotel(db, info, providers)
     observed = datetime.combine(today, time(6, 0), tzinfo=timezone.utc)
     store_listing_prices(db, infos, observed, providers.rates.name)
+    guest_scores.store(db, infos, today)
     horizon = int(get_setting(db, "horizon_days", settings.horizon_days))
     stays = [today + timedelta(days=i) for i in range(horizon + 1)]
     # Yeni abonenin rakipleri taramadan ÖNCE belirlenir; yoksa ilk gün fiyatları çekilmez ve öneri çıkmaz.
@@ -289,8 +290,88 @@ def refresh_offers(db: Session, providers: ProviderBundle, today: date, subs: li
     return n
 
 
-def job_ical(db: Session, **_) -> tuple[int, str]:
+SECOND_LOOK_MOVE = 0.08   # gün içi bakışta öneri bu kadar değiştiyse otelciye haber verilir
+SAME_PRICE = 0.03         # iki kaynak arasındaki küçük fark değişiklik sayılmaz
+PICKUP = 0.15             # son bir saatte doluluğu bu kadar artan gece için öneri hemen yenilenir
+PICKUP_DAYS = 14
+
+
+def job_second_look(db: Session, today: date | None = None, tracker: UsageTracker | None = None) -> tuple[int, str]:
+    """Bu gecenin fiyatlarına öğleden sonra bir daha bakar: ilçe başına TEK istek, aynı ilçedeki aboneler paylaşır.
+    Sabahtan beri fiyatı değişen ya da satıştan düşen rakip varsa bu gecenin önerisi yenilenir."""
+    if not get_setting(db, "second_look", False):
+        return 0, "Gün içi ikinci bakış kapalı."
+    today = today or date.today()
+    tracker = tracker or UsageTracker()
+    providers = get_providers(tracker)
+    if not hasattr(providers.rates, "night_prices"):
+        return 0, "Bu veri kaynağında gün içi bakış yok."
+    from app.services.providers.live import GOOGLE_ROOM_NAME
+
+    places: dict[tuple[str, str], list[Hotel]] = {}
+    for h in subscriber_hotels(db):
+        if h.district:
+            places.setdefault((h.province, h.district), []).append(h)
+    observed, rows, moved = utcnow(), 0, 0
+    for (province, district), subs in places.items():
+        try:
+            now = providers.rates.night_prices(province, district, today)
+        except ProviderError as exc:
+            log.warning("Gün içi bakış yapılamadı (%s): %s", district, exc)
+            continue
+        if sum(p is not None for p in now.values()) < 0.3 * len(now):  # fiyatlar gelmemiş: herkes dolu sanılmasın
+            log.warning("Gün içi bakışta fiyat yok denecek kadar az (%s)", district)
+            continue
+        ids = {c for h in subs for c in compset_ids(db, h.id)} | {h.id for h in subs}
+        rooms = {h.id: ensure_room_type(db, h, GOOGLE_ROOM_NAME) for h in db.execute(
+            select(Hotel).where(Hotel.id.in_(ids), Hotel.source_id.in_(now))).scalars()}
+        last = latest_observations(db, [r.id for r in rooms.values()], today, today, as_of=today)
+        changed = set()
+        for hid, rt in rooms.items():
+            before, price = last.get((rt.id, today)), now[rt.hotel.source_id]
+            if before is None or not before.price_eur and not price or before.price_eur and price and abs(price / before.price_eur - 1) < SAME_PRICE:
+                continue
+            db.add(RateSnapshot(room_type_id=rt.id, stay_date=today, observed_at=observed, price_original=price, currency="EUR",
+                                price_eur=price, available_rooms=None, source=providers.rates.name))
+            changed.add(hid)
+        rows += len(changed)
+        db.flush()
+        for h in subs:
+            if changed & {h.id, *compset_ids(db, h.id)}:
+                moved += refresh_night(db, h, today, today, today, "Bu gece gün içinde hareketlendi")
+    tracker.flush(db, today)
+    return rows, f"{len(places)} ilçeye bakıldı, {rows} otelin bu geceki fiyatı değişmiş, {moved} otele haber verildi."
+
+
+def refresh_night(db: Session, hotel: Hotel, start: date, end: date, today: date, title: str) -> int:
+    """Gecelerin önerisini yeniler; belirgin değişen varsa tek bildirim yazar."""
+    def current() -> dict[tuple[int, date], float]:
+        q = (select(PriceSuggestion).join(RoomType, RoomType.id == PriceSuggestion.room_type_id)
+             .where(RoomType.hotel_id == hotel.id, PriceSuggestion.stay_date.between(start, end)).order_by(PriceSuggestion.created_at, PriceSuggestion.id))
+        return {(s.room_type_id, s.stay_date): float(s.suggested_price) for s in db.execute(q).scalars()}
+
+    old = current()
+    new = generate_for_hotel(db, hotel, start, end, as_of=today)
+    big = [s for s in new if (o := old.get((s.room_type_id, s.stay_date))) and abs(float(s.suggested_price) / o - 1) >= SECOND_LOOK_MOVE
+           and s.rationale.get("action") != "hold"]
+    if not big:
+        return 0
+    s = max(big, key=lambda s: abs(float(s.suggested_price) / old[(s.room_type_id, s.stay_date)] - 1))
+    db.add(Notification(hotel_id=hotel.id, title=title, level="warning", link="/panel",
+                        body=f"{s.stay_date:%d.%m.%Y} için yeni öneri €{float(s.suggested_price):.0f} (önceki €{old[(s.room_type_id, s.stay_date)]:.0f}). {s.rationale['headline']}."))
+    return 1
+
+
+def job_ical(db: Session, today: date | None = None, **_) -> tuple[int, str]:
+    today = today or date.today()
+    ahead = today + timedelta(days=PICKUP_DAYS)
+    before = {h.id: ical.own_occupancy(db, h, today, ahead) for h in subscriber_hotels(db)}
     ok, failed = ical.sync_all(db)
+    db.flush()
+    for h in subscriber_hotels(db):
+        jumped = [d for d, v in ical.own_occupancy(db, h, today, ahead).items() if d in before[h.id] and v - before[h.id][d] >= PICKUP]
+        if jumped:
+            refresh_night(db, h, min(jumped), max(jumped), today, "Odalarınız hızla doluyor")
     raised = sum(billing.check_rooms(db, h) for h in subscriber_hotels(db))
     return ok, f"{ok} takvim eşitlendi, {failed} takvim okunamadı." + (f" {raised} otelin oda sayısı takvime göre yükseltildi." if raised else "")
 
@@ -371,6 +452,7 @@ def job_backtest(db: Session, today: date | None = None, **_) -> tuple[int, str]
 JOBS: dict[str, tuple[str, Callable]] = {
     "daily_pipeline": ("Günlük veri hattı (fiyat + talep + öneri + uyum)", job_daily),
     "demand_refresh": ("Talep sinyali yenileme", job_demand),
+    "second_look": ("Gün içi ikinci bakış (bu gece)", job_second_look),
     "ical_sync": ("Otel takvimlerini eşitle (iCal)", job_ical),
     "billing": ("Abonelik yenileme ve hatırlatmalar", job_billing),
     "suggestions": ("Fiyat önerisi üretimi", job_suggestions),

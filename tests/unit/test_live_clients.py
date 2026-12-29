@@ -11,6 +11,7 @@ import pytest
 
 from app.services.providers import live
 from app.services.providers.base import HotelInfo, ProviderError
+from app.services.providers.google_events import GoogleEventsClient
 
 
 @pytest.fixture(autouse=True)
@@ -30,7 +31,7 @@ def test_client_error_raises_without_retry():
         n["c"] += 1
         return httpx.Response(401, text="unauthorized")
 
-    c = live.PredictHQClient("T", client=mock(handler), retries=2)
+    c = GoogleEventsClient("T", live.SerpBudget(None, 240), client=mock(handler), retries=2)
     with pytest.raises(ProviderError):
         c.events("Muğla", date(2026, 7, 1), date(2026, 7, 2))
     assert n["c"] == 1
@@ -41,11 +42,11 @@ def test_server_error_is_retried():
 
     def handler(req):
         n["c"] += 1
-        return httpx.Response(503) if n["c"] < 3 else httpx.Response(200, json={"results": [], "next": None})
+        return httpx.Response(503) if n["c"] < 3 else httpx.Response(200, json={})
 
-    c = live.PredictHQClient("T", client=mock(handler), retries=2)
+    c = GoogleEventsClient("T", live.SerpBudget(None, 240), client=mock(handler), retries=2)
     assert c.events("Muğla", date(2026, 7, 1), date(2026, 7, 2)) == []
-    assert n["c"] == 3
+    assert n["c"] == 5  # ilk sorgu üçüncü denemede geçti, sonraki ikisi birer istek
 
 
 # ---------------------------------------------------------------- DataForSEO
@@ -154,6 +155,41 @@ def test_dataforseo_hotels_rates_and_missing_nights():
 
 
 # ---------------------------------------------------------------- Google Trends ve SerpApi
+def _calendars(starts: dict[str, int]):
+    """Otel → fiyat takviminin başladığı aralık günü."""
+    def handler(req):
+        key = json.loads(req.content)[0].get("hotel_identifier")
+        rows = [{"price": 50, "currency": "EUR", "check_in_date": f"2026-12-{d:02d} 00:00:00 +00:00"} for d in range(starts[key], 29)]
+        return httpx.Response(200, json={"status_code": 20000, "tasks": [{"status_code": 20000, "result": [{"prices": {"prices_by_dates": rows}}]}]})
+    return handler
+
+
+def test_hotel_sold_out_tonight_is_recorded_as_sold_out_not_as_unknown():
+    c = live.DataForSeoClient("L", "P", client=mock(_calendars({"A": 5, "B": 6, "C": 20})))
+    hotels = {k: HotelInfo(f"google-{k}", k, "Muğla", "Bodrum") for k in "ABC"}
+    c.prefetch(list(hotels.values()), date(2026, 12, 5))
+    tonight = {k: c.get_rates(h, date(2026, 12, 5), date(2026, 12, 5)) for k, h in hotels.items()}
+    assert tonight["A"][0].price == 50 and tonight["B"][0].price is None
+    assert tonight["C"] == []  # iki hafta sonra açılan otel dolu değil kapalıdır
+
+
+def test_night_prices_and_guest_rating_come_from_one_listing(tmp_path):
+    asked = []
+
+    def handler(req):
+        asked.append(json.loads(req.content)[0])
+        here = {"latitude": 37.03, "longitude": 27.43}
+        items = [{"hotel_identifier": "A", "title": "A", "location": here, "prices": {"price": 70}, "reviews": {"value": 4.4, "votes_count": 210}},
+                 {"hotel_identifier": "B", "title": "B", "location": here}]
+        return httpx.Response(200, json={"status_code": 20000, "tasks": [{"status_code": 20000, "result": [{"items": items}]}]})
+
+    c = live.DataForSeoClient("L", "P", cache_path=str(tmp_path / "ids.json"), client=mock(handler))
+    assert c.night_prices("Muğla", "Bodrum", date(2026, 12, 5)) == {"google-A": 70, "google-B": None}
+    assert len(asked) == 1 and asked[0]["check_in"] == "2026-12-05"
+    a, b = c.list_city("Muğla", "Bodrum")
+    assert (a.guest_rating, a.votes, b.guest_rating) == (4.4, 210, None)
+
+
 def test_trends_momentum_is_cached_weekly(tmp_path):
     calls = []
     graph = [{"values": [20]}] * 76 + [{"values": [30]}] * 14
@@ -189,23 +225,7 @@ def test_serpapi_price_pressure_and_monthly_limit(tmp_path):
     assert demand.flight_search_index("Muğla", [day, far]) == {day: 80.0, far: 50.0}
 
 
-# ---------------------------------------------------------------- PredictHQ, Places, ECB
-def test_predicthq_pagination():
-    def handler(req: httpx.Request):
-        if "page=2" not in str(req.url):
-            assert req.url.params["country"] == "TR"  # Rodos (Yunanistan) etkinlikleri gelmesin
-        if "page=2" in str(req.url):
-            return httpx.Response(200, json={"results": [{"id": "b", "title": "B", "start": "2026-07-02T00:00:00Z",
-                                                          "category": "sports", "rank": 40, "local_rank": 90}], "next": None})
-        return httpx.Response(200, json={"results": [{"id": "a", "title": "A", "start": "2026-07-01T00:00:00Z",
-                                                      "end": "2026-07-03T00:00:00Z", "category": "concerts", "rank": 80}],
-                                         "next": "https://api.predicthq.com/v1/events/?page=2"})
-
-    evs = live.PredictHQClient("tok", client=mock(handler)).events("Muğla", date(2026, 7, 1), date(2026, 7, 31))
-    assert [(e.name, e.impact) for e in evs] == [("A", 80), ("B", 40)]
-    assert evs[0].end_date == date(2026, 7, 3)
-
-
+# ---------------------------------------------------------------- Places, ECB
 def test_google_places():
     def handler(req: httpx.Request):
         assert req.headers["X-Goog-Api-Key"] == "G"
@@ -231,7 +251,7 @@ def _live_cfg(**keys):
 
     cfg = Settings()
     cfg.data_provider = "live"
-    for attr in ("dataforseo_login", "dataforseo_password", "serpapi_key", "predicthq_token", "google_maps_key"):
+    for attr in ("dataforseo_login", "dataforseo_password", "serpapi_key", "google_maps_key"):
         setattr(cfg, attr, "")
     for k, v in keys.items():
         setattr(cfg, k, v)
@@ -254,22 +274,8 @@ def test_live_mode_full_bundle():
     from app.services.providers import get_providers
 
     bundle = get_providers(cfg=_live_cfg(dataforseo_login="L", dataforseo_password="P", serpapi_key="S",
-                                         predicthq_token="P", google_maps_key="G"))
+                                         google_maps_key="G"))
     assert bundle.mode == "live" and not bundle.missing
-
-
-def test_predicthq_is_off_until_enabled():
-    """Kapalıyken anahtar olsa bile istek atılmaz ve "eksik" diye uyarılmaz; ayarla geri açılır."""
-    from app.services.providers import get_providers
-
-    keys = dict(dataforseo_login="L", dataforseo_password="P", serpapi_key="S", google_maps_key="G")
-    off = get_providers(cfg=_live_cfg(**keys, predicthq_token="P", predicthq_enabled=False))
-    assert off.mode == "live" and not isinstance(off.demand._e, live.PredictHQClient)
-    assert not any("PredictHQ" in k for k in _live_cfg(predicthq_enabled=False).configured_keys())
-    on = get_providers(cfg=_live_cfg(**keys, predicthq_token="P", predicthq_enabled=True))
-    assert isinstance(on.demand._e, live.PredictHQClient)
-    broken = get_providers(cfg=_live_cfg(**keys, predicthq_enabled=True))
-    assert broken.missing == ["etkinlikler (PredictHQ)"]
 
 
 def test_hotel_listing_is_fetched_weekly_and_carries_a_price_hint(tmp_path):
@@ -307,11 +313,3 @@ def test_live_mode_without_rate_account_fails_loudly():
     with pytest.raises(ProviderError):
         bundle.rates.list_hotels("Muğla")
     assert bundle.demand.flight_search_index("Muğla", [date(2026, 7, 1)]) == {date(2026, 7, 1): 50.0}
-
-
-def test_expired_event_subscription_does_not_stop_the_daily_job():
-    from app.services.providers import _CombinedDemand
-
-    client = mock(lambda r: httpx.Response(402, json={"error": "subscription expired"}))
-    demand = _CombinedDemand(live.LiveDemand(), live.PredictHQClient("tok", client=client))
-    assert demand.events("Muğla", date(2027, 1, 1), date(2027, 1, 5)) == []

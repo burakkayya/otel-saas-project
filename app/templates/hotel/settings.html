@@ -60,6 +60,10 @@
 </form>
 
 <div class="more-group" id="takvimler">
+{% if not ready.on %}{% call ui.more("Ortalama doluluk", ("Yaklaşık " ~ ready.average.rooms ~ " oda" if ready.average_fresh else "Yenilenmeli") if ready.average else "Girilmedi", id="doluluk") %}
+  <p class="muted">Takvim bağlamadıysanız, son 30 gecede ortalama kaç odanızın dolu olduğunu yazın. Yaklaşık bir sayı yeter; ayda bir yenileyin. Oteliniz yarı boşken zam önerileri küçülür.</p>
+  {% if hotel.room_count %}{% set nereden = "ayarlar" %}{% include "partials/average_rooms.html" %}{% else %}<p>Önce yukarıdan toplam oda sayınızı kaydedin.</p>{% endif %}
+{% endcall %}{% endif %}
 {% call ui.more("Doluluk takvimleri (iCal)", (feeds|length ~ " takvim bağlı") if feeds else "Bağlı takvim yok") %}
   <p class="muted">Booking.com, Airbnb gibi kanalların verdiği .ics bağlantısını ekleyin; dolu geceleriniz saatte bir okunur. Kapalı gece her zaman satış demek değildir.</p>
   {% if ready.on %}<p><strong>Öneriler kendi satışınızdan öğreniyor.</strong> Takvimlerden {{ ready.rooms }} odanızın satışı izleniyor.</p>

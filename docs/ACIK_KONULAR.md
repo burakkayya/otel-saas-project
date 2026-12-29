@@ -13,7 +13,7 @@ Yapılanlar için: [`YAPILANLAR.md`](YAPILANLAR.md).
 | 1.2d | **SerpApi (uçuş) ve DataForSEO Google Trends bağlı, canlı denendi (28 Aralık).** | Y | Yazlık illerde SerpApi ilk rota iç hat (İstanbul). SerpApi ücretsiz plan ayda 250 istek (yaklaşık 14 il); ticari kullanım koşulları hukukçuyla teyit edilmeli. |
 | 1.2c | **DataForSEO (Google Hotels) tek fiyat kaynağı.** | Y | Otel başına günde bir takvim isteği (~0,008 $). Tek "Standart oda" fiyatı; oda tipi ayrımı yok. Kanal farkı düzeltmesi kaldırıldı (artık Google ile Google kıyaslanıyor). |
 | 1.3 | Veri kaynaklarının yasal durumu ve ticari kullanım koşulları (doküman 9.1, 11). | K | Yönetim paneli → **Yasal kontrol listesi** 7 madde, hiçbiri tamamlanmadı. Her madde için yazılı kanıt notu zorunlu tutuldu. |
-| 1.4 | **PredictHQ (etkinlikler) kapalı.** | O | Abonelik bitmiş (HTTP 402). İstemci hazır; açmak için geçerli anahtar ve `PREDICTHQ_ENABLED=true`. Kapalıyken etkinlikler yönetimden elle eklenebilir. Açmadan önce ticari kullanım kapsamı teyit edilmeli. |
+| 1.4 | Etkinlik kaynağı | — | **Kapandı (30.12.2026).** PredictHQ çıkarıldı; etkinlikler SerpApi Google aramasından il başına haftada bir okunuyor (YAPILANLAR §34). |
 | 1.5 | Google Places önbellekleme/saklama kısıtları (konum bir kez çekilip saklanıyor). | Y | Google kullanım koşullarına göre `lat/lng` saklama süresi ve `place_id` dışı alanların saklanması kontrol edilmeli. |
 | 1.6 | KVKK: aydınlatma metni, gizlilik politikası, kullanım koşulları **taslak**. | K | Hukukçu onayı; VERBİS kaydı gerekip gerekmediği; veri işleme sözleşmesi (LLM ve barındırma sağlayıcıları için). |
 | 1.7 | LLM ile oda eşleme hangi servisle yapılacak (doküman açık soru #6). | O | Kod Anthropic Messages API'si için yazıldı (`LLM_API_KEY`, `LLM_MODEL`); yalnızca oda adı gönderiliyor. Maliyet ve gizlilik değerlendirmesi yapılmalı. Anahtar yoksa belirsiz adlar "Diğer" + inceleme kuyruğu. |
@@ -37,7 +37,7 @@ Yapılanlar için: [`YAPILANLAR.md`](YAPILANLAR.md).
 
 | # | Konu | Öncelik | Durum |
 |---|---|---|---|
-| 3.1 | Dini bayram ve okul tatili tarihleri yaklaşık. | Y | `app/services/calendar_tr.py` içinde 2025-2027 elle girildi. Diyanet ve MEB takvimiyle doğrulanmalı veya PredictHQ `public-holidays/school-holidays` kategorisinden alınmalı. |
+| 3.1 | Dini bayram ve okul tatili tarihleri yaklaşık. | Y | `app/services/calendar_tr.py` içinde 2025-2027 elle girildi. Diyanet ve MEB takvimiyle doğrulanmalı . |
 | 3.2 | Vergi kapsamı normalizasyonu (KDV, konaklama vergisi) (doküman 9.1). | Y | **Yapılmadı.** Kaynağın fiyatları vergili mi vergisiz mi döndürdüğü netleşmeden normalize edilemez. Gelen fiyat olduğu gibi EUR'a çevriliyor. |
 | 3.3 | Enflasyon kaynaklı kaymaların ayrıca izlenmesi. | O | Tüm fiyatlar EUR'a çevriliyor; TL bazlı ayrı enflasyon takibi yapılmıyor. |
 | 3.4 | Oda tipi başına tek fiyat. | O | Kahvaltı farkı düzeltiliyor (YAPILANLAR §28). Kalan: iptal koşulu ayrılmıyor; yarım pansiyon fiyatı çevrilmiyor. Her şey dahil otel yalnız kendi gibilerle kıyaslanıyor (§29). |
@@ -67,8 +67,11 @@ Yapılanlar için: [`YAPILANLAR.md`](YAPILANLAR.md).
 | 4.15 | Oda basamağı sınırları (%15, %50). | D | 9 gerçek otele bakılarak seçildi; daha çok otel okununca gözden geçirilmeli. Öneriyi etkilemez, yalnız karşılaştırma tablosunu. |
 | 4.16 | Gece taraması ardışık günlerde canlı izlenmedi. | O | Ertesi gün kayıtlı fiyatlarla benzetildi. Fiyat değişimi, uygulama tespiti ve ölçüm gerçek otelde en az bir hafta izlenmeli. |
 | 4.17 | Google Places ve fiyat raporu canlı denenmedi. | O | Denemede Places kapalıydı (ücretli); rapor aynı arama ve takvim kodunu kullanır. |
-| 4.18 | Fiyatlar günde bir okunuyor. | O | Gün içinde başlayan yoğunluk ertesi sabah görülür. Öğleden sonra ikinci okuma (yalnız önümüzdeki geceler) abone başına ayda yaklaşık 2,2 $ ekler. |
-| 4.19 | Google misafir puanı kullanılmıyor. | D | Liste yanıtında geliyor (ek ücret yok). Takvimi bağlı olmayan ve değerinin üstünde fiyatlanan oteli tanımaya yarayabilir. |
+| 4.18 | Gün içi ikinci bakış canlı denenmedi. | O | Kod hazır, yönetim panelinde kapalı duruyor. İlçe başına günde bir istek, yaklaşık 0,36 $/ay (YAPILANLAR §33). Açmadan önce bakiye yüklenmeli (0,21 $ kaldı). |
+| 4.19 | Misafir puanı ekranda gösterilmiyor. | D | Fiyat düzeyini sınamakta kullanılıyor (YAPILANLAR §33); rakip listesinde gösterilmesi ayrı iş. |
+| 4.20 | Takvimsiz otelde kayıp tümüyle bitmedi. | O | Hiç bakılmamış 128 denemede 6 otel %1'den çok kaybetti, en kötüsü %3,8 (önce 9 ve %7,0). Ayar yapılan grupta bir otel hâlâ %7,0 kaybediyor. Kesin çözüm iCal. |
+| 4.21 | Oynak şehirde dolan rakipler. | D | Beyoğlu'nda beş rakip dolup kalanlar pahalanınca "koruyun" denen gece %21 → %8 (YAPILANLAR §34). |
+| 4.22 | Etkinlik listesi eksik olabilir. | O | Google yalnız öne çıkanları veriyor; tarihi ya da adı belirsiz olan atlanıyor. Bu yüzden etkisi sınırlı, "özel gece" saydırmaz. Kaçan etkinlik yönetimden elle eklenir. |
 | 4.9 | Python sürümü. | O | Geliştirme makinesinde sistem Python'u 3.10; proje 3.12 istediği için `.venv` uv ile kurulan 3.12.16'dan oluşturuldu. Docker imajı 3.12. |
 
 **Güncelleme (2 Kasım 2026):** 4.2 kapandı. `docker compose up --build` bu makinede çalıştı. İlk açılışta web
@@ -91,7 +94,7 @@ denetimi kapatıldı.
 ## 5. Doküman yol haritasına göre durum
 
 - **Faz 1 (MVP):** veri katmanı, compset, oda eşleme, fiyat önerisi v1, panel, backtest raporu: **tamam** (demo veriyle).
-  Talep verisi: PredictHQ istemcisi hazır; Amadeus için kaynak kararı gerekli (madde 1.1).
+  Talep verisi: Amadeus için kaynak kararı gerekli (madde 1.1).
   Birim ekonomisi hesabı: araç hazır, gerçek fiyatlar girilmeli.
 - **Faz 2:** ölçüm paneli ve kontrol grubu: **kod hazır**; pilot oteller ve gerçek veri gerekiyor.
 - **Faz 3-4:** Antalya pilotu (kod iki ili de destekliyor), Türkiye geneli, PMS entegrasyonu, kesin ROI: açık.

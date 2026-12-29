@@ -259,6 +259,7 @@ class View:
     def __init__(self, world: World, today: date, price: dict, sold: dict, path: dict, prices_seen: dict,
                  connected: date | None = None, stays: dict | None = None, arrivals: dict | None = None):
         self._arrivals = arrivals or {}
+        self._before = None
         self.prices_seen, self.connected = prices_seen, connected
         self.stays: dict[int, int] = {}
         for day, counts in (stays or {}).items():
@@ -293,6 +294,46 @@ class View:
     def gone(self, d: date) -> int:
         return sum(1 for v in self.quotes.values() if d in v and v[d] is None)
 
+    def level(self, d: date, own: dict, world: World, since: date | None = None):
+        """Yayındaki pazar hesabı (generate_for_hotel ile aynı girdiler): dolan rakipler ve önceki haftalarda görülen fiyatlar.
+        since: otelin izlenmeye başladığı gün (yeni bağlanan otel)."""
+        from app.services.market_level import EARLY_LOOKS, LEAD_BAND, LOOKS, market_level
+        from app.services.pricing import unusual_gone
+
+        if self._before is None:
+            self._before = {}
+            old = [b for b in LOOKS if since is None or self.today - timedelta(days=b) >= since]
+            for back in old or [b for b in EARLY_LOOKS if self.today - timedelta(days=b) >= since]:
+                then = self.today - timedelta(days=back)
+                mine = {}
+                for k in range(HORIZON + LEAD_BAND):
+                    n = then + timedelta(days=k)
+                    if p := [p for lead, p in self.prices_seen.get(n, []) if lead >= k]:
+                        mine[n] = p[-1]
+                if mine:
+                    self._before[back] = (mine, {j: {n: p for n, p in q.items() if p} for j, q in world.rival_prices(then, 0).items()})
+            nights = {n for q in self.quotes.values() for n in q}
+            self._gone = {n: (self.gone(n), sum(n in q for q in self.quotes.values())) for n in nights if n >= self.today}
+        return market_level(own, self.rivals, d, gone=self.gone(d), extra=unusual_gone(self._gone, d), today=self.today, seen=self._before)
+
+    def seen_full(self, back: int = 35) -> tuple[int, int]:
+        """Son gecelerden kaçında otel, geceye bir gün kala Google'da satışta görünmüyordu? (takvim gerekmez)"""
+        n = 0
+        for k in range(1, back + 1):
+            at = [s for lead, s in self._path.get(self.today - timedelta(days=k), []) if lead >= 1]
+            n += bool(at) and at[-1] >= self.rooms
+        return n, back
+
+    def position(self, lo: int, hi: int) -> float:
+        """Otelin fiyatı ÷ rakiplerin ortancası, bugünden lo..hi gün ötedeki gecelerde."""
+        out = []
+        for k in range(lo, hi + 1):
+            d = self.today + timedelta(days=k)
+            q = [p[d] for p in self.rivals.values() if d in p]
+            if len(q) >= 2 and d in self.price:
+                out.append(self.price[d] / statistics.median(q))
+        return statistics.median(out) if out else 1.0
+
     def squeeze(self, d: date) -> float:
         q = [v[d] for v in self.quotes.values() if d in v]
         return sum(1 for p in q if p is None) / len(q) if q else 0.0
@@ -317,22 +358,33 @@ def engine_inputs(v: View, d: date, level, occ_near: float | None, occ: float, *
     prices = [p[d] for p in v.rivals.values() if d in p]
     return PricingInputs(comp_prices=prices if len(prices) >= 2 else [], own_price=v.price[d], lead_days=(d - v.today).days,
                          market_price=level.price if level else None, market_noise=level.noise if level else None,
-                         own_level=level.own_level if level else None, special_night=d in v.special, own_occ=occ,
+                         own_level=level.own_level if level else None, market_raw=level.raw if level else None,
+                         market_low=level.low if level else None, market_high=level.high if level else None, market_shift=getattr(level, "shift", 1.0),
+                         comp_known=len(prices) + v.gone(d), special_night=d in v.special, own_occ=occ,
                          compression=v.squeeze(d), comp_gone=v.gone(d), expected_occ=occ_near, **extra)
 
 
-def old_engine(world: World):
-    """v2.0-market: pazarı izler, otelin alışılmış konumunu korur."""
-    from app.services.market_level import market_level
+def old_engine(world: World, sees_occupancy: bool = True, signs: bool = True, rating_error: float = 0.35, since: date | None = None, typed: bool = False):
+    """Takvimsiz motor: pazarı izler, otelin alışılmış konumunu korur. Canlıda takvimsiz otelin doluluğu görülmez (sees_occupancy=False)."""
+    from app.services import blind_level
     from app.services.pricing import compute
+
+    # Puanı ve yıldızı aynı olan otellerin fiyatı: doğru düzeyi kaba bir hatayla gösterir (gerçek Beyoğlu: log hata 0,33)
+    rated = math.exp(random.Random(f"puan{world.seed}").gauss(0, rating_error)) * world.best_ratio
 
     def policy(v: View) -> dict[date, float]:
         own = {d: p for d, p in v.price.items() if -40 <= (d - v.today).days <= HORIZON}
-        out = {}
+        out, blind = {}, None
+        if signs and not sees_occupancy:
+            ahead = [v.today + timedelta(days=k) for k in range(30)]
+            gap = statistics.median(v.price[d] / world.fair[d] for d in ahead) / rated - 1
+            back = 35 if since is None else min(35, (v.today - since).days)
+            blind = blind_level.judge(*v.seen_full(back), gap, v.position(0, 30) / v.position(-35, -1),
+                                      statistics.fmean(v.sold(v.today - timedelta(days=j)) for j in range(1, 36)) / v.rooms if typed else None)
         for k in range(HORIZON + 1):
             d = v.today + timedelta(days=k)
-            near = [v.sold(d + timedelta(days=j)) / v.rooms for j in range(-10, 11) if j]
-            res = compute(engine_inputs(v, d, market_level(own, v.rivals, d, gone=v.gone(d)), statistics.median(near), v.sold(d) / v.rooms))
+            near = statistics.median(v.sold(d + timedelta(days=j)) / v.rooms for j in range(-10, 11) if j) if sees_occupancy else None
+            res = compute(engine_inputs(v, d, v.level(d, own, world, since), near, v.sold(d) / v.rooms if sees_occupancy else None, blind_factor=blind.factor if blind else 1.0, rise_share=blind.rise if blind else 1.0))
             if res.rationale["action"] != "hold":
                 out[d] = res.price
         return out
@@ -345,7 +397,6 @@ LEARN = 150  # own_sales.LEARN_DAYS
 def new_engine(world: World, log: list | None = None, knows_cost: bool = False):
     """Yayındaki motor: pazar düzeyi + otelin kendi satışından öğrenilen talep ve duyarlılık (demand_model). knows_cost: otel oda giderini girdi."""
     from app.services import demand_model
-    from app.services.market_level import market_level
     from app.services.pricing import compute
 
     spent = world.cost * statistics.median(world.fair.values()) if knows_cost else None
@@ -365,7 +416,7 @@ def new_engine(world: World, log: list | None = None, knows_cost: bool = False):
         for d in nights:
             p = plans.get(d)
             near = [v.sold(d + timedelta(days=j)) / v.rooms for j in range(-10, 11) if j]
-            res = compute(engine_inputs(v, d, market_level(own, v.rivals, d, gone=v.gone(d)), statistics.median(near), v.sold(d) / v.rooms,
+            res = compute(engine_inputs(v, d, v.level(d, own, world), statistics.median(near), v.sold(d) / v.rooms,
                                         level_factor=p.level if p else None, scarcity=p.scarcity if p else 1.0, trial=p.trial if p else 0.0, sales_change=p.change if p else None,
                                         control=arms[d] == 0))
             if res.rationale["action"] != "hold":

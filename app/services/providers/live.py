@@ -2,7 +2,7 @@
 
 Rakip fiyatı: DataForSEO Google Hotels; arama ilgisi: DataForSEO Google Trends; uçuş fiyatı: SerpApi Google Flights; fiyatın kapsamı (oda, kahvaltı): SerpApi Google Hotels;
 konum: Google Places; kur: ECB. Doluluk için otelin kendi iCal takvimi (services/ical.py).
-Etkinlik (PredictHQ) istemcisi hazır ama kapalı: PREDICTHQ_ENABLED=true ile açılır.
+Şehrin etkinlikleri: SerpApi Google araması (google_events.py).
 """
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ from app.services.providers.base import (
     ProviderError,
     RateItem,
 )
-from app.services.regions import PROVINCES, flight_routes, scan_cities
+from app.services.regions import flight_routes, scan_cities
 
 # httpx INFO düzeyinde tam adresi yazar; SerpApi anahtarı adreste gittiği için loglara düşmemeli
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -136,6 +136,9 @@ class _DataForSeo(_Base):
         return (tasks[0].get("result") or [{}])[0] or {}
 
 
+FULL_START = 3  # takvimi en çok bu kadar gün geç başlayan otelin baştaki geceleri dolu sayılır
+
+
 class DataForSeoClient(_DataForSeo):
     """Google Hotels: tek fiyat kaynağı. Kalan oda sayısı vermez.
 
@@ -159,6 +162,7 @@ class DataForSeoClient(_DataForSeo):
         self.listing_path = cache_path.replace(".json", "_liste.json") if cache_path else None
         self._listings: dict[str, dict] = _load_json(self.listing_path)
         self._cal: dict[str, dict[date, float]] = {}
+        self._first: date | None = None  # taramada herhangi bir otelin fiyat verdiği ilk gece
 
     def add_city(self, province: str, city: str | None) -> None:
         """Varsayılan listede olmayan ilçeyi (abonenin ilçesi) taramaya ekler; elle verilen harita değiştirilmez."""
@@ -186,7 +190,8 @@ class DataForSeoClient(_DataForSeo):
             except (TypeError, ValueError):
                 stars = None
             items.append({"id": gid, "title": title, "lat": loc.get("latitude"), "lng": loc.get("longitude"), "stars": stars,
-                          "price": (it.get("prices") or {}).get("price") or None, "night": night.isoformat()})
+                          "price": (it.get("prices") or {}).get("price") or None, "night": night.isoformat(),
+                          "rating": (it.get("reviews") or {}).get("value") or None, "votes": (it.get("reviews") or {}).get("votes_count") or None})
         return items
 
     @staticmethod
@@ -194,7 +199,7 @@ class DataForSeoClient(_DataForSeo):
         return HotelInfo(
             source_id=f"{ID_PREFIX}{it['id']}", name=it["title"], province=province, district=city,
             lat=it["lat"], lng=it["lng"], star_rating=it["stars"], hint_price=it["price"] if fresh else None,
-            hint_date=date.fromisoformat(it["night"]) if fresh and it["price"] else None)
+            hint_date=date.fromisoformat(it["night"]) if fresh and it["price"] else None, guest_rating=it.get("rating"), votes=it.get("votes"))
 
     @staticmethod
     def _near(province: str, items: list[dict]) -> list[dict]:
@@ -230,6 +235,11 @@ class DataForSeoClient(_DataForSeo):
             self._listings[key] = {"at": today.isoformat(), "depth": self.max_per_city, "items": items}
             _save_json(self.listing_path, self._listings)
         return items, True
+
+    def night_prices(self, province: str, city: str, night: date) -> dict[str, float | None]:
+        """İlçedeki otellerin tek gecelik şu anki fiyatı, tek istekle (gün içi ikinci bakış). Listede olup fiyatı olmayan: None."""
+        items = self._near(province, self._items(self._search(f"hotels in {_place(city, province)}", night, self.max_per_city), night))
+        return {f"{ID_PREFIX}{it['id']}": it["price"] for it in items}
 
     def list_hotels(self, province: str) -> list[HotelInfo]:
         cities = (self.cities.get(province, []) if self.cities
@@ -305,11 +315,19 @@ class DataForSeoClient(_DataForSeo):
         """Takvimleri paralel çeker (25 otel birkaç on saniyede)."""
         with ThreadPoolExecutor(max_workers=self.WORKERS) as pool:
             list(pool.map(lambda h: self._load(h, observed), hotels))
+        self._first = min((min(c) for c in self._cal.values() if c), default=None)
 
     def get_rates(self, hotel: HotelInfo | str, stay_date: date, observed: date) -> list[RateItem]:
         self._load(hotel, observed)
         cal = self._cal.get(hotel if isinstance(hotel, str) else hotel.source_id) or {}
-        if not cal or not (min(cal) <= stay_date <= max(cal)):
+        if not cal:
+            return []
+        # Bu gecesi dolan otelin takvimi yarından başlar; başka otel bu geceye fiyat veriyorsa boşluk veri eksiği değildir.
+        # Boşluk uzunsa otel dolu değil kapalıdır (sezonu açılmamış)
+        first = min(cal)
+        if self._first and (first - self._first).days <= FULL_START:
+            first = min(first, self._first)
+        if not first <= stay_date <= max(cal):
             return []
         price = cal.get(stay_date)
         return [RateItem(GOOGLE_ROOM_NAME, round(price, 2) if price else None, "EUR", None)]
@@ -512,57 +530,6 @@ class LiveDemand:
 
     def events(self, province: str, start: date, end: date) -> list[EventInfo]:
         return []
-
-
-# --------------------------------------------------------------------------- PredictHQ
-class PredictHQClient(_Base):
-    provider_key = "predicthq"
-    name = "predicthq"
-    CENTERS = {"Muğla": (37.0, 28.2, "80km"), "Antalya": (36.88, 30.7, "90km")}
-    CATEGORIES = "concerts,conferences,expos,festivals,performing-arts,sports,community,public-holidays,school-holidays"
-
-    def __init__(self, token: str, **kw):
-        super().__init__(**kw)
-        if not token:
-            raise ProviderError("PREDICTHQ_TOKEN tanımlı değil")
-        self.headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
-
-    def events(self, province: str, start: date, end: date) -> list[EventInfo]:
-        if province not in self.CENTERS and province not in PROVINCES:
-            return []
-        lat, lng, radius = self.CENTERS.get(province) or (*PROVINCES[province][:2], "60km")
-        out: list[EventInfo] = []
-        url = "https://api.predicthq.com/v1/events/"
-        params: dict | None = {
-            "within": f"{radius}@{lat},{lng}",
-            "active.gte": start.isoformat(), "active.lte": end.isoformat(),
-            "category": self.CATEGORIES, "limit": 200, "sort": "start",
-            # Muğla çemberi Rodos'u (Yunanistan) da kapsıyor: yalnızca Türkiye'deki etkinlikler
-            "country": "TR",
-        }
-        pages = 0
-        while url and pages < 10:
-            data = self._request("GET", url, "events", headers=self.headers, params=params)
-            for ev in data.get("results", []):
-                try:
-                    s = date.fromisoformat(ev["start"][:10])
-                    e = date.fromisoformat((ev.get("end") or ev["start"])[:10])
-                except (KeyError, ValueError):
-                    continue
-                # Genel önem sırası: local_rank küçük yerel maçları bile 70+ yapıp talebi şişiriyordu
-                rank = ev.get("rank") if ev.get("rank") is not None else 50
-                out.append(EventInfo(
-                    external_id=f"phq-{ev.get('id')}", name=ev.get("title", "Etkinlik"),
-                    category=ev.get("category", "other"), start_date=s, end_date=e,
-                    impact=int(min(100, rank if isinstance(rank, (int, float)) else 50)),
-                ))
-            url = data.get("next")
-            params = None
-            pages += 1
-        return out
-
-    def flight_search_index(self, province: str, dates: list[date]) -> dict[date, float]:  # pragma: no cover
-        return {}
 
 
 # --------------------------------------------------------------------------- Google Places
