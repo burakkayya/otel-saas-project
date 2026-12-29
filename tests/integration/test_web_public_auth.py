@@ -5,6 +5,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models import Hotel, Subscription, User
+from app.services.billing import plan_for_rooms
 from tests.conftest import ADMIN_EMAIL, ADMIN_PASSWORD, HOTEL_EMAIL, HOTEL_PASSWORD, Browser, csrf_from, login
 
 
@@ -94,7 +95,7 @@ def test_inactive_user_cannot_login(client, db):
 def _register(b: Browser, **over):
     data = {"hotel_name": "Test Lavanta Butik Otel", "address": "Gümbet Mah. 1", "province": "Muğla",
             "district": "Bodrum", "star_rating": "4", "full_name": "Test Yetkili", "email": "yeni@test.local",
-            "plan_code": "profesyonel", "kvkk": "1"}
+            "room_count": "24", "kvkk": "1"}
     data.update(over)
     return b.post("/kayit", data)
 
@@ -107,6 +108,7 @@ def test_registration_validation(client):
         assert msg in r.text
     r = _register(b, email=HOTEL_EMAIL)
     assert "zaten" in r.text
+    assert "Oda sayınızı girin" in _register(b, room_count="0").text
 
 
 def test_registration_flow_match_existing(client, db):
@@ -127,7 +129,8 @@ def test_registration_flow_match_existing(client, db):
     hotel = db.get(Hotel, user.hotel_id)
     assert hotel.id == int(choice) and hotel.is_subscriber
     sub = db.execute(select(Subscription).where(Subscription.hotel_id == hotel.id)).scalar_one()
-    assert sub.status == "trial"
+    assert sub.status == "trial" and (sub.renews_at - sub.started_at).days == 60
+    assert hotel.room_count >= 24 and sub.plan.code == plan_for_rooms(hotel.room_count)
     assert client.get("/panel/oneriler").status_code == 200
     # kurulum tamamlama
     r = Browser(client).post("/panel/hos-geldiniz")

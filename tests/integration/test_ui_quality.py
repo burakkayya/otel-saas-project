@@ -152,7 +152,7 @@ def _start_registration(client, hotel_name, district, email):
     token = csrf_from(client, "/kayit")
     r = client.post("/kayit", data={"csrf_token": token, "hotel_name": hotel_name, "province": "Muğla", "district": district,
                                     "address": "", "star_rating": "", "full_name": "Deneme Yetkili", "email": email,
-                                    "plan_code": "profesyonel", "kvkk": "1"}, follow_redirects=False)
+                                    "room_count": "24", "kvkk": "1"}, follow_redirects=False)
     assert r.status_code == 303
     return client.get("/kayit/eslestir").text
 
@@ -177,40 +177,38 @@ def test_backtest_does_not_call_inventory_drop_sales(hotel_browser):
     assert "Kalan oda düşüşü" in html
 
 
-def test_plan_features_match_limits(db):
-    """Paket özellik maddeleri sınırlarla çelişmez; olmayan e-posta altyapısı vaat edilmez."""
+def test_every_plan_has_the_same_engine(db):
+    """Paketi yalnız oda sayısı belirler: rakip sayısı ve ufuk bütün paketlerde aynıdır, küçük otel zayıf motor almaz."""
+    from app.seed import PLANS
+    from app.services.billing import plan_for_rooms
+
+    assert len({(p["max_competitors"], p["max_room_types"], p["horizon_days"]) for p in PLANS}) == 1
+    assert [p["monthly_price_eur"] for p in PLANS] == [29, 59, 119, 249]
+    assert [plan_for_rooms(n) for n in (1, 15, 16, 40, 41, 100, 101, None)] == [
+        "baslangic", "baslangic", "profesyonel", "profesyonel", "buyuk", "buyuk", "resort", "profesyonel"]
+
+
+def test_old_default_plans_are_migrated(db):
+    """Önceki sürümün değiştirilmemiş paketi yeni fiyata taşınır; yöneticinin değiştirdiği pakete dokunulmaz."""
     from sqlalchemy import select
 
     from app.models import Plan
+    from app.seed import _OLD_DEFAULTS, PLANS, ensure_base
 
-    for plan in db.execute(select(Plan)).scalars():
-        text = " ".join(plan.features or []).lower()
-        if plan.max_room_types:
-            assert "sınırsız oda" not in text, plan.code
-        if "e-posta" in text:
-            assert "yakında" in text, plan.code
-        assert "compset" not in text, plan.code
-
-
-def test_old_default_plan_features_are_migrated(db):
-    """Önceki sürümün değiştirilmemiş varsayılan maddeleri güncel metne taşınır; yöneticinin özel metnine dokunulmaz."""
-    from sqlalchemy import select
-
-    from app.models import Plan
-    from app.seed import _OLD_DEFAULT_FEATURES, PLANS, ensure_base
-
+    new = {p["code"]: p for p in PLANS}
     resort = db.execute(select(Plan).where(Plan.code == "resort")).scalar_one()
     pro = db.execute(select(Plan).where(Plan.code == "profesyonel")).scalar_one()
-    resort.features = list(_OLD_DEFAULT_FEATURES["resort"])
-    pro.features = ["Özel madde"]
+    price, texts = _OLD_DEFAULTS["resort"]
+    resort.name, resort.monthly_price_eur, resort.features, resort.horizon_days = "Resort & Zincir", price, list(texts[0]), 90
+    pro.monthly_price_eur, pro.features = 129, ["Özel madde"]
     db.commit()
     ensure_base(db)
     db.commit()
     db.refresh(resort)
     db.refresh(pro)
-    assert resort.features == next(p["features"] for p in PLANS if p["code"] == "resort")
-    assert pro.features == ["Özel madde"]
-    pro.features = next(p["features"] for p in PLANS if p["code"] == "profesyonel")
+    assert (resort.name, float(resort.monthly_price_eur), resort.features, resort.horizon_days) == ("Resort ve Zincir", 249, [], 60)
+    assert (float(pro.monthly_price_eur), pro.features) == (129, ["Özel madde"])
+    pro.monthly_price_eur, pro.features = new["profesyonel"]["monthly_price_eur"], []
     db.commit()
 
 

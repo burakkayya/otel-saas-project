@@ -533,3 +533,96 @@ kalır: çok gecelik konaklamalar kazancın bir bölümünü karşılaştırma g
 - iCal'da kapatılan oda ile satılan oda ayrılmaz; uzun kapanışlar elenir, kısa olanlar satış sayılır.
 - Gelir, gecenin takvimde kapandığı günkü fiyattan tahmin edilir; gerçek satış fiyatı ve indirimler görünmez.
 - Takvimsiz otelde gerçek Bodrum fiyatlarıyla sonuç v2 ile birebir aynıdır (698 gece).
+
+## 24. Paketler, deneme süresi ve otel başı maliyet (29 Aralık 2026)
+
+Her pakette aynı motor: 60 gece, 8 otomatik rakip (12'ye kadar), bütün özellikler. Fiyatı yalnız oda sayısı belirler.
+Yeni otel 60 gün ücretsiz dener. Yönetim → Abonelikler'de "Pilot" seçilen otel, abonelik başlangıcından sayılan 6 ay ücretsiz kullanır.
+Yönetici fiyatını ya da maddelerini değiştirmediyse eski paketler `init-db` ile yenilerine taşınır.
+
+Aylık gider, en pahalı durum: 12 rakip, hiçbir rakip ortak değil, ilde tek otel. Oda sayısı veri giderini değiştirmez;
+otel başına günde bir fiyat takvimi çekilir (13 otel × 30 gün × 0,0074 €, artı ilin haftalık aramaları 0,41 €).
+
+| Paket | Fiyat | Veri | Kart komisyonu (%4 varsayım, KDV'li tutardan) | Kalan |
+|---|---|---|---|---|
+| Küçük | 29 € | 3,30 € | 1,39 € | 24,31 € |
+| Orta | 59 € | 3,30 € | 2,83 € | 52,87 € |
+| Büyük | 119 € | 3,30 € | 5,71 € | 109,99 € |
+| Resort ve Zincir | 249 € | 3,30 € | 11,95 € | 233,75 € |
+
+Olağan durumda (8 rakip) veri 2,41 €; aynı ilde 5 otel ve %30 ortak rakiple 1,55 €. Deneme otel başına en çok 6,60 €, pilot 19,80 €.
+Tabloda olmayanlar: sunucu (ortak gider), muhasebe, vergi, satış ve destek için harcanan zaman.
+
+## 25. Oda sayısı doğrulaması ve kendiliğinden yenileme (29 Aralık 2026)
+
+`app/services/billing.py`; her gün 09:00'da çalışan "Abonelik yenileme ve hatırlatmalar" işi.
+
+- **Paket oda sayısından belirlenir.** Kayıtta paket seçilmez, oda sayısı yazılır. Bağlı takvimler daha çok oda gösterirse sayı ve paket
+  yükselir, otele haber gider, yeni ücret bir sonraki faturada geçerli olur. İki kanaldan bağlanan aynı oda (dolu geceleri birebir aynı) bir kez sayılır.
+- **Küçültme.** Otel, takvimlerinin gösterdiğinden az oda yazamaz ve kendini küçük pakete geçiremez; yönetici oda sayısını değiştirir.
+  Yöneticinin yazdığı sayı, takvimler artmadıkça kendiliğinden değişmez.
+- **Yenileme.** Ücretsiz dönem bitmeden 14 ve 3 gün önce panelden (SMTP ayarlıysa e-postayla da) haber verilir, bitince abonelik aktif olur ve
+  aylık fatura kaydı açılır. En az 3 gün önce haber gitmediyse ücret başlamaz, süre 14 gün uzar. Dönem bitmeden iptal eden otele fatura çıkmaz.
+- **Gecikme.** 14 günde ödenmeyen faturada durum "Ödeme gecikti" olur, yeni fatura açılmaz, öneriler sürer. Fatura ödendi yapılınca abonelik yeniden aktif olur.
+- Sistem uzun süre kapalı kalırsa geçmiş aylar topluca faturalanmaz.
+
+## 26. Ücretsiz fiyat raporu (29 Aralık 2026)
+
+`/rapor`; `app/services/report.py`, `app/routers/report.py`. Otelci üye olmadan otelini seçer, önümüzdeki 30 gecede çevresindeki
+en çok 8 rakibe göre yerini görür, sayfayı yazdırır ya da bağlantısını paylaşır. Rapor durumu gösterir, fiyat önermez.
+
+- **Her otele bir kez** (kullanıcı kararı). Aynı otel yeniden istenirse var olan rapor açılır; 30 gün sonra rapor silinir, hak kullanılmış kalır.
+  Hazırlanamayan ya da rakip fiyatı yetmediği için boş çıkan rapor haktan düşmez. Yönetici bu sınıra takılmaz, üç günden eski raporu yeniler.
+- **Karşılaştırma.** O gece fiyat veren rakiplerin medyanı; en az 3 rakip gerekir, %5'ten küçük fark aynı düzey sayılır.
+- **Gider (canlı mod).** Rapor başına en çok 11 istek: ad araması, haftalık önbellekli ilçe listesi, 9 fiyat takvimi; yaklaşık 0,08 €.
+  Günde en çok 20 yeni rapor (`REPORT_DAILY_LIMIT`), yani en çok 1,63 €; ad araması günde en çok 60 (0,44 €). Bir adresten saatte 10 arama.
+- **Gizlilik.** E-posta, telefon, ad istenmez. Rapor sayfaları arama motorlarına kapalıdır (`noindex`).
+- Alışılmış farkı %30'u aşan otel başka bir fiyat sınıfında sayılır: rapor bunu hata diye göstermez, farkın saptığı geceleri gösterir.
+- Son istenen raporlar Yönetim → Oteller ekranında listelenir.
+
+## 27. Otel tipi tespiti (29 Aralık 2026)
+
+`app/services/hotel_type.py`. Önceden canlı veride tip hiç bilinmiyordu, elle kaydolan her otele "butik" yazılıyordu ve rakip seçimi tipe bakmıyordu.
+
+- **Tespit.** Pansiyon, butik, apart, tatil oteli, zincir, termal, hostel, bungalov/kamp addan okunur; ad söylemiyorsa otel "standart" sayılır ve
+  belirsiz olduğu bilinir (puanı ortaya çekilir, ekranda tip yazılmaz). Otelci Ayarlar'dan, yönetici otel sayfasından düzeltir.
+- **Rakip seçimi.** Benzerlik puanı: mesafe 0,30, fiyat düzeyi 0,30, otel tipi 0,20, yıldız 0,15, oda tipleri 0,05. Biri her şey dahil, öbürü değilse tip puanı yarıya iner.
+- **Ölçüm.** Gerçek Bodrum listesinde (300 otel; hakem, LiteAPI'nin tip etiketi) tatil otellerinin rakiplerinde tatil oteli payı %16'dan %51'e,
+  apartlarda apart payı %10'dan %27'ye, her şey dahil otellerde her şey dahil payı %10'dan %67'ye çıktı; pansiyon ve apartlara tatil oteli gelmesi
+  %9'dan %1'e indi. Ortanca uzaklık 0,4 km'den 0,5 km'ye çıktı. Otellerin %39'unun tipi addan kesin anlaşılıyor.
+- **Denenip alınmayan.** Her şey dahil otelde oda giderini %20 yerine %40 saymak benzetimde kârı artırmadı (+%11,6'ya karşı +%13,0; 6 koşu).
+  Fiyat duyarlılığı da tipe göre varsayılmaz; otelin kendi satışından öğrenilir.
+
+## 28. Fiyatın kapsamı: oda ve kahvaltı (29 Aralık 2026)
+
+`app/services/offers.py`, `SerpApiHotelsClient`. Google fiyat takvimi gecede tek fiyat verir, neyin fiyatı olduğunu söylemez. Kahvaltılı
+fiyat, rakibin kahvaltısız fiyatıyla kıyaslanabiliyordu.
+
+- **Okuma.** Abone ve rakipleri için haftada bir, satışta olduğu bilinen tek gecenin Google otel sayfası (SerpApi, otel başına bir istek):
+  oda adı, iki kişilik fiyat, kahvaltının dahil olup olmadığı. Satışta olmayan otele istek harcanmaz. Bilgi çıkmazsa öncekisi 60 gün geçerli.
+- **Deneme (9 ücretsiz istek, gerçek Bodrum otelleri).** 13 Ocak gecesi 7 otel soruldu, 5'inin fiyatı vardı; 4'ünde oda ve kahvaltı bilgisi geldi (3 kahvaltısız,
+  1 kahvaltılı), 1'inde otelin kahvaltı vermediği yazıyordu. Mayıs için sorulan 2 otelin fiyatı yoktu. Sayfadaki "ücretsiz kahvaltı" etiketi üç otelde
+  satış sitelerinin kahvaltısız fiyatıyla çelişti; bu yüzden etikete değil fiyatın koşuluna bakılır.
+- **Çevirme.** Rakibin fiyatı otelin kapsamına çevrilir (yalnız oda ↔ kahvaltı dahil): öneri, rakip seçimi, geçmiş test, Rakiplerim, öneri ayrıntısı, ücretsiz rapor.
+  Aynı odayı iki türlü satan otelde kahvaltının payı doğrudan ölçülür; ölçülemeyende %25 varsayılır, varsayım ölçülen otel sayısı arttıkça silinir.
+- **Çevrilmeyenler.** Yarım pansiyon ve her şey dahilin payı ölçülemiyor: fiyat çevrilmez (her şey dahil için §29). Bilinmeyen kapsam tahmin edilmez.
+  Tatil otelinde kahvaltı yazmaması "yalnız oda" sayılmaz.
+- **Önerinin kendisi.** Motor otelin her rakibe göre alışılmış farkını izlediği için sabit bir kahvaltı farkı öneriyi zaten az etkiliyordu; çevirme fiyat
+  aralığını, yeni otelin konumunu, rakip seçimini ve ekrandaki kıyası düzeltir.
+- **Otelci.** Ayarlar → Otel bilgileri'nde kapsam tespit edilir ya da seçilir; seçim tespitten önce gelir. Rakiplerim'de oda tipine göre fiyat tablosu vardır.
+- **Kota.** Uçuş ve otel sorguları aynı aylık sayacı kullanır; 40 sorgu uçuşlara ayrılır, yenilemeler aya yayılır, ücretsiz rapor abonelere en az 100 sorgu bırakır.
+
+## 29. Oda basamakları ve her şey dahil (29 Aralık 2026)
+
+**Oda adı eşleştirilmez (kullanıcı kararı).** Kayıtlı 9 gerçek otelde "Deluxe" en ucuz odayla aynı fiyattan %61 pahalıya, "Suite" %52'den %124 pahalıya kadar değişiyordu.
+
+- **Öneri otelin kendi odalarından çıkar.** Rakiplerle yalnız en ucuz oda kıyaslanır; diğer odaların önerisi, en ucuz odanın önerisi × otelin kendi oda farkıdır
+  (`offers.room_ratios`, `pricing.generate_for_hotel`). Fark önce kendi fiyatlarından, tek tek izlenmiyorsa haftalık okumadan gelir. Farkı bilinmeyen odaya öneri verilmez.
+- **Canlıda oda listesi.** Haftalık okumada görülen odalar (en çok 6) otelin oda tiplerine eklenir (`offers.sync_rooms`).
+- **Basamak.** İki kişilik odalar: en ucuzdan en çok %15 pahalı temel, %50'ye kadar üst, daha pahalısı en üst oda; üç ve daha çok kişilik odalar ayrı. Otelci Oda Tipleri'nden
+  değiştirir. Basamak yalnız Rakiplerim'deki tabloyu etkiler; tablo gerçek oda adını yazar ve bilgi içindir. `RoomType.category` artık basamağı tutar.
+- **Sınır.** Google metrekare vermiyor; basamak odanın kalitesini değil, otelin ona biçtiği farkı gösterir. %15 ve %50 ilk seçimdir.
+- **Her şey dahil.** Google otel sayfasındaki "All inclusive available" etiketi okunur. 6 ücretsiz sorguda yaklaşık 65 otele bakıldı: tanıtım metninde "all-inclusive" yazan
+  9 otelin 9'unda etiket var; adında yazmayan Rixos ve Titanic'te de var. Siteler bu otellerin fiyatını "kahvaltı dahil" diye yazdığı için etiket önce gelir; en ucuz fiyatı
+  kahvaltısızsa kapsam "bilinmiyor" kalır. Etiket "bu seçenek var" demektir, iki türlü satan otelde yanılabilir; otelci Ayarlar'dan düzeltir.
+- **Kıyas.** Her şey dahil otel ile olmayan otel birbirinin kıyasına girmez (geriye en az 3 rakip kalıyorsa; otelcinin onayladığı rakip kalır) ve rakip seçiminde sona düşer.

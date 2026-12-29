@@ -4,7 +4,6 @@
 {% block crumbs %}<div class="crumbs"><a href="/admin/oteller">Oteller</a> / {{ h.district }}, {{ h.province }}</div>{% endblock %}
 {% block top_actions %}{% if h.is_subscriber %}<form method="post" action="/admin/oteller/{{ h.id }}/panel" class="inline">{{ ui.csrf() }}<button class="btn primary" type="submit">{{ ui.icon('eye') }}Otel paneline bak</button></form>{% endif %}{% endblock %}
 {% block content %}
-{% set TYPES = {'pension':'Pansiyon','boutique':'Butik','midscale':'Orta ölçek','resort':'Resort','chain':'Zincir'} %}
 <div class="panel"><div class="panel-body">{{ ui.facts([
   ("Abonelik", h.active_subscription.plan.name if h.active_subscription else "Yok", ({"trial": "Deneme", "active": "Aktif", "past_due": "Ödeme gecikti", "canceled": "İptal"}.get(h.active_subscription.status, h.active_subscription.status) if h.active_subscription else "Rakip veya kontrol oteli")),
   ("Üretilen öneri", sugg_count|num, none),
@@ -18,11 +17,11 @@
     {% if labels %}{{ ui.chart("line", {"labels": labels, "unit": "eur", "series": sers}, "hd-line", "", "Fiyat geçmişi", true) }}{% else %}<p class="muted">Fiyat verisi yok.</p>{% endif %}
   </div></div>
 <div class="more-group">
-{% call ui.more("Otel bilgileri", TYPES.get(h.hotel_type, 'Tip girilmedi') ~ (", " ~ h.star_rating ~ " yıldız" if h.star_rating else "") ~ (", " ~ h.room_count ~ " oda" if h.room_count else "") ~ ("" if h.is_active else ", pasif")) %}
+{% call ui.more("Otel bilgileri", hotel_type_label(h) ~ (", " ~ h.star_rating ~ " yıldız" if h.star_rating else "") ~ (", " ~ h.room_count ~ " oda" if h.room_count else "") ~ ("" if h.is_active else ", pasif")) %}
   <form class="form" method="post" action="/admin/oteller/{{ h.id }}">{{ ui.csrf() }}
     <div class="two"><div class="field"><label for="h-star_rating">Yıldız</label><input id="h-star_rating" type="number" min="1" max="5" name="star_rating" value="{{ h.star_rating or '' }}"></div>
       <div class="field"><label for="h-room_count">Oda sayısı</label><input id="h-room_count" type="number" min="1" name="room_count" value="{{ h.room_count or '' }}"></div></div>
-    <div class="two"><div class="field"><label for="h-hotel_type">Tip</label><select id="h-hotel_type" name="hotel_type">{% for k, v in TYPES.items() %}<option value="{{ k }}" {{ 'selected' if h.hotel_type == k }}>{{ v }}</option>{% endfor %}</select></div>
+    <div class="two"><div class="field"><label for="h-hotel_type">Tip</label><select id="h-hotel_type" name="hotel_type">{{ ui.auto_type(h) }}{% for k, v in HOTEL_TYPES.items() %}<option value="{{ k }}" {{ 'selected' if h.hotel_type == k }}>{{ v }}</option>{% endfor %}</select></div>
       <div class="field"><label for="h-district">İlçe</label><input id="h-district" name="district" value="{{ h.district or '' }}"></div></div>
     <label class="check"><input type="checkbox" name="is_active" value="1" {{ 'checked' if h.is_active }}><span>Fiyat taramasına dahil</span></label>
     <dl class="kv small"><dt>Kaynak kimliği</dt><dd>{{ h.source_id or '—' }}</dd><dt>Konum</dt><dd>{{ h.lat }}, {{ h.lng }}</dd><dt>Adres</dt><dd>{{ h.address or '—' }}</dd></dl>

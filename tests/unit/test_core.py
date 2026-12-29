@@ -88,7 +88,7 @@ def test_unit_economics_scaling():
     small = estimate_monthly_requests(EconomicsInput(subscribers=10))
     big = estimate_monthly_requests(EconomicsInput(subscribers=100))
     assert big["dataforseo"] > small["dataforseo"] * 4  # ilçe aramaları ve Trends abone sayısına bağlı değil
-    assert big["serpapi"] == small["serpapi"]  # uçuş sorgusu abone sayısına bağlı değil
+    assert small["serpapi"] <= big["serpapi"] == 240  # otel başına haftalık oda/kahvaltı sorgusu; aylık tavan aşılmaz
     assert "rapidapi" not in small and "amadeus" not in small and "fixer" not in small
 
 
@@ -127,5 +127,5 @@ def test_usage_tracker_counts_demo_calls():
 
 
 def test_unit_economics_serpapi_stays_within_free_plan():
-    assert estimate_monthly_requests(EconomicsInput(provinces=2))["serpapi"] == 34
+    assert estimate_monthly_requests(EconomicsInput(provinces=2, subscribers=1, compset_size=8, overlap_pct=0))["serpapi"] == 73  # 34 uçuş + 9 otel × 4,3
     assert estimate_monthly_requests(EconomicsInput(provinces=81))["serpapi"] == 240

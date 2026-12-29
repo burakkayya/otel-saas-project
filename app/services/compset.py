@@ -1,6 +1,6 @@
 """Compset (rakip seti) belirleme. Doküman 5.1.
 
-Puan = 0.35·mesafe + 0.25·yıldız + 0.10·oda tipi benzerliği + 0.30·fiyat bandı yakınlığı
+Puan = 0.30·mesafe + 0.20·otel tipi + 0.15·yıldız + 0.30·fiyat bandı yakınlığı + 0.05·oda tipi benzerliği
 Yakın rakip yoksa (izole otel) yarıçap kademeli olarak genişletilir.
 """
 from __future__ import annotations
@@ -15,9 +15,11 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models import CompetitorSet, CompsetFeedback, Hotel, Plan, Subscription, utcnow
+from app.services import hotel_type, offers
 from app.services.market import category_price_by_hotel, room_types_by_category
 
-WEIGHTS = {"distance": 0.35, "star": 0.25, "room_types": 0.10, "price_band": 0.30}
+WEIGHTS = {"distance": 0.30, "type": 0.20, "star": 0.15, "room_types": 0.05, "price_band": 0.30}
+ALL_BONUS = 0.10      # ikisi de her şey dahil
 HISTORY_BONUS = 0.05  # geçmişi olan otel eşit benzerlikte öne geçer (geçmiş test yapılabilir)
 RADII_KM = (5.0, 12.0, 30.0, 80.0)
 
@@ -52,7 +54,7 @@ def _score(base: Hotel, cand: Hotel, dist: float, radius: float, base_cats: set,
         p_score = max(0.0, 1 - abs(math.log(cand_price / base_price)) / math.log(2.5))
     else:
         p_score = 0.5
-    comps = {"distance": round(d_score, 3), "star": round(s_score, 3),
+    comps = {"distance": round(d_score, 3), "type": hotel_type.similarity(base, cand), "star": round(s_score, 3),
              "room_types": round(r_score, 3), "price_band": round(p_score, 3)}
     total = sum(WEIGHTS[k] * v for k, v in comps.items())
     return round(total, 3), comps
@@ -81,6 +83,8 @@ def rank_candidates(db: Session, hotel: Hotel, today: date | None = None, limit:
     ids = [hotel.id] + [o.id for o in others]
     cats = room_types_by_category(db, ids)
     prices = category_price_by_hotel(db, ids, "standard", today - timedelta(days=21), today + timedelta(days=30), as_of=today)
+    same = offers.match(db, hotel, others)
+    prices = offers.scaled(prices, same.factor)  # fiyat bandı aynı kapsamda kıyaslanır
     base_price = _median_price(prices.get(hotel.id, {}))
     base_cats = set(cats.get(hotel.id, {}).keys())
     cands = []
@@ -89,13 +93,16 @@ def rank_candidates(db: Session, hotel: Hotel, today: date | None = None, limit:
             continue
         score, comps = _score(hotel, o, dists[o.id], radius, base_cats, set(cats.get(o.id, {}).keys()),
                               base_price, _median_price(prices.get(o.id, {})))
+        if same.own == "all" and same.boards.get(o.id) == "all":
+            score = round(min(1.0, score + ALL_BONUS), 3)
         cands.append(Candidate(o, round(dists[o.id], 2), score, comps))
     # Satış kanalında hiç fiyatı gözlenmemiş otel (ör. kışın kapalı) kıyas veremez: veri olanlar önce gelir. Geçmişi
     # olan otel yalnız küçük bir artı alır: yoksa başka abone için taranan alakasız oteller yeni abonenin rakibi olurdu.
     def history(hid: int) -> bool:
         return sum(1 for d in prices.get(hid, {}) if d < today) >= 5
 
-    cands.sort(key=lambda c: (bool(cats.get(c.hotel.id)), c.score + HISTORY_BONUS * history(c.hotel.id)), reverse=True)
+    # Her şey dahil otelle olmayan otel ancak başka aday kalmazsa rakip olur
+    cands.sort(key=lambda c: (bool(cats.get(c.hotel.id)), c.hotel.id not in same.apart, c.score + HISTORY_BONUS * history(c.hotel.id)), reverse=True)
     return cands[:limit], radius
 
 

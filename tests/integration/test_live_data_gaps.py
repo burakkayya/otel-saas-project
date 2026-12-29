@@ -67,16 +67,18 @@ def _isolated_market(db):
     return own, rows[1][0]
 
 
-def test_single_competitor_is_not_a_market_and_positioning_falls_back(db):
+def test_better_room_follows_the_hotels_own_gap_not_the_rivals_room_name(db):
+    """Rakibin €45'lik "Deluxe"i, otelin €180'lik "Deluxe"iyle aynı oda değildir: öneri en ucuz odadan, kendi farkıyla çıkar."""
     own, deluxe = _isolated_market(db)
     out = generate_for_hotel(db, own, date.today(), date.today() + timedelta(days=6), persist=False)
     dlx = [s for s in out if s.room_type_id == deluxe.id]
-    assert dlx
+    base = {s.stay_date: float(s.suggested_price) for s in out if s.room_type_id != deluxe.id}
+    assert dlx and len(base) == len(dlx)
     for s in dlx:
         r = s.rationale
-        assert r["comp_count"] == 0, "tek rakip piyasa sayılmamalı"
-        assert r["position_index"] > 1.5, "deluxe için standart odadaki konumlama (≈2) kullanılmalı"
-        assert float(s.suggested_price) > 120, "pansiyonun €180'lik odasına tek ucuz rakibin €45'i önerilmemeli"
+        assert r["comp_count"] == 3 and r["comp_median"] == 50, "rakiplerin en ucuz odaları kıyaslanır"
+        assert r["room"] == {"ratio": 1.8, "base": "Standart", "read": False}
+        assert abs(float(s.suggested_price) - base[s.stay_date] * 1.8) <= 2
 
 
 def test_room_types_keep_their_premium_within_category(db):

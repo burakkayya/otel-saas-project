@@ -21,7 +21,7 @@ from app.models import (
     RoomType,
     Subscription,
 )
-from app.services import turkey_map
+from app.services import offers, turkey_map
 from app.services.demand import demand_map
 from app.services.market import _aware, category_price_by_hotel, compset_ids, latest_observations
 from app.services.regions import PROVINCES
@@ -86,7 +86,7 @@ def suggestion_rows(db: Session, hotel: Hotel, start: date, end: date, category:
             if s:
                 o = own.get((rt.id, d))
                 r = s.rationale or {}
-                own_price = o.price_eur if o else None
+                own_price = o.price_eur if o else r.get("own_price") if (r.get("room") or {}).get("read") else None  # fiyatı tek tek izlenmeyen oda: en ucuz oda × oda farkı
                 change = round((float(s.suggested_price) / own_price - 1) * 100, 1) if own_price else None
                 ds = dm.get(d)
                 rows.append({
@@ -105,12 +105,16 @@ def suggestion_rows(db: Session, hotel: Hotel, start: date, end: date, category:
     return rows
 
 
-def market_grid(db: Session, hotel: Hotel, category: str, start: date, end: date) -> dict:
+def market_grid(db: Session, hotel: Hotel, category: str, start: date, end: date, raw: bool = False) -> dict:
+    """raw: rakip fiyatları kanalda göründüğü gibi (dışa aktarma); değilse otelin kapsamına çevrilmiş (kahvaltı farkı)."""
     comp = compset_ids(db, hotel.id)
     ids = [hotel.id] + comp
     prices = category_price_by_hotel(db, ids, category, start, end)
     prev = category_price_by_hotel(db, ids, category, start, end, as_of=date.today() - timedelta(days=7))
     hotels = {h.id: h for h in db.execute(select(Hotel).where(Hotel.id.in_(ids))).scalars()}
+    same = offers.match(db, hotel, [h for i, h in hotels.items() if i != hotel.id])
+    if not raw:
+        prices, prev = offers.scaled(prices, same.factor), offers.scaled(prev, same.factor)
     dates = [start + timedelta(days=i) for i in range((end - start).days + 1)]
     rows = []
     for hid in ids:
@@ -123,7 +127,7 @@ def market_grid(db: Session, hotel: Hotel, category: str, start: date, end: date
                 "closed": bool(o and o.price_eur is None),
                 "change": round((o.price_eur / p.price_eur - 1) * 100, 1) if o and p and o.price_eur and p.price_eur else None,
             })
-        rows.append({"hotel": hotels.get(hid), "is_self": hid == hotel.id, "cells": cells})
+        rows.append({"hotel": hotels.get(hid), "is_self": hid == hotel.id, "cells": cells, "converted": hid in same.factor})
     medians, p25s, p75s, own_series = [], [], [], []
     for i in range(len(dates)):
         vals = [r["cells"][i]["price"] for r in rows if not r["is_self"] and r["cells"][i]["price"]]
@@ -137,7 +141,7 @@ def market_grid(db: Session, hotel: Hotel, category: str, start: date, end: date
             p25s.append(None)
             p75s.append(None)
         own_series.append(rows[0]["cells"][i]["price"])
-    return {"dates": dates, "rows": rows, "median": medians, "p25": p25s, "p75": p75s, "own": own_series}
+    return {"dates": dates, "rows": rows, "median": medians, "p25": p25s, "p75": p75s, "own": own_series, "board": same.own, "converted": len(same.factor)}
 
 
 def hotel_dashboard(db: Session, hotel: Hotel, today: date | None = None) -> dict:

@@ -176,6 +176,8 @@
 {%- endmacro %}
 
 {# Ayrıntı bölümü: kapalıyken yalnız başlık ve tek satırlık cevap görünür, isteyen açar. Kullanım: {% call ui.more("Başlık", "özet") %}…{% endcall %} #}
+{% macro auto_type(h) -%}<option value="auto">Otomatik ({{ hotel_type_guess(h)|lower }})</option>{%- endmacro %}
+
 {% macro more(title, hint=None, open=False, id=None, flush=False) -%}
 <details class="more"{% if id %} id="{{ id }}"{% endif %}{% if open %} open{% endif %}>
   <summary><h2>{{ title }}</h2>{% if hint %}<span class="more-hint">{{ hint }}</span>{% endif %}{{ icon('chevron-right', 'ico more-chev') }}</summary>
@@ -240,13 +242,12 @@
 {% macro plan_cards(plans) -%}
 <div class="plans">
   {% for p in plans %}
-  <article class="plan {{ 'featured' if loop.index == 2 }}">
-    {% if loop.index == 2 %}<p class="plan-flag">Önerimiz</p>{% endif %}
+  <article class="plan">
     <h3 class="p-name">{{ p.name }}</h3>
     <p class="p-target">{{ p.target }}</p>
-    <p class="p-price">€{{ p.monthly_price_eur|num }}<small> / ay</small></p>
-    <ul>{% for f in p.features or [] %}<li>{{ icon('check') }}<span>{{ f }}</span></li>{% endfor %}</ul>
-    <a class="btn lg {{ 'primary' if loop.index == 2 }}" href="/kayit?paket={{ p.code }}">14 gün ücretsiz başla</a>
+    <p class="p-price">€{{ p.monthly_price_eur|num }}{% if p.code == "resort" %}<span>’dan</span>{% endif %}<small> / ay</small></p>
+    {% if p.features %}<ul>{% for f in p.features %}<li>{{ icon('check') }}<span>{{ f }}</span></li>{% endfor %}</ul>{% endif %}
+    <a class="btn lg" href="/kayit">{{ settings.trial_days }} gün ücretsiz başla</a>
   </article>
   {% endfor %}
 </div>

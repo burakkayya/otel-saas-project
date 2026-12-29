@@ -1,34 +1,21 @@
 {% extends "partials/public_layout.html" %}
 {% block title %}Paketler{% endblock %}
 {% block main_class %}site-full{% endblock %}
-{% macro yes() %}<span class="yes">{{ ui.icon('check') }}<span class="sr-only">Var</span></span>{% endmacro %}
-{% block hero %}{% call ui.site_title("Tesisinize göre paket seçin") %}<p>14 gün ücretsiz, kart istemez. Sözleşme yok; istediğiniz gün değiştirir ya da bırakırsınız.</p>{% endcall %}{% endblock %}
+{% block hero %}{% call ui.site_title("Oda sayınız kadar ödeyin") %}<p>{{ settings.trial_days }} gün ücretsiz, kart istemez. Sözleşme yok; istediğiniz gün bırakırsınız.</p>{% endcall %}{% endblock %}
 {% block content %}
 <section class="wrap plans-band">
   {{ ui.plan_cards(plans) }}
-  <p class="fineprint">Fiyatlar aylıktır, KDV dahil değildir.</p>
+  <p class="fineprint">Fiyatlar aylıktır, KDV dahil değildir. Ücretsiz dönem bitince paketiniz kendiliğinden devam eder; 14 ve 3 gün önce haber veririz, istemezseniz panelden iptal edersiniz.</p>
 </section>
 
 <section class="wrap compare-wrap">
-  <div>
-    <details class="compare-more"><summary>Tüm özellikleri karşılaştırın</summary>
-    <div class="panel compare"><div class="table-wrap">
-      <table class="data">
-        <thead><tr><th>Özellik</th>{% for p in plans %}<th class="num">{{ p.name }}</th>{% endfor %}</tr></thead>
-        <tbody>
-          <tr><th scope="row">Rakip seti büyüklüğü</th>{% for p in plans %}<td class="num">{{ p.max_competitors }} otel</td>{% endfor %}</tr>
-          <tr><th scope="row">Oda kategorisi</th>{% for p in plans %}<td class="num">{{ p.max_room_types }}</td>{% endfor %}</tr>
-          <tr><th scope="row">Kaç gün ilerisi için öneri</th>{% for p in plans %}<td class="num">{{ p.horizon_days }} gün</td>{% endfor %}</tr>
-          <tr><th scope="row">Günlük fiyat önerisi ve gerekçesi</th>{% for p in plans %}<td class="num">{{ yes() }}</td>{% endfor %}</tr>
-          <tr><th scope="row">Rakip fiyatları ve CSV raporlar</th>{% for p in plans %}<td class="num">{{ yes() }}</td>{% endfor %}</tr>
-          <tr><th scope="row">Geçmiş test</th>{% for p in plans %}<td class="num">{{ yes() }}</td>{% endfor %}</tr>
-          <tr><th scope="row">Talep sinyalleri: uçuş, etkinlik, tatil</th>{% for p in plans %}<td class="num">{% if p.monthly_price_eur >= 100 %}{{ yes() }}{% else %}Özet{% endif %}</td>{% endfor %}</tr>
-          <tr><th scope="row">Benzer otellerle etki karşılaştırması</th>{% for p in plans %}<td class="num">{% if p.monthly_price_eur >= 300 %}{{ yes() }}{% else %}Uyum oranı{% endif %}</td>{% endfor %}</tr>
-        </tbody>
-      </table>
-    </div></div>
-    </details>
-  </div>
+  <h2 class="band-title">Her pakette hepsi var</h2>
+  <p class="band-lede">Küçük otel de büyük otelle aynı motoru kullanır.</p>
+  <ul class="all-in">
+    {% for t in ("Önümüzdeki 60 gecenin her biri için fiyat önerisi ve gerekçesi", "8 rakip otomatik seçilir, isterseniz 12’ye çıkarırsınız",
+                 "Talep sinyalleri: arama ilgisi, uçuş fiyatı, tatiller", "Oda takviminizden öğrenen fiyat duyarlılığı",
+                 "Karşılaştırma geceleriyle tahmini etki ölçümü", "Geçmiş test ve CSV raporlar") %}<li>{{ ui.icon('check') }}<span>{{ t }}</span></li>{% endfor %}
+  </ul>
 </section>
 
 <section class="measure-band">
@@ -40,9 +27,10 @@
       <details><summary>Öneriler neye dayanıyor?</summary><p>Rakip setinizin aynı oda kategorisindeki fiyat dağılımına, rakiplerde kalan oda sayısına, bölgenizdeki talep skoruna ve mevsime. Her önerinin yanında onu oluşturan etkenler açıkça yazar.</p></details>
       <details><summary>İşe yaradığını nasıl bileceğim?</summary><p>Panelinizde üç ayrı ölçüm bulunur: geriye dönük test, öneriye uyum oranı ve karşılaştırma geceleri. Oda takvimlerinizi bağladığınızda bazı gecelerde kendi fiyatınızda kalırsınız; öneri verilen geceler onlarla kıyaslanır. Etki rakamları tahmini olarak, güven düzeyiyle birlikte raporlanır.</p></details>
       <details><summary>Hangi bölgelerde çalışıyor?</summary><p>Türkiye'nin 81 ilinde. Kıyı, şehir, termal ve kayak otelleri kendi mevsimine göre hesaplanır. Pilot dönemde bir ilin taraması, o ilden ilk otel eklenince başlar.</p></details>
+      <details><summary>Paketim nasıl belirleniyor?</summary><p>Kayıtta yazdığınız oda sayısına göre. Bağladığınız oda takvimleri daha çok oda gösterirse sayıyı güncelleriz ve size haber veririz; yeni ücret bir sonraki faturada geçerli olur.</p></details>
       <details><summary>Otelim listede yoksa?</summary><p>OTA'larda listelenen tesisleri otomatik izleriz. Listede yoksanız yeni kayıt açar, önerileri bölgenizdeki rakip dağılımına göre üretiriz; kendi fiyatınızı OTA'da yayınladığınızda izlemeye başlarız.</p></details>
     </div>
   </div>
 </section>
 {% endblock %}
-{% block foot_lead %}<div class="wrap foot-lead"><h2>14 gün deneyin, sonra karar verin</h2><div><a class="btn lg primary" href="/kayit">Ücretsiz deneyin</a></div></div>{% endblock %}
+{% block foot_lead %}<div class="wrap foot-lead"><h2>{{ settings.trial_days }} gün deneyin, sonra karar verin</h2><div><a class="btn lg primary" href="/kayit">Ücretsiz deneyin</a></div></div>{% endblock %}

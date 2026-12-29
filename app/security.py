@@ -113,3 +113,4 @@ class LoginRateLimiter:
 
 login_limiter = LoginRateLimiter()
 reset_limiter = LoginRateLimiter(max_attempts=3, window_seconds=900)
+report_limiter = LoginRateLimiter(max_attempts=10, window_seconds=3600)  # ücretsiz rapor: adres başına saatte 10 arama

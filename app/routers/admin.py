@@ -33,7 +33,8 @@ from app.models import (
     utcnow,
 )
 from app.security import hash_password, password_problems
-from app.services import analytics, own_sales
+from app.services import analytics, billing, own_sales, report
+from app.services import hotel_type as hotel_types
 from app.services.backtest import run_backtest
 from app.services.compset import compset_accuracy
 from app.services.costs import EconomicsInput, ensure_provider_costs, measured_usage, provider_labels, unit_economics
@@ -88,7 +89,7 @@ def hotels(request: Request, q: str = "", il: str = "", abone: str = "", sayfa: 
                            .offset(pg["offset"]).limit(pg["per_page"])).scalars())
     rt_counts = dict(db.execute(select(RoomType.hotel_id, func.count()).group_by(RoomType.hotel_id)).all())
     return render(request, "admin/hotels.html", **actx(user, "hotels", rows=rows, pg=pg, q=q, il=il, abone=abone,
-                                                         rt_counts=rt_counts, provinces=active_provinces(db)))
+                                                         rt_counts=rt_counts, provinces=active_provinces(db), reports=report.recent(db)))
 
 
 @router.get("/oteller/{hotel_id}")
@@ -125,10 +126,9 @@ def hotel_update(hotel_id: int, request: Request, star_rating: str = Form(""), r
         raise HTTPException(404)
     if star_rating.isdigit() and 1 <= int(star_rating) <= 5:
         h.star_rating = int(star_rating)
-    if room_count.isdigit():
-        h.room_count = int(room_count)
-    if hotel_type in ("pension", "boutique", "midscale", "resort", "chain"):
-        h.hotel_type = hotel_type
+    if room_count.isdigit() and int(room_count) > 0:
+        billing.set_rooms(db, h, int(room_count), by_admin=True)
+    h.hotel_type = hotel_types.chosen(h, hotel_type)
     h.district = district.strip() or h.district
     h.is_active = bool(is_active)
     audit(db, request, user, "hotel_updated", "hotel", h.id)
@@ -161,16 +161,21 @@ def subscriptions(request: Request, durum: str = "", user: User = Depends(requir
         q = q.where(Subscription.status == durum)
     subs = list(db.execute(q).scalars())
     plans = list(db.execute(select(Plan).order_by(Plan.sort_order)).scalars())
-    return render(request, "admin/subscriptions.html", **actx(user, "subscriptions", subs=subs, plans=plans, durum=durum))
+    return render(request, "admin/subscriptions.html", **actx(user, "subscriptions", subs=subs, plans=plans, durum=durum,
+                                                                rooms={s.id: billing.room_evidence(db, s.hotel) for s in subs}))
 
 
 @router.post("/aboneler/{sub_id}", dependencies=[Depends(csrf_protect)])
 def subscription_update(sub_id: int, request: Request, status: str = Form(...), plan_id: int = Form(...),
                         user: User = Depends(require_admin), db: Session = Depends(get_db)):
     sub = db.get(Subscription, sub_id)
-    if sub is None or status not in ("trial", "active", "past_due", "canceled") or db.get(Plan, plan_id) is None:
+    if sub is None or status not in ("trial", "pilot", "active", "past_due", "canceled") or db.get(Plan, plan_id) is None:
         raise HTTPException(400)
-    sub.status, sub.plan_id = status, plan_id
+    if status == "pilot":  # ücretsiz dönem abonelik başlangıcından sayılır; yeniden kaydetmek süreyi uzatmaz
+        sub.renews_at = billing.add_months(sub.started_at, settings.pilot_months)
+    elif status == "trial" and sub.is_pilot:
+        sub.renews_at = sub.started_at + timedelta(days=settings.trial_days)
+    sub.status, sub.plan_id = "trial" if status == "pilot" else status, plan_id
     if status == "canceled":
         sub.canceled_at = sub.canceled_at or date.today()
         sub.hotel.is_subscriber = False
@@ -254,6 +259,7 @@ def invoice_update(invoice_id: int, request: Request, status: str = Form(...), u
     if inv is None or status not in ("paid", "open", "failed", "void"):
         raise HTTPException(400)
     inv.status = status
+    billing.settle(inv.subscription, date.today())
     audit(db, request, user, "invoice_status", "invoice", inv.id, {"status": status})
     db.commit()
     return redirect("/admin/faturalar", request, f"{inv.number} durumu güncellendi.")

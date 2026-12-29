@@ -1,5 +1,6 @@
 """Yönetim paneli: tüm ekranlar ve işlemler."""
 import re
+from datetime import date
 
 import pytest
 from sqlalchemy import select
@@ -86,6 +87,17 @@ def test_subscription_and_invoice_update(admin_browser, db):
     assert db.get(Subscription, sub.id).status == "past_due"
     admin_browser.post(f"/admin/aboneler/{sub.id}", {"status": "active", "plan_id": sub.plan_id})
     assert admin_browser.post(f"/admin/aboneler/{sub.id}", {"status": "bozuk", "plan_id": sub.plan_id}).status_code == 400
+    # pilot: başlangıçtan 6 ay ücretsiz; yeniden kaydetmek uzatmaz, denemeye çevirmek 60 güne indirir
+    started, renews = sub.started_at, sub.renews_at
+    sub.started_at = date(2026, 8, 31)
+    db.commit()
+    for status, end, pilot in (("pilot", date(2027, 2, 28), True), ("pilot", date(2027, 2, 28), True), ("trial", date(2026, 10, 30), False)):
+        admin_browser.post(f"/admin/aboneler/{sub.id}", {"status": status, "plan_id": sub.plan_id})
+        db.expire_all()
+        assert (sub.status, sub.renews_at, sub.is_pilot) == ("trial", end, pilot)
+        assert ("</span>Pilot</span>" in admin_browser.get("/admin/aboneler").text) is pilot
+    sub.started_at, sub.renews_at, sub.status = started, renews, "active"
+    db.commit()
     inv = db.execute(select(Invoice)).scalars().first()
     assert admin_browser.post(f"/admin/faturalar/{inv.id}", {"status": "failed"}).status_code == 303
     db.expire_all()

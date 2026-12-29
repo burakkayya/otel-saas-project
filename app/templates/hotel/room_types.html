@@ -1,25 +1,24 @@
 {% extends "partials/app_layout.html" %}
 {% block title %}Oda tipleri{% endblock %}
 {% block page_title %}Oda tipleri{% endblock %}
-{% block crumbs %}<div class="crumbs">Odalarınız, rakiplerin aynı kategorideki odalarıyla karşılaştırılır.</div>{% endblock %}
+{% block crumbs %}<div class="crumbs">Her odanın önerisi, en ucuz odanıza göre farkından hesaplanır.</div>{% endblock %}
 {% block content %}
 <div class="panel"><div class="table-wrap"><table class="data stack-sm">
-  <thead><tr><th>Odanız</th><th>Kategorisi</th></tr></thead>
+  <thead><tr><th>Odanız</th><th class="num">En ucuz odanıza göre</th><th>Basamağı</th></tr></thead>
   <tbody>
   {% for rt in rts %}
     <tr><td class="cell-head"><b>{{ rt.raw_name }}</b>{% if rt.confidence|float < 0.75 and not rt.reviewed %} <span class="badge warn">{{ ui.icon('alert') }}Kontrol edin</span>{% endif %}</td>
-      <td class="cell-wide" data-label="Kategorisi"><form method="post" action="/panel/oda-tipleri/{{ rt.id }}" class="row" style="gap:6px;flex-wrap:nowrap">{{ ui.csrf() }}
-        <select name="category" class="input-sm" aria-label="{{ rt.raw_name }} kategorisi">{% for k, v in CATEGORY_LABELS.items() %}<option value="{{ k }}" {{ 'selected' if k == rt.category }}>{{ v }}</option>{% endfor %}</select>
+      <td class="num" data-label="En ucuz odanıza göre">{% if base and rt.id == base.id %}En ucuz odanız{% elif rt.id in ratios %}{{ ((ratios[rt.id] - 1) * 100)|pct(0, true) }}{% else %}<span class="muted">Fiyatı görülmedi</span>{% endif %}</td>
+      <td class="cell-wide" data-label="Basamağı"><form method="post" action="/panel/oda-tipleri/{{ rt.id }}" class="row" style="gap:6px;flex-wrap:nowrap">{{ ui.csrf() }}
+        <select name="category" class="input-sm" aria-label="{{ rt.raw_name }} basamağı">{% for k, v in CATEGORY_LABELS.items() %}<option value="{{ k }}" {{ 'selected' if k == rt.category }}>{{ v }}</option>{% endfor %}</select>
         <button class="btn sm" type="submit">Kaydet</button></form></td></tr>
-  {% else %}<tr><td colspan="2">{{ ui.empty("Oda tipi bulunamadı", "Satış kanalında listelenen odalarınız ilk taramada burada görünür.") }}</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="3">{{ ui.empty("Oda tipi bulunamadı", "Satış kanalında listelenen odalarınız ilk taramada burada görünür.") }}</td></tr>{% endfor %}
   </tbody></table></div></div>
 {% if rts %}
 <div class="more-group">
-{% call ui.more("Kategoriler nasıl belirlendi?") %}
-  <p>Önce oda adındaki kelimelere bakılır (deluxe, süit, aile, standart). Kararsız kalınan adlar bir dil modeline sorulur; yalnızca oda adı gönderilir, kişisel veri gönderilmez. Güveni düşük eşlemeleri ekibimiz kontrol eder. Sizin seçiminiz her zaman önceliklidir.</p>
-  <div class="table-wrap"><table class="data"><thead><tr><th>Oda</th><th>Belirleyen</th><th class="num">Güven</th></tr></thead><tbody>
-    {% for rt in rts %}<tr><td>{{ rt.raw_name }}</td><td>{{ {'manual': 'Siz veya ekibimiz', 'llm': 'Dil modeli'}.get(rt.mapped_by, 'Kelime sözlüğü') }}</td><td class="num">{{ (rt.confidence|float * 100)|pct(0) }}</td></tr>{% endfor %}
-  </tbody></table></div>
+{% call ui.more("Basamaklar nasıl belirlendi?") %}
+  <p>“Deluxe” ya da “Süit” her otelde başka oda demek olduğu için odanın adına değil fiyatına bakılır. En ucuz iki kişilik odanızdan en çok %{{ ((UPPER - 1) * 100)|round|int }} pahalı oda temel, %{{ ((TOP - 1) * 100)|round|int }}'ye kadar pahalı oda üst, daha pahalısı en üst oda sayılır; üç ve daha çok kişilik odalar ayrı tutulur. Fiyatı henüz görülmeyen odada geçici olarak adına bakılır. Sizin seçiminiz her zaman önceliklidir.</p>
+  <p>Basamak yalnız rakiplerle karşılaştırma tablosunda kullanılır; önerilen fiyatı değiştirmez.</p>
 {% endcall %}
 </div>
 {% endif %}

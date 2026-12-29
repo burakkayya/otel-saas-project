@@ -1,0 +1,76 @@
+{% extends "partials/public_layout.html" %}
+{% block title %}{{ data.hotel.name }} fiyat raporu{% endblock %}
+{% block head %}{{ super() }}<meta name="robots" content="noindex">{% endblock %}
+{% block main_class %}site-full{% endblock %}
+{% set signup = '/kayit?otel=' ~ data.hotel.name|urlencode ~ '&il=' ~ data.hotel.province|urlencode ~ '&ilce=' ~ (data.hotel.district or '')|urlencode %}
+{% set word = {'low': 'altında', 'high': 'üstünde', 'near': 'aynı düzeyde'} %}
+{% macro against(n) %}{% if n.gap is none %}—{% elif n.side == 'near' %}Aynı düzeyde{% else %}€{{ (n.own - n.mid)|abs|num }} {{ word[n.side] }}{% endif %}{% endmacro %}
+{% block hero %}{% call ui.site_title(r.say) %}<p>{{ data.hotel.name }}, önümüzdeki 30 gece, çevredeki {{ data.rivals|length }} otelle.</p>{% endcall %}{% endblock %}
+{% block content %}
+<section class="wrap report">
+  <div class="report-lead">
+    <p>{{ r.mean }}</p>
+    <button class="btn" type="button" data-print hidden>{{ ui.icon('download') }}Yazdır ya da PDF kaydet</button>
+  </div>
+
+  <h2>Gece gece fiyatınız</h2>
+  <p class="report-key"><span><i class="k-range"></i>Rakiplerin çoğu bu aralıkta</span><span><i class="k-mid"></i>Rakiplerin ortası</span>
+    {% for side, label in (('low', 'Altındasınız'), ('near', 'Aynı düzey'), ('high', 'Üstündesiniz')) if r.count[side] %}<span><i class="k-own {{ side }}"></i>{{ label }} ({{ r.count[side] }})</span>{% endfor %}</p>
+  <div class="rn-scroll" tabindex="0" role="group" aria-label="30 gecenin fiyat grafiği. Aynı bilgiler aşağıdaki tabloda da var.">
+    <div class="rn-grid">
+      <div class="rn-axis" aria-hidden="true">{% for t, y in r.ticks %}<span style="--y:{{ y }}">€{{ t|num }}</span>{% endfor %}</div>
+      {% for n in r.nights %}<div class="rn-night{{ ' weekend' if n.date.weekday() in (4, 5) }}">
+        <div class="rn-plot">{% for t, y in r.ticks %}<u style="--y:{{ y }}"></u>{% endfor %}
+          {% if n.y %}<i class="rn-range" style="--lo:{{ n.y.lo }};--hi:{{ n.y.hi }}"></i><i class="rn-mid" style="--y:{{ n.y.mid }}"></i>{% if n.y.own is not none %}<i class="rn-own {{ n.side }}" style="--y:{{ n.y.own }}"></i>{% endif %}{% endif %}</div>
+        <b>{{ n.date.day }}</b><small>{{ (n.date|dt('day')).split()[-1] }}</small>
+        <div class="rn-tip"><b>{{ n.date|dt('day') }}</b>{% if n.mid %}<span>Siz <em>{{ n.own|eur }}</em></span><span>Rakiplerin ortası <em>{{ n.mid|eur }}</em></span><span>Çoğu <em>{{ n.lo|eur }} – {{ n.hi|eur }}</em></span>{% else %}<span>Yeterli rakip fiyatı yok</span>{% endif %}</div>
+      </div>{% endfor %}
+    </div>
+  </div>
+  {% if r.missing or r.closed %}<p class="report-note">{% if r.missing %}{{ r.missing }} gece sizin fiyatınız görünmüyor. {% endif %}{% if r.closed %}{{ r.closed }} gece rakiplerinizin yarısından çoğu fiyat vermiyor; dolmuş ya da satışa kapalı olabilirler.{% endif %}</p>{% endif %}
+
+  <div class="report-two">
+    <div>
+      {% if r.peaks %}
+      <h2>Önce bu gecelere bakın</h2>
+      <table class="rivals"><thead class="sr-only"><tr><th>Gece</th><th>Siz</th><th>Rakiplerin ortası</th><th>Fark</th></tr></thead><tbody>
+        {% for n in r.peaks %}<tr><td class="nowrap"><b>{{ n.date|dt('day') }}</b></td><td>Siz {{ n.own|eur }}</td><td>Rakipler {{ n.mid|eur }}</td><td><b>{{ against(n) }}</b></td></tr>{% endfor %}
+      </tbody></table>
+      <p class="report-note">{{ 'Farkın alışılmışınızdan en çok saptığı geceler.' if r.lead == 'class' else 'Rakiplerinizin ortasından en çok ayrıştığınız geceler.' }}</p>
+      {% endif %}
+      <h2>Kim kaça satıyor</h2>
+      <table class="rivals ladder"><thead class="sr-only"><tr><th>Otel</th><th>Uzaklık</th><th>Alışılmış fiyat</th></tr></thead><tbody>
+        {% for h in r.ladder %}<tr{% if h.me %} class="mid"{% endif %}><td>{% if h.rank %}<span class="n">{{ h.rank }}</span>{% else %}<span class="n me"></span>{% endif %}{{ h.name }}{{ ' (siz)' if h.me }}{% if h.board %}<small>{{ BOARDS[h.board] }}{{ ', sizin koşulunuza çevrildi' if h.converted }}</small>{% endif %}</td><td>{{ h.km|num(1) ~ ' km' if h.km is not none }}</td><td><b>{{ h.typical|eur }}</b></td></tr>{% endfor %}
+      </tbody></table>
+      <p class="report-note">30 gecenin ortadaki fiyatı. Rakipleri uzaklık, otel tipi, yıldız ve fiyat düzeyine göre biz seçtik.</p>
+    </div>
+    {% if area %}
+    <div class="map comp-map report-map" role="img" aria-label="{{ data.hotel.name }} ortada, çevresinde {{ data.rivals|length }} rakip">
+      <div class="map-plane" style="--px:{{ area.w // 2 }};--py:{{ area.h // 2 }};--w:{{ area.w }};--h:{{ area.h }}">
+        <img src="/rapor/{{ token }}/harita.svg" alt="" width="{{ area.w }}" height="{{ area.h }}">
+        {% for l in area.labels %}<span class="map-lbl" style="--x:{{ l.x }};--y:{{ l.y }}">{{ l.name }}</span>{% endfor %}
+        {% for km, px in area.rings %}<i class="ring" style="--r:{{ px }}"><small>{{ km|num(1 if km < 1 else 0) }} km</small></i>{% endfor %}
+        {% for p in area.points %}<b class="dot-pin{{ ' far' if p.far }}" style="--x:{{ p.x }};--y:{{ p.y }}" title="{{ p.name }}, {{ p.km|num(1) }} km">{{ p.rank }}</b>{% endfor %}
+        <b class="dot-pin me" style="--x:0;--y:0">Siz</b>
+      </div>
+      {{ ui.map_credit() }}
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="more-group">
+  {% call ui.more("30 gecenin tablosu", "Bütün fiyatlar", flush=True) %}
+    <div class="table-wrap"><table class="data"><thead><tr><th>Gece</th><th class="num">Siz</th><th class="num">Rakiplerin ortası</th><th class="num">Fark</th><th class="num">Fiyat veren rakip</th></tr></thead><tbody>
+      {% for n in r.nights %}<tr><td class="nowrap">{{ n.date|dt('day') }}</td><td class="num">{{ n.own|eur }}</td><td class="num">{{ n.mid|eur }}</td><td class="num">{{ against(n) }}</td><td class="num">{{ n.count }} / {{ data.rivals|length }}</td></tr>{% endfor %}
+    </tbody></table></div>
+  {% endcall %}
+  {% call ui.more("Bu rapor nasıl hazırlandı?", "Kaynak ve sınırlar") %}
+    <p>{% if data.demo %}Bu rapor tanıtım verisiyle hazırlandı; oteller ve fiyatlar gerçek değildir.{% else %}Fiyatlar, Google otel aramasında iki kişi için görünen en düşük gecelik fiyattır; {{ data.at|dt('long') }} günü alındı.{% endif %} {% if data.board %}Fiyatınız {{ BOARDS[data.board] }}. Kahvaltısı farklı olan rakibin fiyatı sizinkiyle aynı koşula çevrildi; kahvaltının payı ölçülemeyen otelde oda fiyatının %{{ (data.share * 100)|round|int }}'i sayıldı. Koşulu yazmayan rakibin fiyatı olduğu gibi durur.{% else %}Kahvaltının dahil olup olmadığı otelinizde okunamadı; oteller arasında farklı olabilir.{% endif %} Oda tipi ve iptal koşulu da farklı olabilir.</p>
+    <p>“Rakiplerin ortası” o gece fiyat veren otellerin tam ortasındaki fiyattır. Fark %5’ten azsa aynı düzeyde sayılır. Aralık çizilirken altı ve daha çok fiyat varsa en ucuz ve en pahalı otel dışarıda bırakılır. Üçten az rakip fiyat veriyorsa o gece karşılaştırılmaz.</p>
+    <p>Rapor durumu gösterir, fiyat önermez. Hangi gece kaç yazmanız gerektiği talebe, mevsime ve kendi satışınıza da bağlıdır.</p>
+  {% endcall %}
+  </div>
+  <p class="report-stamp">{% if data.demo %}Örnek veri. {% endif %}{{ settings.app_name }} fiyat raporu, {{ data.at|dt('long') }}</p>
+</section>
+{% endblock %}
+{% block foot_lead %}<div class="wrap foot-lead"><h2>Peki bu geceler için kaç yazmalısınız?</h2><div><p>Her gece için önerilen fiyat ve nedeni, her sabah panelinizde. {{ settings.trial_days }} gün ücretsiz.</p><a class="btn lg primary" href="{{ signup }}">Ücretsiz deneyin</a></div></div>{% endblock %}

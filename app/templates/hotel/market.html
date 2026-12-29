@@ -32,7 +32,7 @@
       <thead><tr><th scope="col" class="hname">Otel</th>{% for d in grid.dates %}<th scope="col" class="{{ 'we' if d.weekday() >= 4 and d.weekday() <= 5 }}">{{ d|dt('day') }}</th>{% endfor %}</tr></thead>
       <tbody>
       {% for row in grid.rows %}
-        <tr class="{{ 'self' if row.is_self }}"><th scope="row" class="hname" title="{{ row.hotel.name }}">{{ row.hotel.name }}{% if row.is_self %} (siz){% endif %}</th>
+        <tr class="{{ 'self' if row.is_self }}"><th scope="row" class="hname" title="{{ row.hotel.name }}">{{ row.hotel.name }}{% if row.is_self %} (siz){% elif row.converted and veri == 'fiyat' %} *{% endif %}</th>
         {% for c in row.cells %}{% set own = grid.rows[0].cells[loop.index0].price %}
           {% if veri == 'oda' %}
             <td class="num {{ 'closed' if c.available == 0 }}">{{ c.available if c.available is not none else '—' }}</td>
@@ -55,6 +55,7 @@
     {% if veri == 'fiyat' %}
     <div class="cal-legend">Sizden ucuz<div class="scale"><span style="background:color-mix(in srgb,var(--div-neg) 55%,transparent)"></span><span style="background:color-mix(in srgb,var(--div-neg) 25%,transparent)"></span><span style="background:var(--surface-3)"></span><span style="background:color-mix(in srgb,var(--div-pos) 25%,transparent)"></span><span style="background:color-mix(in srgb,var(--div-pos) 55%,transparent)"></span></div>Sizden pahalı</div>
     <label class="check"><input type="checkbox" data-toggle-class="show-chg" data-target=".rate-grid"><span>Son 7 günün değişimini göster</span></label>
+    {% if grid.converted %}<span class="muted small">* {{ 'Kahvaltısız satıyor; kahvaltı farkı eklendi.' if grid.board == 'breakfast' else 'Kahvaltı dahil satıyor; kahvaltı farkı düşüldü.' }}</span>{% endif %}
     {% else %}<span class="muted small">Kalan oda azalması satış kanıtı değildir; oda kapatılmış ya da başka kanaldan satılmış olabilir.</span>{% endif %}
   </div>
 </div>

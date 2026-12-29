@@ -1,0 +1,26 @@
+{% extends "partials/auth_layout.html" %}
+{% block title %}Otelinizi seçin{% endblock %}
+{% block card_class %}wide{% endblock %}
+{% block side_quote %}Önümüzdeki 30 gecede rakiplerinize göre neredesiniz?{% endblock %}
+{% block side_sub %}Hesap açmadan, bir dakikada.{% endblock %}
+{% block content %}
+{% if found %}
+<h1>Hangisi sizin oteliniz?</h1>
+<p class="sub">“{{ form.hotel_name }}” için bulduklarımız</p>
+<form class="form" method="post" action="/rapor/hazirla" data-busy="Fiyatlar toplanıyor…" style="margin-top:16px">
+  {{ ui.csrf() }}
+  <fieldset class="choice">
+    <legend>Otelinizi seçin</legend>
+    {% for h in found %}
+    <label><input type="radio" name="choice" value="{{ loop.index0 }}" required>
+      <div><strong>{{ h.name }}</strong><div class="small muted">{{ h.district }}, {{ h.province }}{% if h.star %}, {{ h.star }} yıldız{% endif %}</div></div></label>
+    {% endfor %}
+  </fieldset>
+  <div class="row"><a class="btn" href="/rapor?otel={{ form.hotel_name|urlencode }}">Listede yok</a><button class="btn primary lg" type="submit">Raporu hazırla</button></div>
+</form>
+{% else %}
+<h1>Otelinizi bulamadık</h1>
+<p class="sub">{{ form.district }}, {{ form.province }} çevresinde “{{ form.hotel_name }}” adıyla satışta bir otel görünmüyor. Adı satış kanallarında yazdığı gibi yazmayı deneyin.</p>
+<div class="row" style="margin-top:20px"><a class="btn primary lg" href="/rapor?otel={{ form.hotel_name|urlencode }}">Yeniden arayın</a></div>
+{% endif %}
+{% endblock %}

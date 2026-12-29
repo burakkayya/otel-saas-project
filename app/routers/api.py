@@ -38,7 +38,7 @@ def suggestions(days: int = Query(30, ge=1, le=90), category: str | None = None,
 def market(category: str = "standard", days: int = Query(14, ge=1, le=60), hc: HotelContext = Depends(require_hotel),
            db: Session = Depends(get_db)):
     today = date.today()
-    g = analytics.market_grid(db, hc.hotel, category, today, today + timedelta(days=days - 1))
+    g = analytics.market_grid(db, hc.hotel, category, today, today + timedelta(days=days - 1), raw=True)
     return {
         "dates": [d.isoformat() for d in g["dates"]],
         "median": g["median"], "own": g["own"],

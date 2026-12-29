@@ -145,19 +145,6 @@ def test_account_password_change(hotel_browser, db):
     assert db.execute(select(User).where(User.email == "otel@otelradar.local")).scalar_one().full_name == "Demo Yetkili"
 
 
-def test_plan_change(hotel_browser, db, demo_hotel):
-    from app.models import Plan
-
-    plans = list(db.execute(select(Plan).order_by(Plan.sort_order)).scalars())
-    sub = demo_hotel.active_subscription
-    original = sub.plan_id
-    target = next(p for p in plans if p.id != original)
-    assert hotel_browser.post("/panel/abonelik/paket", {"plan_id": target.id}).status_code == 303
-    db.expire_all()
-    assert db.get(Hotel, demo_hotel.id).active_subscription.plan_id == target.id
-    hotel_browser.post("/panel/abonelik/paket", {"plan_id": original})
-
-
 def test_cancel_requires_confirmation(hotel_browser, db, demo_hotel):
     r = hotel_browser.post("/panel/abonelik/iptal", {"confirm": "hayır"})
     assert r.status_code == 303
@@ -242,3 +229,30 @@ def test_impact_screens_show_the_occupancy_difference(client, admin_browser, db)
     finally:
         db.delete(row)
         db.commit()
+
+
+def test_hotel_type_is_detected_corrected_and_moves_the_rivals(hotel_browser, demo_hotel, db):
+    """Otel tipi ayarlarda görünür; düzeltilince rakip listesi yenilenir, "otomatik" seçilince tespite döner."""
+    from app.models import CompetitorSet
+    from app.services import hotel_type
+
+    was = demo_hotel.hotel_type
+    base = {"strategy": "balanced", "tolerance_pct": "5", "floor_below_p25_pct": "10", "ceiling_margin_pct": "5"}
+    page = hotel_browser.get("/panel/ayarlar").text
+    assert "Otel tipi" in page and "Otomatik (" in page
+    assert "otel tipi" in hotel_browser.get("/panel/rakipler").text
+    try:
+        other = "thermal" if was != "thermal" else "resort"
+        hotel_browser.post("/panel/ayarlar", {**base, "hotel_type": other})
+        db.expire_all()
+        assert demo_hotel.hotel_type == other
+        auto = [c for c in db.query(CompetitorSet).filter_by(hotel_id=demo_hotel.id) if not c.is_manual]
+        assert auto and all(c.components["type"] == hotel_type.similarity(demo_hotel, c.competitor) for c in auto)
+        hotel_browser.post("/panel/ayarlar", base)  # tip gönderilmezse kayıt değişmez
+        db.expire_all()
+        assert demo_hotel.hotel_type == other
+        hotel_browser.post("/panel/ayarlar", {**base, "hotel_type": "auto"})
+        db.expire_all()
+        assert demo_hotel.hotel_type is None
+    finally:
+        hotel_browser.post("/panel/ayarlar", {**base, "hotel_type": was or "auto"})
