@@ -62,7 +62,6 @@ COMPLIANCE = [
     ("data_source_terms", "Veri kaynakları (DataForSEO, SerpApi) kullanım koşulları ve izleme amaçlı kullanım yazılı olarak teyit edildi", "high"),
     ("ota_commercial_use", "Booking.com ve aggregator verilerinin ticari kullanım durumu teyit edildi", "high"),
     ("amadeus_terms", "SerpApi ile alınan uçuş fiyatının talep sinyali olarak ticari kullanımı teyit edildi", "medium"),
-    ("predicthq_terms", "PredictHQ Developer Plan ticari kullanım kapsamı teyit edildi", "medium"),
     ("google_caching", "Google Places ve Distance Matrix önbellekleme ve saklama kısıtları kontrol edildi", "medium"),
     ("kvkk", "Kişisel veri (otel yetkilisi iletişim bilgisi) için KVKK uyumu değerlendirildi", "high"),
     ("contracts", "Abonelik sözleşmesi ve gizlilik politikası hazırlandı (hukukçu onayı)", "high"),

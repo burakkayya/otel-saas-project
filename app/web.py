@@ -45,6 +45,7 @@ def fmt_eur(value: Any, digits: int = 0) -> str:
     if value is None:
         return "—"
     v = float(value)
+    digits = digits or int(abs(v) < 100 and abs(v) % 1 == 0.5)  # ucuz odanın önerisi yarım avroyla verilir
     return f"−€{fmt_number(abs(v), digits)}" if v < 0 and round(abs(v), digits) > 0 else f"€{fmt_number(abs(v), digits)}"
 
 

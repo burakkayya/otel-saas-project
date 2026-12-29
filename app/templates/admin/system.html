@@ -7,6 +7,7 @@
           <label><input type="radio" name="scan_scope" value="compset" {{ 'checked' if scan_scope == 'compset' }}><div><strong>Yalnızca aboneler ve rakipleri</strong><div class="small muted">Önerilen. Maliyet yalnız abone sayısıyla büyür; etki her otelin kendi karşılaştırma geceleriyle ölçülür.</div></div></label>
           <label><input type="radio" name="scan_scope" value="all" {{ 'checked' if scan_scope == 'all' }}><div><strong>Taranan illerdeki tüm oteller</strong><div class="small muted">Etki ayrıca abone olmayan otellerle de karşılaştırılır; maliyet daha yüksek.</div></div></label></div></div>
         <div class="field"><label for="s-horizon_days">Kaç gün ilerisi taransın?</label><input id="s-horizon_days" type="number" name="horizon_days" min="7" max="180" value="{{ horizon }}"></div>
+        <label class="check"><input type="checkbox" name="second_look" value="1" {{ 'checked' if second_look }}><span>Bu gecenin fiyatlarına 14:30'da bir daha bak<span class="hint">Sabahtan sonra dolan ya da pahalanan rakip olursa bu gecenin önerisi yenilenir. İlçe başına günde bir ücretli istek; aynı ilçedeki aboneler paylaşır.</span></span></label>
         <div><button class="btn primary" type="submit">Kaydet</button></div></form></div></div>
 <div class="more-group">
 {% call ui.more("Ortam", "Demo veri" if is_demo else "Canlı API") %}
