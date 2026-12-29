@@ -15,7 +15,7 @@ import time
 import unicodedata
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -90,7 +90,7 @@ class _Base:
 
 
 # --------------------------------------------------------------------------- DataForSEO (Google Hotels)
-GOOGLE_ROOM_NAME = "Standart oda (Google en düşük fiyat)"
+GOOGLE_ROOM_NAME = "En ucuz oda"  # Google takvimi hangi oda olduğunu söylemez
 ID_PREFIX = "google-"
 
 
@@ -109,6 +109,10 @@ def _norm_name(s: str) -> str:
     s = unicodedata.normalize("NFKD", str(s).lower().replace("ı", "i"))
     s = "".join(ch for ch in s if not unicodedata.combining(ch))
     return " ".join(re.sub(r"[^a-z0-9 ]", " ", s).split())
+
+
+def _place(city: str | None, province: str) -> str:
+    return province if not city or city == province else f"{city}, {province}"
 
 
 class _DataForSeo(_Base):
@@ -192,10 +196,22 @@ class DataForSeoClient(_DataForSeo):
             lat=it["lat"], lng=it["lng"], star_rating=it["stars"], hint_price=it["price"] if fresh else None,
             hint_date=date.fromisoformat(it["night"]) if fresh and it["price"] else None)
 
+    @staticmethod
+    def _near(province: str, items: list[dict]) -> list[dict]:
+        """Aynı adlı yer başka ilde de olabilir (Beyoğlu: İstanbul ve Maraş): il merkezinden 200 km'den uzak sonuç atılır."""
+        from app.services.compset import haversine_km
+        from app.services.regions import region
+
+        lat, lng = region(province)[:2]
+        return [i for i in items if i["lat"] is None or haversine_km(lat, lng, i["lat"], i["lng"]) <= 200]
+
     def search_hotels(self, name: str, province: str, district: str) -> list[HotelInfo]:
-        """Ada göre arama (tek istek): ücretsiz raporda otelci kendi otelini seçer."""
+        """Ada göre arama: önce ilçeyle, sonuç çıkmazsa il adıyla (Google fazla ayrıntılı sorguda boş dönebiliyor)."""
         night = date.today() + timedelta(days=14)
-        return [self._info(it, province, district) for it in self._items(self._search(f"{name} {district}", night, 18), night)]
+        for place in dict.fromkeys((district or province, province)):
+            if items := self._near(province, self._items(self._search(f"{name} {place}", night, 18), night)):
+                return [self._info(it, province, district) for it in items]
+        return []
 
     def list_city(self, province: str, city: str) -> list[HotelInfo]:
         """Tek ilçenin otelleri; il taramasıyla aynı haftalık önbelleği kullanır."""
@@ -207,11 +223,12 @@ class DataForSeoClient(_DataForSeo):
         key, today = f"{province}/{city}", date.today()
         hit = self._listings.get(key)
         if hit and hit.get("depth") == self.max_per_city and (today - date.fromisoformat(hit["at"])).days < self.LISTING_TTL_DAYS:
-            return hit["items"], False
+            return hit["items"], hit["at"] == today.isoformat()  # bugün alınan listenin fiyatı bugün de geçerlidir
         night = today + timedelta(days=14)
-        items = self._items(self._search(f"hotels in {city}", night, self.max_per_city), night)
-        self._listings[key] = {"at": today.isoformat(), "depth": self.max_per_city, "items": items}
-        _save_json(self.listing_path, self._listings)
+        items = self._near(province, self._items(self._search(f"hotels in {_place(city, province)}", night, self.max_per_city), night))
+        if items:  # boş sonuç bir hafta saklanmaz, yarın yeniden aranır
+            self._listings[key] = {"at": today.isoformat(), "depth": self.max_per_city, "items": items}
+            _save_json(self.listing_path, self._listings)
         return items, True
 
     def list_hotels(self, province: str) -> list[HotelInfo]:
@@ -254,7 +271,7 @@ class DataForSeoClient(_DataForSeo):
 
     def calendar(self, gid: str, start: date, days: int) -> dict[date, float]:
         rng = "month" if days <= 31 else "three_months"
-        start = max(start, date.today() + timedelta(days=1))  # "bugünden önce olamaz" (Google saati)
+        start = max(start, datetime.now(timezone.utc).date())  # Google saatiyle "bugünden önce olamaz": Türkiye'de gece 00-03 arası bir gün ileridir
         res = self._post("business_data/google/hotel_info/live/advanced", "hotel_info", {
             "hotel_identifier": gid, "location_code": 2792, "language_code": "en",
             "check_in": start.isoformat(), "check_out": (start + timedelta(days=1)).isoformat(),

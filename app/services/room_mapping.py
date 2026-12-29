@@ -28,6 +28,7 @@ def normalize(text: str) -> str:
 
 # (kategori, desen, güven) — sıra önemlidir: aile > süit > deluxe > standart
 RULES: list[tuple[str, str, float]] = [
+    ("standard", r"^en ucuz oda$", 0.95),
     ("family", r"\b(family|aile|connecting|2\+2|2\+1|cocuklu)\b", 0.95),
     ("suite", r"\b(suite|suit|suiti|junior suite|honeymoon)\b", 0.95),
     ("deluxe", r"\b(deluxe|delux|deluks|premium|executive)\b", 0.92),

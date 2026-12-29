@@ -3,7 +3,8 @@
 Örnek yanıtlar 24-25 Kasım 2026'da gerçek isteklerle alınan yanıtların kısaltılmış biçimidir.
 Google Trends ve SerpApi örnekleri belgelerdeki biçimdir (gerçek istekle doğrulanmadı).
 """
-from datetime import date, timedelta
+import json
+from datetime import date, datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -86,6 +87,36 @@ def test_dataforseo_name_search_and_single_city(tmp_path):
     assert [h.source_id for h in found] == ["google-G-other", "google-G-dinc"] and found[1].district == "Bodrum"
     assert len(c.list_city("Muğla", "Bodrum")) == 2 and len(calls) == 2
     assert len(c.list_city("Muğla", "Bodrum")) == 2 and len(calls) == 2  # ilçe listesi bir hafta önbellekten
+
+
+def test_same_named_place_in_another_province_is_dropped(tmp_path):
+    """Canlı deneme: "Beyoğlu" araması İstanbul yerine Maraş'taki otelleri getiriyordu."""
+    asked = []
+
+    def handler(req):
+        asked.append(json.loads(req.content)[0])
+        far = {"hotel_identifier": "M", "title": "Bahçe Park Otel", "location": {"latitude": 37.19, "longitude": 36.57}, "prices": {"price": 20}}
+        near = {"hotel_identifier": "I", "title": "Pera Otel", "location": {"latitude": 41.03, "longitude": 28.97}, "prices": {"price": 40}}
+        items = [] if asked[-1]["keyword"] == "Pera Otel Beyoğlu" else [far, near]
+        return httpx.Response(200, json={"status_code": 20000, "tasks": [{"status_code": 20000, "result": [{"items": items}]}]})
+
+    c = live.DataForSeoClient("L", "P", cache_path=str(tmp_path / "ids.json"), client=mock(handler))
+    assert [h.name for h in c.list_city("İstanbul", "Beyoğlu")] == ["Pera Otel"] and asked[0]["keyword"] == "hotels in Beyoğlu, İstanbul"
+    assert c.list_city("İstanbul", "Beyoğlu")[0].hint_price == 40 and len(asked) == 1  # bugün alınan listenin fiyatı atılmaz
+    assert [h.name for h in c.search_hotels("Pera Otel", "İstanbul", "Beyoğlu")] == ["Pera Otel"]
+    assert [a["keyword"] for a in asked[1:]] == ["Pera Otel Beyoğlu", "Pera Otel İstanbul"]  # ilk arama boşsa il adıyla
+
+
+def test_calendar_starts_tonight():
+    """Bu gecenin fiyatı da istenir: yoksa ana ekran canlıda boş kalır."""
+    asked = []
+
+    def handler(req):
+        asked.append(json.loads(req.content)[0]["check_in"])
+        return httpx.Response(200, json=CALENDAR)
+
+    live.DataForSeoClient("L", "P", client=mock(handler)).calendar("G", date(2020, 1, 1), 60)
+    assert asked == [datetime.now(timezone.utc).date().isoformat()]
 
 
 def test_dataforseo_task_error_is_reported():
@@ -254,9 +285,12 @@ def test_hotel_listing_is_fetched_weekly_and_carries_a_price_hint(tmp_path):
     kw = dict(cache_path=str(tmp_path / "ids.json"), client=mock(handler), cities={"Muğla": ["Bodrum"]})
     a, b = live.DataForSeoClient("L", "P", **kw).list_hotels("Muğla")
     assert a.hint_price == 123 and a.hint_date == date.today() + timedelta(days=14) and b.hint_price is None
+    assert live.DataForSeoClient("L", "P", **kw).list_hotels("Muğla")[0].hint_price == 123  # aynı gün alınan fiyat geçerlidir
+    saved = tmp_path / "ids_liste.json"
+    saved.write_text(saved.read_text(encoding="utf-8").replace(date.today().isoformat(), (date.today() - timedelta(days=1)).isoformat()), encoding="utf-8")
     again = live.DataForSeoClient("L", "P", **kw).list_hotels("Muğla")
     assert len(calls) == 1 and [h.name for h in again] == ["Otel A", "Otel B"]
-    assert again[0].hint_price is None  # önbellekteki fiyat bugünün gözlemi değildir
+    assert again[0].hint_price is None  # dünkü listenin fiyatı bugünün gözlemi değildir
 
 
 def test_search_interest_is_compared_with_the_same_weeks_of_earlier_years():

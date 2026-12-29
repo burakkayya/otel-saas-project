@@ -15,7 +15,7 @@ LABELS = {"pension": "Pansiyon", "boutique": "Butik otel", "midscale": "Standart
           "resort": "Tatil oteli", "apart": "Apart", "thermal": "Termal otel", "hostel": "Hostel", "camp": "Bungalov, kamp"}
 
 _ALL_INCLUSIVE = re.compile(r"\b(ultra |ultimate )?all incl|\bher ?sey dahil|\bhersey dahil")
-_CHAINS = (r"hilton|doubletree|hampton|ramada|wyndham|holiday inn|ihg|crowne plaza|intercontinental|marriott|sheraton|courtyard|"
+_CHAINS = (r"rixos|selectum|hilton|doubletree|hampton|ramada|wyndham|holiday inn|ihg|crowne plaza|intercontinental|marriott|sheraton|courtyard|"
            r"le meridien|radisson|park inn|novotel|ibis|mercure|movenpick|swissotel|best western|hyatt|kempinski|four points|"
            r"labranda|dedeman|anemon|divan|elite world|ramada encore|wyndham grand|tryp|moxy|aloft")
 # Sıra önemlidir: "Butik Apart" aparttır, "Resort Hostel" hosteldir
@@ -26,10 +26,12 @@ _RULES = [(t, re.compile(rf"\b({p})")) for t, p in (
     ("camp", r"camp|kamp|\w*glamping|bungalo|tiny house"),
     ("pension", r"pansiyon|pension|motel|guest ?house|konukevi|konuk evi|misafirhane|bed breakfast|bed and breakfast"),
     ("boutique", r"butik|boutique|konak\b|konagi|kosku?\b|cave|magara|tas ev|stone house|special c(lass|ategory)|ozel (sinif|kategori)"),
-    ("resort", r"resort|tatil koyu|holiday village|rixos|selectum"),
+    ("resort", r"resort|tatil koyu|holiday village"),
     ("chain", _CHAINS),
 )]
 _RESIDENCE = re.compile(r"\b(residence|rezidans|residences)\b")
+_BEACH_CHAINS = re.compile(r"\b(rixos|selectum)\b")  # kıyıda tatil oteli, şehirde (Rixos Pera) zincir otel
+_COAST = ("summer", "long", "antalya")
 _SMALL = 40  # odası bundan az olan "Resort" adlı otel tatil köyü değildir
 
 # Aynı misafirin ikisi arasında seçim yapma yakınlığı (0-1); yazılmayan çift 0,2
@@ -57,10 +59,10 @@ def detect(name: str, room_count: int | None = None, star: int | None = None, pr
         return "resort", True
     for kind, rx in _RULES:
         if rx.search(n) and not (kind == "resort" and room_count and room_count < _SMALL):
-            return kind, True
+            return ("resort" if _BEACH_CHAINS.search(n) and profile_for(province, district) in _COAST else kind), True
     if _RESIDENCE.search(n) and not re.search(r"\b(h?otel)\b", n):
         return "apart", True
-    if star == 5 and not (room_count and room_count < _SMALL) and profile_for(province, district) in ("summer", "long", "antalya"):
+    if star == 5 and not (room_count and room_count < _SMALL) and profile_for(province, district) in _COAST:
         return "resort", False  # kıyıda beş yıldız çoğunlukla tatil otelidir
     return "midscale", False
 

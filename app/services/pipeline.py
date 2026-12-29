@@ -3,6 +3,7 @@ compset, öneri ve uyum hesapları. Zamanlayıcı ve yönetim paneli bu işleri 
 from __future__ import annotations
 
 import logging
+import statistics
 import traceback
 from collections.abc import Callable
 from datetime import date, datetime, time, timedelta, timezone
@@ -165,15 +166,15 @@ def ingest_rates(
 DEFAULT_SCAN_SCOPE = "compset"
 
 
-def scan_scope_hotels(db: Session) -> list[Hotel]:
+def scan_scope_hotels(db: Session, only: int | None = None) -> list[Hotel]:
     """Taranacak oteller. 'compset' (varsayılan): yalnızca aboneler ve rakipleri; 'all': taranan illerdeki tüm
     oteller (kontrol grubu ölçümü için gerekli, maliyeti otel sayısıyla büyür)."""
     scope = get_setting(db, "scan_scope", DEFAULT_SCAN_SCOPE)
-    if scope == "compset":
+    if scope == "compset" or only is not None:
         ids: set[int] = set()
-        for h in subscriber_hotels(db):
-            ids.add(h.id)
-            ids.update(compset_ids(db, h.id))
+        for hid in [h.id for h in subscriber_hotels(db)] if only is None else [only]:
+            ids.add(hid)
+            ids.update(compset_ids(db, hid))
         if not ids:
             return []
         return list(db.execute(select(Hotel).where(Hotel.id.in_(ids))).scalars())
@@ -218,27 +219,40 @@ def store_listing_prices(db: Session, infos: dict[str, HotelInfo], observed: dat
 
 
 # --------------------------------------------------------------------------- işler
-def job_daily(db: Session, today: date | None = None, tracker: UsageTracker | None = None) -> tuple[int, str]:
+def job_daily(db: Session, today: date | None = None, tracker: UsageTracker | None = None, only: int | None = None) -> tuple[int, str]:
+    """only: yalnız bu abone ve rakipleri (yeni kaydın ilk taraması); çevresinden yalnız kendi ilçesi listelenir."""
     today = today or date.today()
     tracker = tracker or UsageTracker()
     providers = get_providers(tracker)
     infos: dict[str, HotelInfo] = {}
+    subs = subscriber_hotels(db) if only is None else [db.get(Hotel, only)]
+    provinces = active_provinces(db) if only is None else [subs[0].province]
     if hasattr(providers.rates, "add_city"):  # abonenin ilçesi varsayılan listede yoksa çevresi de taransın
-        for h in subscriber_hotels(db):
+        for h in subs:
             providers.rates.add_city(h.province, h.district)
-    for prov in active_provinces(db):
-        for info in providers.rates.list_hotels(prov):
+    for prov in provinces:
+        near = subs[0].district if only is not None and hasattr(providers.rates, "list_city") else None
+        for info in providers.rates.list_city(prov, near) if near else providers.rates.list_hotels(prov):
             infos[info.source_id] = info
             upsert_hotel(db, info, providers)
     observed = datetime.combine(today, time(6, 0), tzinfo=timezone.utc)
     store_listing_prices(db, infos, observed, providers.rates.name)
-    # Yeni abonenin rakipleri taramadan ÖNCE belirlenir; yoksa ilk gün fiyatları çekilmez ve öneri çıkmaz
-    for h in subscriber_hotels(db):
-        if not compset_ids(db, h.id):
-            build_compset(db, h, today=today)
-    hotels = [h for h in scan_scope_hotels(db) if h.source_id]  # elle kaydolan otelin kaynakta karşılığı yoktur
     horizon = int(get_setting(db, "horizon_days", settings.horizon_days))
     stays = [today + timedelta(days=i) for i in range(horizon + 1)]
+    # Yeni abonenin rakipleri taramadan ÖNCE belirlenir; yoksa ilk gün fiyatları çekilmez ve öneri çıkmaz.
+    # Önce kendi fiyatı okunur ki rakipler benzer fiyat düzeyinden seçilsin (takvim bellekte kalır, ikinci istek gitmez)
+    fresh = [h for h in subs if not compset_ids(db, h.id)]
+    own = [h for h in fresh if h.source_id and only is not None]
+    if own:
+        ingest_rates(db, providers, own, stays, observed, infos, record_events=False)
+    for h in fresh:
+        near = [(i.lat, i.lng) for i in infos.values() if i.district == h.district and i.lat is not None]
+        if h.lat is None and near:  # adresten konum bulunamadı: ilçedeki otellerin ortası alınır ki rakip seçilebilsin
+            h.lat, h.lng = (statistics.median(p[k] for p in near) for k in (0, 1))
+            db.add(Notification(hotel_id=h.id, title="Konumunuz yaklaşık", level="warning", link="/panel/rakipler",
+                                body="Adresinizin yerini bulamadık; ilçenizin ortasını kullanıyoruz. Rakiplerinizi kontrol edin."))
+        build_compset(db, h, today=today)
+    hotels = [h for h in scan_scope_hotels(db, only) if h.source_id]  # elle kaydolan otelin kaynakta karşılığı yoktur
     # Aynı gün ikinci kez çalıştırılırsa önceki gözlemlerin yerine yazar (idempotent)
     rt_ids = select(RoomType.id).where(RoomType.hotel_id.in_([h.id for h in hotels]))
     db.execute(delete(RateSnapshot).where(RateSnapshot.observed_at == observed, RateSnapshot.room_type_id.in_(rt_ids)))
@@ -246,25 +260,24 @@ def job_daily(db: Session, today: date | None = None, tracker: UsageTracker | No
     if hasattr(providers.rates, "prefetch"):
         providers.rates.prefetch([infos.get(h.source_id) or h.source_id for h in hotels], today)
     n = ingest_rates(db, providers, hotels, stays, observed, infos)
-    refresh_offers(db, providers, today)
-    for prov in active_provinces(db):
+    refresh_offers(db, providers, today, subs)
+    for prov in provinces:
         refresh_demand(db, providers.demand, prov, today - timedelta(days=7), today + timedelta(days=horizon), providers.mode)
     sugg = 0
-    for h in subscriber_hotels(db):
+    for h in subs:
         created = generate_for_hotel(db, h, today, today + timedelta(days=horizon), as_of=today)
         sugg += len(created)
         notify_big_moves(db, h, created)
         record_uptake(db, h, since=observed - timedelta(hours=1))
         evaluate_outcomes(db, h, today=today)
-    if today.weekday() == 0:  # haftalık: sonuçlardan motor ağırlık ayarı
+    if today.weekday() == 0 and only is None:  # haftalık: sonuçlardan motor ağırlık ayarı
         tune_weights(db, today=today)
     tracker.flush(db, today)
     return n + sugg, f"{len(hotels)} otel tarandı, {n} fiyat gözlemi, {sugg} öneri üretildi ({providers.mode} modu)."
 
 
-def refresh_offers(db: Session, providers: ProviderBundle, today: date) -> int:
+def refresh_offers(db: Session, providers: ProviderBundle, today: date, subs: list[Hotel]) -> int:
     """Abonelerin ve rakiplerinin fiyat kapsamı (oda, kahvaltı): otel başına haftada bir istek, önce aboneler."""
-    subs = subscriber_hotels(db)
     ids = {c for h in subs for c in compset_ids(db, h.id)} - {h.id for h in subs}
     rivals = {h.id: h for h in db.execute(select(Hotel).where(Hotel.id.in_(ids | {h.id for h in subs})).order_by(Hotel.id)).scalars()}
     n = offers.refresh(db, providers.offers, subs + [h for i, h in rivals.items() if i in ids], today)

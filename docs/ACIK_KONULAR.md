@@ -63,8 +63,10 @@ Yapılanlar için: [`YAPILANLAR.md`](YAPILANLAR.md).
 | 4.11 | Ziyaretçi adresi vekil sunucu arkasında. | O | Uygulama bir vekil sunucunun (nginx vb.) arkasındaysa `FORWARDED_ALLOW_IPS` ayarlanmalı; yoksa saatlik arama sınırı bütün ziyaretçileri tek kişi sayar. |
 | 4.12 | Otel tipi listede her otel için kesin değil. | D | Adı tipini söylemeyen oteller (gerçek listede %61) "standart" ve belirsiz sayılıyor. Oda sayısı veya olanak bilgisi bağlanırsa daraltılabilir. |
 | 4.13 | SerpApi ücretsiz kotası. | O | Abone başına haftada yaklaşık 9 sorgu gerekir; ayda 250 ücretsiz sorgu 4–5 aboneye yeter. Sonrasında 25 $'lık plan ve `SERPAPI_MONTHLY_LIMIT=1000`. |
-| 4.14 | Kahvaltının payı (%25) varsayım. | O | Elde iki otelin test anahtarıyla alınmış verisi var (%33–38). Canlı okuma biriktikçe kendiliğinden ölçüme döner; ilk 10 otelden sonra bakılmalı. |
+| 4.14 | Kahvaltının payı (%25) varsayım. | O | Test anahtarıyla iki otelde %33–38, canlıda dört otelde %10–24, bir otelde %91 ölçüldü. Canlı okuma biriktikçe kendiliğinden ölçüme döner; ilk 10 otelden sonra bakılmalı. |
 | 4.15 | Oda basamağı sınırları (%15, %50). | D | 9 gerçek otele bakılarak seçildi; daha çok otel okununca gözden geçirilmeli. Öneriyi etkilemez, yalnız karşılaştırma tablosunu. |
+| 4.16 | Gece taraması ardışık günlerde canlı izlenmedi. | O | Ertesi gün kayıtlı fiyatlarla benzetildi. Fiyat değişimi, uygulama tespiti ve ölçüm gerçek otelde en az bir hafta izlenmeli. |
+| 4.17 | Google Places ve fiyat raporu canlı denenmedi. | O | Denemede Places kapalıydı (ücretli); rapor aynı arama ve takvim kodunu kullanır. |
 | 4.9 | Python sürümü. | O | Geliştirme makinesinde sistem Python'u 3.10; proje 3.12 istediği için `.venv` uv ile kurulan 3.12.16'dan oluşturuldu. Docker imajı 3.12. |
 
 **Güncelleme (2 Kasım 2026):** 4.2 kapandı. `docker compose up --build` bu makinede çalıştı. İlk açılışta web

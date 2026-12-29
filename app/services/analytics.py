@@ -165,7 +165,7 @@ def hotel_dashboard(db: Session, hotel: Hotel, today: date | None = None) -> dic
     return {
         "room_type": rt,
         "category": cat,
-        "today_row": by_date.get(today),
+        "today_row": next((by_date[d] for d in (today, today + timedelta(days=1), today + timedelta(days=2)) if d in by_date), None),  # bu gecenin satışı kapanmışsa ilk açık gece
         "kpi": {
             "sug_avg": sug_avg, "own_avg": own_avg,
             "sug_vs_own": round((sug_avg / own_avg - 1) * 100, 1) if sug_avg and own_avg else None,

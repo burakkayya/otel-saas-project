@@ -626,3 +626,24 @@ fiyat, rakibin kahvaltısız fiyatıyla kıyaslanabiliyordu.
   9 otelin 9'unda etiket var; adında yazmayan Rixos ve Titanic'te de var. Siteler bu otellerin fiyatını "kahvaltı dahil" diye yazdığı için etiket önce gelir; en ucuz fiyatı
   kahvaltısızsa kapsam "bilinmiyor" kalır. Etiket "bu seçenek var" demektir, iki türlü satan otelde yanılabilir; otelci Ayarlar'dan düzeltir.
 - **Kıyas.** Her şey dahil otel ile olmayan otel birbirinin kıyasına girmez (geriye en az 3 rakip kalıyorsa; otelcinin onayladığı rakip kalır) ve rakip seçiminde sona düşer.
+
+## 30. Uçtan uca canlı deneme (29 Aralık 2026)
+
+Ayrı ve boş bir veritabanında, Beyoğlu'nda gerçek bir otelle: kayıt → ilçe listesi → kendi fiyatı → rakipler → fiyat takvimleri → oda ve kahvaltı bilgisi →
+talep → öneri → ekranlar; ardından gece taraması iki kez (aynı gün ve ertesi gün benzetimi, ikincisi kayıtlı fiyatlarla). İlk tarama 33 saniye sürdü:
+9 otel, 523 fiyat gözlemi, 180 öneri; aynı gün ikinci çalıştırma kayıtları çoğaltmadı.
+
+Bulunan ve düzeltilen kusurlar:
+
+- **Ana ekran canlıda boş kalıyordu:** fiyat takvimi yarından başlıyordu. Google bugünü kabul ediyor; takvim artık bu geceden başlar. Bu gecenin satışı kapanmışsa ilk açık gece gösterilir.
+- **Başka ilin otelleri geliyordu:** "hotels in Beyoğlu" Maraş'taki otelleri getirdi. Aramaya il adı eklenir, il merkezinden 200 km'den uzak sonuç atılır.
+- **Yeni ilde kaydolan otel tanınmıyordu:** ili taranmamış otel "elle kayıt" oluyor, kendi fiyatı hiç gelmiyordu. Kayıtta ilçenin listesi alınır, yoksa adla aranır.
+- **İlk öneri geceyi bekliyordu:** kayıttan hemen sonra otelin ilk taraması arka planda yapılır (`onboarding.first_scan`, `job_daily(only=...)`).
+- **Rakipler fiyat düzeyine bakılmadan seçiliyordu:** önbellekten okunan listenin fiyatı atılıyordu. Düzeltmeden sonra rakiplerin ortalaması 40-81 €, otelin 55 €.
+- **Ölçülen kahvaltı farkına üst sınır:** bir otel 38 €'luk odaya 39 € kahvaltı ekliyor; fark en çok %60 yansıtılır. Ölçülen diğer farklar %10-24.
+- **Yanıltıcı yazı ve güven:** fiyatı görünmeyen gece "Fiyat gözlenmedi" yerine "Satışta görünmüyor" der (dolu, kapalı ya da en az kalış şartı olabilir);
+  üçten az rakip fiyatına dayanan öneri "düşük güven" sayılır.
+- Konumu bulunamayan otele ilçenin ortası verilir ve bildirilir. Şehirdeki Rixos tatil oteli sayılmaz. Oda adı ekranda "En ucuz oda" diye görünür.
+
+**Gerçek gider:** ilçe listesi 0,012 $ (haftada bir; 0,004 $ sanılıyordu), otel başına takvim 0,008 $, il başına Trends 0,055 $ (haftada bir).
+Bir abone ve 8 rakibi günde 0,072 $, ayda yaklaşık 2,2 $.

@@ -209,3 +209,9 @@ def test_season_helpers():
     assert seasonality.season_label(0.6) == "Ölü sezon"
     assert seasonality.season_label(1.0) == "Omuz sezon"
     assert seasonality.season_label(1.4) == "Yüksek sezon"
+
+
+def test_two_rivals_are_never_more_than_low_confidence():
+    """Canlı deneme, yılbaşı gecesi: yalnız iki rakibin fiyatı vardı ama öneri "orta güven" diyordu."""
+    assert compute(_inp(comp_prices=[217, 306])).rationale["confidence"] == "low"
+    assert compute(_inp(comp_prices=[180, 217, 306])).rationale["confidence"] == "medium"

@@ -1,7 +1,8 @@
 {% extends "partials/app_layout.html" %}
 {% block title %}Hoş geldiniz{% endblock %}
 {% block page_title %}Hoş geldiniz{% endblock %}
-{% block crumbs %}<div class="crumbs">{{ hotel.name }}. İlk önerileriniz hazır.</div>{% endblock %}
+{% block crumbs %}<div class="crumbs">{{ hotel.name }}. {{ "Rakipleriniz ve ilk önerileriniz hazırlanıyor." if preparing else "İlk önerileriniz hazır." }}</div>{% endblock %}
+{% block head %}{{ super() }}{% if preparing %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
 {% block content_class %}narrow{% endblock %}
 {% block content %}
 {% set done_n = steps.values()|select|list|length %}
@@ -12,7 +13,7 @@
 <div class="panel">
   <ol class="steps-list">
     <li class="done"><div><b>Otelinizi bulduk</b><div class="small ink-2">{{ hotel.district ~ ', ' if hotel.district }}{{ hotel.province }}{% if hotel.star_rating %}, {{ hotel.star_rating }} yıldız{% endif %}</div></div><a class="btn sm ghost" href="/panel/ayarlar">Düzelt</a></li>
-    <li class="{{ 'done' if steps.competitors }}"><div><b>Rakip setinizi onaylayın</b><div class="small ink-2">Size {{ comps|length }} rakip önerdik.</div></div><a class="btn sm" href="/panel/rakipler">{{ 'Gözden geçir' if steps.competitors else 'Onayla' }}</a></li>
+    <li class="{{ 'done' if steps.competitors }}"><div><b>Rakip setinizi onaylayın</b><div class="small ink-2">{% if preparing %}Çevrenizdeki otellerin fiyatı toplanıyor, birkaç dakika sürebilir. Sayfa kendiliğinden yenilenir.{% else %}Size {{ comps|length }} rakip önerdik.{% endif %}</div></div><a class="btn sm" href="/panel/rakipler">{{ 'Gözden geçir' if steps.competitors else 'Onayla' }}</a></li>
     <li class="{{ 'done' if steps.calendars }}"><div><b>Oda takvimlerinizi bağlayın</b><div class="small ink-2">{% if steps.calendars %}Öneriler kendi satışınızdan da öğreniyor.{% else %}Öneriler kendi satışınızdan öğrensin, etkisi ölçülsün. En az {{ ready.need }} oda.{% endif %}</div></div><a class="btn sm" href="/panel/ayarlar#takvimler">{{ 'Görüntüle' if steps.calendars else 'Bağla' }}</a></li>
     <li class="{{ 'done' if steps.room_types }}"><div><b>Oda tiplerinizi kontrol edin</b><div class="small ink-2">{{ hotel.room_types|length }} oda tipi bulundu.</div></div><a class="btn sm" href="/panel/oda-tipleri">Kontrol et</a></li>
     <li class="{{ 'done' if steps.limits }}"><div><b>Fiyat sınırınızı girin</b><div class="small ink-2">İsteğe bağlı. Öneriler bu aralığın dışına çıkmaz.</div></div><a class="btn sm" href="/panel/ayarlar">Gir</a></li>

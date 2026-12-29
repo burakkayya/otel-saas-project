@@ -137,7 +137,7 @@
 {% if action == 'raise' %}<span class="badge hot act">{{ icon('up') }}Yükselt{% if change is not none %} {{ change|pct(0, true) }}{% endif %}</span>
 {% elif action == 'lower' %}<span class="badge down act">{{ icon('down') }}İndir{% if change is not none %} {{ change|pct(0, true) }}{% endif %}</span>
 {% elif action == 'hold' %}<span class="badge good act">{{ icon('check') }}Koru</span>
-{% else %}<span class="badge act">{{ icon('info') }}Fiyat gözlenmedi</span>{% endif %}
+{% else %}<span class="badge act" title="Otelinizin bu geceye ait fiyatı Google'da görünmüyor: dolu, satışa kapalı ya da en az kalış şartı olabilir. Odanız varsa önerilen fiyat geçerlidir.">{{ icon('info') }}Satışta görünmüyor</span>{% endif %}
 {%- endmacro %}
 
 {% macro demand_badge(score) -%}
