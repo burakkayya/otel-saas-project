@@ -20,7 +20,6 @@ from app.routers import admin, api, auth, hotel, public, report
 from app.services import turkey_map
 from app.web import CsrfError, Forbidden, LoginRequired, in_app, render
 
-
 # Uygulamada tanıtım, fiyat ve kayıt ekranı yok: mağazalar uygulama dışı satın almaya yönlendirmeyi kabul etmiyor
 APP_HOME = {"/", "/fiyatlar", "/kayit", "/rapor"}
 
