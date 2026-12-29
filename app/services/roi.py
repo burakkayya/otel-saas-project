@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Hotel, RoiEstimate, RoomType
+from app.services import hotel_type
 from app.services.market import all_observations
 
 MIN_CONTROL = 10
@@ -60,7 +61,7 @@ def select_control_group(db: Session, hotel: Hotel, max_size: int = 20) -> list[
 
     def dist(h: Hotel) -> tuple:
         star_gap = abs((h.star_rating or 3) - (hotel.star_rating or 3))
-        same_type = 0 if h.hotel_type == hotel.hotel_type else 1
+        same_type = -hotel_type.similarity(hotel, h)
         same_district = 0 if h.district == hotel.district else 1
         return (star_gap, same_type, same_district)
 

@@ -1,0 +1,22 @@
+{% extends "partials/auth_layout.html" %}
+{% block title %}Ücretsiz fiyat raporu{% endblock %}
+{% block card_class %}wide{% endblock %}
+{% block side_quote %}Önümüzdeki 30 gecede rakiplerinize göre neredesiniz?{% endblock %}
+{% block side_sub %}Hesap açmadan, bir dakikada.{% endblock %}
+{% block content %}
+<h1>Ücretsiz fiyat raporu</h1>
+<p class="sub">Otelinizi yazın. Çevrenizdeki 8 rakibin önümüzdeki 30 gecelik fiyatını sizinkiyle karşılaştıralım.</p>
+{{ ui.errors_box(errors) }}
+<form class="form" method="post" action="/rapor" data-busy="Oteliniz aranıyor…" style="margin-top:16px">
+  {{ ui.csrf() }}
+  <div class="field"><label for="hotel_name">Otel adı</label><input id="hotel_name" type="text" name="hotel_name" value="{{ form.hotel_name or '' }}" required minlength="3" maxlength="120" autocomplete="organization" placeholder="Örn. Mavi Butik Otel"></div>
+  <div class="two">
+    <div class="field"><label for="province">İl</label>
+      <select id="province" name="province" data-province required><option value="">İl seçin</option>{% for p in provinces %}<option {{ 'selected' if form.province == p }}>{{ p }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="district">İlçe / bölge</label><input id="district" type="text" name="district" list="district-list" data-district value="{{ form.district or '' }}" required minlength="2" maxlength="60" autocomplete="address-level2" placeholder="Örn. Merkez"><datalist id="district-list"></datalist></div>
+  </div>
+  <button class="btn primary lg" type="submit">Otelimi bul</button>
+  <p class="small muted">Her otele bir kez hazırlanır. E-posta ve telefon istemeyiz. Yalnız herkesin görebildiği fiyatlara bakarız.</p>
+</form>
+<script type="application/json" id="district-map">{{ districts|json }}</script>
+{% endblock %}

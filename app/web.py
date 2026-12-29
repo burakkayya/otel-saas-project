@@ -19,7 +19,7 @@ from app.config import settings
 from app.db import get_db
 from app.models import AuditLog, Hotel, Notification, User
 from app.security import csrf_valid, get_csrf_token
-from app.services import samples, turkey_map
+from app.services import hotel_type, offers, samples, turkey_map
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
@@ -275,7 +275,8 @@ templates.env.filters.update(combine=lambda a, b: {**(a or {}), **(b or {})}, sp
 )
 templates.env.globals.update(settings=settings, today=date.today, rationale_drivers=rationale_drivers,
                              AUDIT_LABELS=AUDIT_LABELS, AUDIT_ENTITY_LABELS=AUDIT_ENTITY_LABELS, EVENT_CATEGORY_LABELS=EVENT_CATEGORY_LABELS,
-                             map_covers=turkey_map.covers)
+                             map_covers=turkey_map.covers, HOTEL_TYPES=hotel_type.LABELS, BOARDS=offers.BOARDS, hotel_type_label=hotel_type.label,
+                             hotel_type_sure=lambda h: hotel_type.type_of(h)[1], hotel_type_guess=lambda h: hotel_type.LABELS[hotel_type.guess(h)[0]])
 
 
 # ----------------------------------------------------------------------------- yetki

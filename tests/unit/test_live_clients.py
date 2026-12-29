@@ -79,6 +79,15 @@ def test_dataforseo_find_hotel_and_calendar(tmp_path):
     assert c.calendar("G-dinc", date(2026, 12, 5), 21) == {date(2026, 12, 5): 58.0, date(2026, 12, 6): 70.0}
 
 
+def test_dataforseo_name_search_and_single_city(tmp_path):
+    calls = []
+    c = live.DataForSeoClient("L", "P", cache_path=str(tmp_path / "ids.json"), client=mock(_dfs_handler(calls)))
+    found = c.search_hotels("Dinç", "Muğla", "Bodrum")
+    assert [h.source_id for h in found] == ["google-G-other", "google-G-dinc"] and found[1].district == "Bodrum"
+    assert len(c.list_city("Muğla", "Bodrum")) == 2 and len(calls) == 2
+    assert len(c.list_city("Muğla", "Bodrum")) == 2 and len(calls) == 2  # ilçe listesi bir hafta önbellekten
+
+
 def test_dataforseo_task_error_is_reported():
     bad = {"status_code": 20000, "tasks": [{"status_code": 40104, "status_message": "Please verify your account"}]}
     c = live.DataForSeoClient("L", "P", client=mock(lambda r: httpx.Response(200, json=bad)))

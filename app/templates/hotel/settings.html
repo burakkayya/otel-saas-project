@@ -35,10 +35,12 @@
   </div>
 
   <div class="more-group">
-  {% call ui.more("Otel bilgileri", (hotel.star_rating ~ " yıldız" if hotel.star_rating else "Yıldız girilmedi") ~ ", " ~ (hotel.room_count ~ " oda" if hotel.room_count else "oda sayısı girilmedi")) %}
-    <div class="form"><div class="two">
-      <div class="field"><label for="star_rating">Yıldız</label><select id="star_rating" name="star_rating"><option value="">—</option>{% for s in range(1, 6) %}<option value="{{ s }}" {{ 'selected' if (f.get('star_rating')|string if 'star_rating' in f else hotel.star_rating|string) == s|string }}>{{ s }}</option>{% endfor %}</select></div>
-      <div class="field"><label for="room_count">Toplam oda sayısı</label><input id="room_count" type="number" min="1" name="room_count" value="{{ f['room_count'] if 'room_count' in f else (hotel.room_count or '') }}"></div>
+  {% call ui.more("Otel bilgileri", hotel_type_label(hotel) ~ (", " ~ BOARDS[board_used] if board_used else "") ~ ", " ~ (hotel.star_rating ~ " yıldız" if hotel.star_rating else "Yıldız girilmedi") ~ ", " ~ (hotel.room_count ~ " oda" if hotel.room_count else "oda sayısı girilmedi"), open=(fe is defined and 'room_count' in fe)) %}
+    <div class="form">
+      <div class="field"><label for="hotel_type">Otel tipi</label><select id="hotel_type" name="hotel_type">{{ ui.auto_type(hotel) }}{% for k, v in HOTEL_TYPES.items() %}<option value="{{ k }}" {{ 'selected' if (f.hotel_type if 'hotel_type' in f else hotel.hotel_type) == k }}>{{ v }}</option>{% endfor %}</select><div class="hint">Rakipleriniz buna göre seçilir. Yanlışsa düzeltin.</div></div>
+      <div class="field"><label for="board">En ucuz fiyatınız neyi kapsıyor?</label><select id="board" name="board"><option value="auto">Otomatik ({{ BOARDS[board_found] if board_found else 'henüz bilinmiyor' }})</option>{% for k, v in BOARDS.items() %}<option value="{{ k }}" {{ 'selected' if (f.board if 'board' in f else board) == k }}>{{ v|capitalize }}</option>{% endfor %}</select><div class="hint">Rakip fiyatları bununla aynı koşula çevrilip kıyaslanır.</div></div>
+      <div class="two"><div class="field"><label for="star_rating">Yıldız</label><select id="star_rating" name="star_rating"><option value="">—</option>{% for s in range(1, 6) %}<option value="{{ s }}" {{ 'selected' if (f.get('star_rating')|string if 'star_rating' in f else hotel.star_rating|string) == s|string }}>{{ s }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="room_count">Toplam oda sayısı</label><input id="room_count" type="number" min="1" name="room_count" value="{{ f['room_count'] if 'room_count' in f else (hotel.room_count or '') }}"{{ ui.invalid(fe, 'room_count') }}>{{ ui.field_error(fe, 'room_count') }}<div class="hint">Paketinizi belirler, takvimlerinizle karşılaştırılır.</div></div>
     </div></div>
   {% endcall %}
   {% call ui.more("Bildirimler", "Panelde açık") %}

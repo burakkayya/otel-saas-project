@@ -1,0 +1,24 @@
+{% extends "partials/public_layout.html" %}
+{% block title %}Fiyat raporu{% endblock %}
+{% block head %}{{ super() }}<meta name="robots" content="noindex">{% if data.status == 'preparing' %}<meta http-equiv="refresh" content="4">{% endif %}{% endblock %}
+{% block content %}
+<div class="report-wait" role="status">
+{% if data.status == 'preparing' %}
+  <span class="wait-dot" aria-hidden="true"></span>
+  <h1>Fiyatlar toplanıyor</h1>
+  <p>{{ data.hotel.name }} ve çevresindeki otellerin 30 gecelik fiyatına bakıyoruz. Bir iki dakika sürebilir; sayfa kendiliğinden açılır.</p>
+{% elif data.status in ('used', 'expired') %}
+  <h1>{{ 'Ücretsiz rapor hakkı kullanıldı' if data.status == 'used' else 'Bu raporun süresi doldu' }}</h1>
+  <p>Her otele bir kez ücretsiz rapor hazırlıyoruz ve 30 gün saklıyoruz. {{ data.hotel.name }} için güncel fiyatları ve önerileri her sabah görmek isterseniz hesap açın; {{ settings.trial_days }} gün ücretsiz.</p>
+  <p><a class="btn primary lg" href="/kayit?otel={{ data.hotel.name|urlencode }}&il={{ data.hotel.province|urlencode }}&ilce={{ (data.hotel.district or '')|urlencode }}">Ücretsiz deneyin</a></p>
+{% elif data.status == 'empty' %}
+  <h1>Yeterli rakip fiyatı bulamadık</h1>
+  <p>{{ data.hotel.name }} çevresinde önümüzdeki 30 gece için karşılaştırmaya yetecek kadar otel fiyat yayınlamıyor. Bölge sezon dışında olabilir.</p>
+  <p><a class="btn primary lg" href="/rapor">Başka bir otel deneyin</a></p>
+{% else %}
+  <h1>Rapor hazırlanamadı</h1>
+  <p>Fiyat kaynağına şu an ulaşamadık. Birkaç dakika sonra yeniden deneyin.</p>
+  <p><a class="btn primary lg" href="/rapor?otel={{ data.hotel.name|urlencode }}">Yeniden deneyin</a></p>
+{% endif %}
+</div>
+{% endblock %}

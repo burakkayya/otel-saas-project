@@ -24,13 +24,13 @@ Yapılanlar için: [`YAPILANLAR.md`](YAPILANLAR.md).
 
 | # | Konu | Öncelik | Durum |
 |---|---|---|---|
-| 2.1 | Abonelik fiyatları (€49 / €129 / €349) **yer tutucu**. | Y | Yönetim → API ve maliyet ekranındaki hesaplayıcı hazır; ama sağlayıcı birim fiyatları da yer tutucu. Gerçek fiyatlar girilince marjlar yeniden hesaplanmalı (doküman açık soru #3). |
+| 2.1 | Paketler: €29 / €59 / €119 / €249’dan, oda sayısına göre; deneme 60 gün, pilot 6 ay. | Y | Karar verildi, sitede (YAPILANLAR §24–25). Açık kalan: Türkiye’deki otele döviz fiyatı yazılabilir mi, yoksa TL mi gerekir; ücretsiz dönemden kendiliğinden ücretliye geçiş için gereken onay metni (mali müşavir, hukukçu). |
 | 2.2 | Tarama kapsamı: yalnız aboneler ve rakipleri. | — | Varsayılan `compset`; maliyet abone sayısıyla büyür. Etki bu kapsamda da ölçülür: otelin kendi karşılaştırma geceleriyle (YAPILANLAR §23). Kontrol otelleriyle (DiD) ikinci bir ölçüm istenirse Sistem ekranından bütün il açılır. |
 | 2.3 | Pilot otellerin bulunması (açık soru #4) ve kontrol grubu seçimi (#5). | Y | Kod tarafı hazır (±1 yıldız, aynı il). Bölge başına 10-15 kontrol oteli şartı arayüzde gösteriliyor; seçim kriterleri pilotla birlikte netleşmeli. |
 | 2.4 | Öneri motorunun gerçek sonuçla kalibrasyonu. | Y | v5 motoru gerçek Bodrum kış fiyatlarıyla ve benzetimle sınandı (YAPILANLAR §22–23). Zarar etme ihtimali küçüldü ama sıfır değil. Benzetim gerçek gelir değildir; ilk pilot otellerin karşılaştırma geceleriyle doğrulanmalı. |
-| 2.5 | Ödeme altyapısı yok. | O | Faturalar ve abonelik durumları elle yönetiliyor. iyzico / Stripe vb. entegrasyonu, e-fatura/e-arşiv. |
+| 2.5 | Ödeme altyapısı yok. | Y | Abonelik kendiliğinden yenilenir ve fatura kaydı açılır, ama para kendiliğinden çekilmez: tahsilatı yönetici işler. iyzico / Stripe vb. entegrasyonu ve e-fatura/e-arşiv gerekli. |
 | 2.6 | E-posta. | O | Parola sıfırlama bağlantısı SMTP ile gönderiliyor (`SMTP_*`, `PUBLIC_URL`); SMTP hesabı girilmeli. "Önemli öneri" ve haftalık özet e-postaları henüz yok. |
-| 2.7 | Oda kategorisi sınırı ve öneri ufku paket bazında. | O | Rakip sayısı ve ufuk paketle sınırlı; oda kategorisi sınırı (`max_room_types`) henüz uygulanmıyor. |
+| 2.7 | Oda sayısı yalnız takvimle doğrulanır. | O | Takvim bağlamayan otelin sayısı beyandır; Yönetim → Abonelikler’de "Yalnız beyan" yazar. Oteli az bildirip odalarının bir bölümünü bağlayan da fark edilmez. |
 | 2.8 | Ürün adı. | O | "OtelRadar" çalışma adıdır; marka tescil kontrolü yapılmadı. `APP_NAME` ile değişir. |
 
 ## 3. Algoritma ve veri
@@ -40,7 +40,7 @@ Yapılanlar için: [`YAPILANLAR.md`](YAPILANLAR.md).
 | 3.1 | Dini bayram ve okul tatili tarihleri yaklaşık. | Y | `app/services/calendar_tr.py` içinde 2025-2027 elle girildi. Diyanet ve MEB takvimiyle doğrulanmalı veya PredictHQ `public-holidays/school-holidays` kategorisinden alınmalı. |
 | 3.2 | Vergi kapsamı normalizasyonu (KDV, konaklama vergisi) (doküman 9.1). | Y | **Yapılmadı.** Kaynağın fiyatları vergili mi vergisiz mi döndürdüğü netleşmeden normalize edilemez. Gelen fiyat olduğu gibi EUR'a çevriliyor. |
 | 3.3 | Enflasyon kaynaklı kaymaların ayrıca izlenmesi. | O | Tüm fiyatlar EUR'a çevriliyor; TL bazlı ayrı enflasyon takibi yapılmıyor. |
-| 3.4 | Oda tipi başına tek fiyat. | O | Aynı kategoride birden çok oda tipi varsa en ucuz satılabilir fiyat kullanılıyor; iptal koşulu / pansiyon tipi (oda-kahvaltı, her şey dahil) ayrımı yok. Resortlar için **pansiyon tipi** önemli; kaynak API'de varsa eklenmeli. |
+| 3.4 | Oda tipi başına tek fiyat. | O | Kahvaltı farkı düzeltiliyor (YAPILANLAR §28). Kalan: iptal koşulu ayrılmıyor; yarım pansiyon fiyatı çevrilmiyor. Her şey dahil otel yalnız kendi gibilerle kıyaslanıyor (§29). |
 | 3.5 | Gelişmiş zaman serisi modelleri. | O | Bilinçli olarak kapsam dışı (doküman 2.3); veri biriktikçe değerlendirilecek. |
 | 3.6 | Uçuş ve arama sinyalinin çözünürlüğü. | O | Uçuş: 2/4/6/8 hafta örnekleri, ±7 güne yayılır; daha uzak tarihler nötr. Arama ilgisi il başına tek değer: son dört hafta, önceki iki yılın aynı haftalarına göre. |
 | 3.7 | Geçmiş veri. | O | Öneri ilk günden, rakiplerin önümüzdeki 60 gecelik fiyatından üretilir. "7 günde değişim" ikinci haftada, geçmiş test birkaç hafta sonra anlamlı olur. |
@@ -59,6 +59,12 @@ Yapılanlar için: [`YAPILANLAR.md`](YAPILANLAR.md).
 | 4.6 | Arka plan işleri web sürecinde. | O | Yönetim panelinden tetiklenen işler web sürecinde arka planda çalışıyor; uzun işler için kuyruk (RQ/Celery) düşünülebilir. Zamanlanmış işler ayrı `worker` servisinde. |
 | 4.7 | Çoklu kullanıcı / otel zinciri. | O | Bir otele birden çok kullanıcı eklenebiliyor ama zincir (bir hesapta birden çok otel) yapısı yok. |
 | 4.8 | Yazı tipleri ve Chart.js yerel. | — | İnternet bağlantısı olmadan da arayüz tam çalışır (Google Fonts bağımlılığı kaldırıldı). |
+| 4.10 | Ücretsiz rapor canlı veriyle denenmedi. | O | Canlı yol sahte sağlayıcıyla sınandı. DataForSEO bakiyesi yüklenince bir otelle denenmeli (yaklaşık 0,08 €). |
+| 4.11 | Ziyaretçi adresi vekil sunucu arkasında. | O | Uygulama bir vekil sunucunun (nginx vb.) arkasındaysa `FORWARDED_ALLOW_IPS` ayarlanmalı; yoksa saatlik arama sınırı bütün ziyaretçileri tek kişi sayar. |
+| 4.12 | Otel tipi listede her otel için kesin değil. | D | Adı tipini söylemeyen oteller (gerçek listede %61) "standart" ve belirsiz sayılıyor. Oda sayısı veya olanak bilgisi bağlanırsa daraltılabilir. |
+| 4.13 | SerpApi ücretsiz kotası. | O | Abone başına haftada yaklaşık 9 sorgu gerekir; ayda 250 ücretsiz sorgu 4–5 aboneye yeter. Sonrasında 25 $'lık plan ve `SERPAPI_MONTHLY_LIMIT=1000`. |
+| 4.14 | Kahvaltının payı (%25) varsayım. | O | Elde iki otelin test anahtarıyla alınmış verisi var (%33–38). Canlı okuma biriktikçe kendiliğinden ölçüme döner; ilk 10 otelden sonra bakılmalı. |
+| 4.15 | Oda basamağı sınırları (%15, %50). | D | 9 gerçek otele bakılarak seçildi; daha çok otel okununca gözden geçirilmeli. Öneriyi etkilemez, yalnız karşılaştırma tablosunu. |
 | 4.9 | Python sürümü. | O | Geliştirme makinesinde sistem Python'u 3.10; proje 3.12 istediği için `.venv` uv ile kurulan 3.12.16'dan oluşturuldu. Docker imajı 3.12. |
 
 **Güncelleme (2 Kasım 2026):** 4.2 kapandı. `docker compose up --build` bu makinede çalıştı. İlk açılışta web

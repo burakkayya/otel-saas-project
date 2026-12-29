@@ -16,7 +16,7 @@
   {% else %}
     <h2>Hizmetin kapsamı</h2><p>{{ settings.app_name }}, fiyat önerisi sunan bir karar destek aracıdır. Fiyatların uygulanması ve sonuçları tamamen tesisin sorumluluğundadır.</p>
     <h2>Etki rakamları</h2><p>Panelde gösterilen tüm gelir ve etki rakamları tahminidir; garanti edilmiş bir sonuç değildir.</p>
-    <h2>Abonelik ve iptal</h2><p>Abonelik aylık yenilenir ve panelden istenildiği zaman iptal edilebilir.</p>
+    <h2>Abonelik ve iptal</h2><p>Ücretsiz dönem bittiğinde abonelik, oda sayısına uyan paketin aylık ücretiyle kendiliğinden başlar ve aylık yenilenir. Bitişten 14 ve 3 gün önce bildirim gönderilir; dönem bitmeden iptal edilirse ücret doğmaz. Abonelik panelden istenildiği zaman iptal edilebilir. Oda sayısı bağlanan takvimlerle doğrulanır; değişirse yeni ücret bir sonraki faturada geçerli olur.</p>
   {% endif %}
   <p class="muted small">Diğer metinler: {% for k, v in legal_pages.items() if k != slug %}<a href="/yasal/{{ k }}">{{ v }}</a>{{ ", " if not loop.last }}{% endfor %}</p>
 </article>

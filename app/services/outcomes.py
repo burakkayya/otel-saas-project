@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import AppSetting, AuditLog, Hotel, PriceSuggestion, RoomType, StayOutcome, utcnow
+from app.services import offers
 from app.services.market import _aware, all_observations, category_price_by_hotel, compset_ids
 from app.services.occupancy import hotel_occupancy, median_occ
 from app.services.own_sales import held_between
@@ -51,7 +52,6 @@ def evaluate_outcomes(db: Session, hotel: Hotel, today: date | None = None, look
     if not rts:
         return 0
     rt_ids = [r.id for r in rts]
-    rt_cat = {r.id: r.category or "other" for r in rts}
     start, end = today - timedelta(days=lookback_days), today + timedelta(days=horizon_days)
     comp_ids = compset_ids(db, hotel.id)
 
@@ -79,7 +79,8 @@ def evaluate_outcomes(db: Session, hotel: Hotel, today: date | None = None, look
             occ_cache[as_of] = hotel_occupancy(db, [hotel.id] + comp_ids, start, end, as_of)
         return occ_cache[as_of]
 
-    comp_prices: dict[str, dict[int, dict]] = {}
+    comp_prices = category_price_by_hotel(db, comp_ids, "standard", start, end, today)
+    _, ratios, _ = offers.room_ratios(db, hotel, start, end, today)
     n = 0
     held = held_between(db, hotel, start, end, today)
     for (rt, stay), lst in sugg.items():
@@ -108,15 +109,12 @@ def evaluate_outcomes(db: Session, hotel: Hotel, today: date | None = None, look
         own_s, own_e = o_start.get(hotel.id, {}).get(stay), o_end.get(hotel.id, {}).get(stay)
         comp_s = median_occ([o_start.get(c, {}).get(stay) for c in comp_ids])
         comp_e = median_occ([o_end.get(c, {}).get(stay) for c in comp_ids])
-        cat = rt_cat[rt]
-        if cat not in comp_prices:
-            comp_prices[cat] = category_price_by_hotel(db, comp_ids, cat, start, end, today)
-        cp = [comp_prices[cat].get(c, {}).get(stay) for c in comp_ids]
+        cp = [comp_prices.get(c, {}).get(stay) for c in comp_ids]  # rakiplerin en ucuz odası; oda farkı aşağıda ayıklanır
         cp_vals = [o.price_eur for o in cp if o and o.price_eur]
         comp_price = statistics.median(cp_vals) if cp_vals else None
         idx = None
         if latest and own_e and comp_e and comp_price:
-            idx = round((latest.price_eur * own_e.occ) / (comp_price * comp_e), 3)
+            idx = round((latest.price_eur / ratios.get(rt, 1.0) * own_e.occ) / (comp_price * comp_e), 3)
 
         row = existing.get((rt, stay))
         if row is None:

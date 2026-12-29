@@ -2,7 +2,7 @@
 {% block title %}Kayıt ol{% endblock %}
 {% block card_class %}wide{% endblock %}
 {% block side_quote %}Otelinizin adını ve yerini yazın, rakiplerinizi biz bulalım.{% endblock %}
-{% block side_sub %}14 gün ücretsiz, kart istemez.{% endblock %}
+{% block side_sub %}{{ settings.trial_days }} gün ücretsiz, kart istemez.{% endblock %}
 {% block content %}
 <h1>Otelinizi ekleyin</h1>
 <p class="sub">Adım 1 / 2</p>
@@ -19,14 +19,9 @@
     <div class="field"><label for="full_name">Yetkili ad soyad</label><input id="full_name" type="text" name="full_name" value="{{ form.full_name or '' }}" required autocomplete="name"></div>
     <div class="field"><label for="email">E-posta</label><input id="email" type="email" name="email" value="{{ form.email or '' }}" required autocomplete="email"></div>
   </div>
-  {% set sel = plans|selectattr('code', 'equalto', form.plan_code)|first %}
+  <div class="field"><label for="room_count">Oda sayısı</label><input id="room_count" type="number" name="room_count" min="1" max="5000" inputmode="numeric" value="{{ form.room_count or '' }}" required data-rooms>
+    <div class="hint row" data-rooms-hint aria-live="polite">{% for p in plans %}<span data-from="{{ p.target|replace('–', ' ') }}">{{ p.target }}: €{{ p.monthly_price_eur|num }}{{ "’dan" if p.code == "resort" }}/ay</span>{% endfor %}</div></div>
   <div class="more-group">
-  {% call ui.more("Paket", (sel.name ~ ", denemeden sonra €" ~ (sel.monthly_price_eur|num) ~ "/ay") if sel else "Birini seçin", open=not sel) %}
-    <fieldset class="choice"><legend class="sr-only">Paket</legend>{% for p in plans %}
-      <label><input type="radio" name="plan_code" value="{{ p.code }}" data-hint="{{ p.name }}, denemeden sonra €{{ p.monthly_price_eur|num }}/ay" {{ 'checked' if form.plan_code == p.code }}>
-        <div><strong>{{ p.name }}</strong><div class="small muted">{{ p.target }}</div></div><span class="score cell-strong">€{{ p.monthly_price_eur|num }}/ay</span></label>
-    {% endfor %}</fieldset>
-  {% endcall %}
   {% call ui.more("Adres ve yıldız", "İsteğe bağlı") %}
     <div class="form">
   <div class="field"><label for="address">Adres</label><input id="address" type="text" name="address" autocomplete="street-address" value="{{ form.address or '' }}" placeholder="Mahalle, sokak, numara"></div>
@@ -36,6 +31,7 @@
   {% endcall %}
   </div>
   <label class="check"><input type="checkbox" name="kvkk" value="1" required><span><a href="/yasal/kvkk" target="_blank" rel="noopener">KVKK aydınlatma metnini<span class="sr-only"> (yeni sekmede açılır)</span></a> okudum, bilgilendirildim.</span></label>
+  <p class="small ink-2">İlk {{ settings.trial_days }} gün ücretsizdir. Sonra paketiniz aylık ücretle (KDV hariç) kendiliğinden devam eder. Bitmeden 14 ve 3 gün önce haber veririz; istemezseniz panelden iptal edersiniz, ücret çıkmaz.</p>
   <button class="btn primary lg" type="submit">Otelimi bul</button>
   <p class="small muted">Zaten hesabınız var mı? <a href="/giris">Giriş yapın</a></p>
 </form>

@@ -22,6 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import AppSetting, Hotel, RoomType, utcnow
+from app.services import offers
 from app.services.market import category_price_by_hotel, compset_ids, latest_observations, preloaded_rates
 from app.services.market_level import market_level
 from app.services.pricing import WINDOW_AHEAD, WINDOW_BACK, generate_for_hotel
@@ -50,6 +51,8 @@ def run_backtest(db: Session, hotel: Hotel, days: int = 45, lead: int = 7, today
     start, end = today - timedelta(days=days), today - timedelta(days=1)
     coefs = monthly_coefficients(db, hotel.province, hotel.district, today=today)["coef"]
     rows = []
+    same = offers.match(db, hotel, list(db.execute(select(Hotel).where(Hotel.id.in_(comp_ids))).scalars()))
+    factor, comp_ids = same.factor, same.comparable(comp_ids)
     rt_ids = list(db.execute(select(RoomType.id).where(RoomType.hotel_id.in_([hotel.id, *comp_ids]))).scalars())
     # her gün için aynı 7 aylık gözlemlere bakılır: bir kez okunur (en erken: doluluk kotası, bir hafta öncesinin 90 günü)
     with preloaded_rates(db, rt_ids, start - timedelta(days=lead + 97), end + timedelta(days=90)):
@@ -62,7 +65,7 @@ def run_backtest(db: Session, hotel: Hotel, days: int = 45, lead: int = 7, today
             if not sugg:
                 continue
             s = sugg[0]
-            final = category_price_by_hotel(db, comp_ids, category, stay, stay, as_of=final_day)
+            final = offers.scaled(category_price_by_hotel(db, comp_ids, "standard", stay, stay, as_of=final_day), factor)
             final_prices = [final.get(c, {}).get(stay).price_eur for c in comp_ids
                             if final.get(c, {}).get(stay) and final.get(c, {}).get(stay).price_eur]
             if not final_prices:
@@ -73,7 +76,7 @@ def run_backtest(db: Session, hotel: Hotel, days: int = 45, lead: int = 7, today
             lo, hi = as_of - timedelta(days=WINDOW_BACK), stay + timedelta(days=WINDOW_AHEAD)
             own_series = {d: o.price_eur for (_, d), o in latest_observations(db, [rt.id], lo, hi, as_of).items() if o.price_eur}
             rivals = {c: {d: o.price_eur for d, o in v.items() if o.price_eur}
-                      for c, v in category_price_by_hotel(db, comp_ids, category, lo, hi, as_of).items()}
+                      for c, v in offers.scaled(category_price_by_hotel(db, comp_ids, "standard", lo, hi, as_of), factor).items()}
             tonight = {c: final[c][stay].price_eur for c in comp_ids if final.get(c, {}).get(stay) and final[c][stay].price_eur}
             level = market_level(own_series, rivals, stay, tonight=tonight)
             m_asof = s.rationale["anchor_price"]

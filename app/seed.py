@@ -30,12 +30,13 @@ from app.models import (
 )
 from app.security import hash_password
 from app.services import backtest as backtest_svc
-from app.services import own_sales
+from app.services import offers, own_sales
+from app.services.billing import DUE_DAYS, plan_for_rooms
 from app.services.compset import build_compset, set_feedback
 from app.services.costs import ensure_provider_costs
 from app.services.demand import refresh_demand
 from app.services.ical import MAX_FEEDS
-from app.services.market import _aware
+from app.services.market import _aware, compset_ids
 from app.services.occupancy import hotel_occupancy
 from app.services.outcomes import evaluate_outcomes
 from app.services.pipeline import ensure_hotel_settings, ingest_rates, set_setting, upsert_hotel
@@ -48,17 +49,13 @@ from app.services.uptake import record_uptake, uptake_stats
 
 log = logging.getLogger(__name__)
 
+# Bütün paketlerde aynı motor, aynı rakip sayısı ve aynı ufuk vardır; paketi yalnız oda sayısı belirler.
+_SAME = dict(max_competitors=12, max_room_types=8, horizon_days=60)
 PLANS = [
-    dict(code="baslangic", name="Başlangıç", target="Butik otel ve pansiyonlar", monthly_price_eur=49, max_competitors=5,
-         max_room_types=2, horizon_days=30, sort_order=1,
-         features=["5 rakiplik rakip seti", "2 oda kategorisi", "30 günlük öneri ufku", "Günlük panel özeti (e-posta yakında)"]),
-    dict(code="profesyonel", name="Profesyonel", target="Orta ölçekli oteller", monthly_price_eur=129, max_competitors=8,
-         max_room_types=4, horizon_days=60, sort_order=2,
-         features=["8 rakiplik rakip seti", "4 oda kategorisi", "60 günlük öneri ufku", "Talep sinyalleri", "Backtest raporu"]),
-    dict(code="resort", name="Resort & Zincir", target="Zincir ve resort oteller", monthly_price_eur=349, max_competitors=12,
-         max_room_types=8, horizon_days=90, sort_order=3,
-         features=["12 rakiplik rakip seti", "8 oda kategorisi", "90 günlük öneri ufku", "Kontrol grubu ile tahmini etki ölçümü",
-                   "Öncelikli destek"]),
+    dict(code="baslangic", name="Küçük", target="1–15 oda", monthly_price_eur=29, sort_order=1, features=[], **_SAME),
+    dict(code="profesyonel", name="Orta", target="16–40 oda", monthly_price_eur=59, sort_order=2, features=[], **_SAME),
+    dict(code="buyuk", name="Büyük", target="41–100 oda", monthly_price_eur=119, sort_order=3, features=[], **_SAME),
+    dict(code="resort", name="Resort ve Zincir", target="101 oda ve üzeri", monthly_price_eur=249, sort_order=4, features=[], **_SAME),
 ]
 
 COMPLIANCE = [
@@ -72,27 +69,31 @@ COMPLIANCE = [
 ]
 
 SUBSCRIBER_PICKS = [
-    # (il, ilçe, tercih edilen tip, paket, abonelik kaç gün önce, uyum eğilimi)
-    ("Muğla", "Bodrum", "boutique", "profesyonel", 49, 0.80),
-    ("Muğla", "Bodrum", "resort", "resort", 42, 0.65),
-    ("Muğla", "Fethiye", "midscale", "profesyonel", 42, 0.55),
-    ("Muğla", "Marmaris", "resort", "resort", 35, 0.70),
-    ("Muğla", "Datça", "pension", "baslangic", 28, 0.45),
-    ("Muğla", "Dalyan", "boutique", "baslangic", 21, 0.60),
-    ("Antalya", "Belek", "resort", "resort", 42, 0.75),
-    ("Antalya", "Kaş", "boutique", "profesyonel", 28, 0.50),
-    ("İstanbul", "Beyoğlu", "boutique", "profesyonel", 98, 0.70),
-    ("Nevşehir", "Göreme", "boutique", "profesyonel", 30, 0.65),
-    ("Bursa", "Uludağ", "midscale", "baslangic", 24, 0.55),
+    # (il, ilçe, tercih edilen tip, abonelik kaç gün önce, uyum eğilimi)
+    ("Muğla", "Bodrum", "boutique", 49, 0.80),
+    ("Muğla", "Bodrum", "resort", 42, 0.65),
+    ("Muğla", "Fethiye", "midscale", 42, 0.55),
+    ("Muğla", "Marmaris", "resort", 35, 0.70),
+    ("Muğla", "Datça", "pension", 28, 0.45),
+    ("Muğla", "Dalyan", "boutique", 21, 0.60),
+    ("Antalya", "Belek", "resort", 42, 0.75),
+    ("Antalya", "Kaş", "boutique", 28, 0.50),
+    ("İstanbul", "Beyoğlu", "boutique", 98, 0.70),
+    ("Nevşehir", "Göreme", "boutique", 30, 0.65),
+    ("Bursa", "Uludağ", "midscale", 24, 0.55),
 ]
 
 
-# Önceki sürümün varsayılan paket maddeleri: değiştirilmemişlerse güncel (sınırlarla tutarlı) metne taşınır.
-_OLD_DEFAULT_FEATURES = {
-    "baslangic": ["5 rakiplik compset", "2 oda kategorisi", "30 günlük öneri ufku", "Günlük e-posta özeti"],
-    "profesyonel": ["8 rakiplik compset", "4 oda kategorisi", "60 günlük öneri ufku", "Talep sinyalleri", "Backtest raporu"],
-    "resort": ["12 rakiplik compset", "Sınırsız oda kategorisi", "90 günlük öneri ufku", "Kontrol grubu etki ölçümü",
-               "Öncelikli destek"],
+# Önceki sürümlerin varsayılan paketleri (fiyat, maddeler). Yönetici değiştirmemişse güncel pakete taşınır.
+_OLD_DEFAULTS = {
+    "baslangic": (49, [["5 rakiplik compset", "2 oda kategorisi", "30 günlük öneri ufku", "Günlük e-posta özeti"],
+                       ["5 rakiplik rakip seti", "2 oda kategorisi", "30 günlük öneri ufku", "Günlük panel özeti (e-posta yakında)"]]),
+    "profesyonel": (129, [["8 rakiplik compset", "4 oda kategorisi", "60 günlük öneri ufku", "Talep sinyalleri", "Backtest raporu"],
+                          ["8 rakiplik rakip seti", "4 oda kategorisi", "60 günlük öneri ufku", "Talep sinyalleri", "Backtest raporu"]]),
+    "resort": (349, [["12 rakiplik compset", "Sınırsız oda kategorisi", "90 günlük öneri ufku", "Kontrol grubu etki ölçümü",
+                      "Öncelikli destek"],
+                     ["12 rakiplik rakip seti", "8 oda kategorisi", "90 günlük öneri ufku",
+                      "Kontrol grubu ile tahmini etki ölçümü", "Öncelikli destek"]]),
 }
 
 
@@ -102,8 +103,11 @@ def ensure_base(db: Session) -> None:
         existing = db.execute(select(Plan).where(Plan.code == p["code"])).scalar_one_or_none()
         if existing is None:
             db.add(Plan(**p))
-        elif list(existing.features or []) == _OLD_DEFAULT_FEATURES.get(p["code"]):
-            existing.features = p["features"]
+        elif p["code"] in _OLD_DEFAULTS:
+            price, texts = _OLD_DEFAULTS[p["code"]]
+            if float(existing.monthly_price_eur) == price and list(existing.features or []) in texts:
+                for key, value in p.items():
+                    setattr(existing, key, value)
     if db.execute(select(User).where(User.email == settings.admin_email)).scalar_one_or_none() is None:
         db.add(User(email=settings.admin_email, password_hash=hash_password(settings.admin_password),
                     full_name="Sistem Yöneticisi", role="admin"))
@@ -144,10 +148,10 @@ def _observation_plan(today: date, history_days: int, horizon: int) -> dict[date
     return {k: sorted(v) for k, v in sorted(plan.items())}
 
 
-def _pick_subscribers(db: Session, scale: float) -> list[tuple[Hotel, str, int, float]]:
+def _pick_subscribers(db: Session, scale: float) -> list[tuple[Hotel, int, float]]:
     picks = []
     used: set[int] = set()
-    for prov, dist, htype, plan, ago, adoption in SUBSCRIBER_PICKS:
+    for prov, dist, htype, ago, adoption in SUBSCRIBER_PICKS:
         q = select(Hotel).where(Hotel.province == prov).order_by(Hotel.id)
         cands = list(db.execute(q).scalars())
         cands = [h for h in cands if h.id not in used]
@@ -158,7 +162,7 @@ def _pick_subscribers(db: Session, scale: float) -> list[tuple[Hotel, str, int, 
         if best is None:
             continue
         used.add(best.id)
-        picks.append((best, plan, ago, adoption))
+        picks.append((best, ago, adoption))
         if scale < 0.5 and len(picks) >= 3:
             break
     return picks
@@ -293,13 +297,14 @@ def seed_demo(db: Session, scale: float = 1.0, history_days: int = 120, horizon:
     plans = {p.code: p for p in db.execute(select(Plan)).scalars()}
     subscribers = _pick_subscribers(db, scale)
     demo_users = []
-    for idx, (h, plan_code, ago, adoption) in enumerate(subscribers):
+    for idx, (h, ago, adoption) in enumerate(subscribers):
+        plan_code = plan_for_rooms(h.room_count)
         start = today - timedelta(days=ago)
         h.is_subscriber = True
         hs = ensure_hotel_settings(db, h)
         hs.strategy = ["balanced", "aggressive", "balanced", "conservative"][idx % 4]
         hs.onboarding_done = True
-        sub = Subscription(hotel_id=h.id, plan_id=plans[plan_code].id, status="active" if ago > 14 else "trial",
+        sub = Subscription(hotel_id=h.id, plan_id=plans[plan_code].id, status="active",
                            started_at=start, renews_at=start + timedelta(days=30 * (ago // 30 + 1)))
         db.add(sub)
         db.flush()
@@ -308,7 +313,7 @@ def seed_demo(db: Session, scale: float = 1.0, history_days: int = 120, horizon:
         while m <= today:
             db.add(Invoice(subscription_id=sub.id, number=f"INV-{h.id:04d}-{n:03d}", period_start=m,
                            period_end=m + timedelta(days=29), amount_eur=plans[plan_code].monthly_price_eur,
-                           status="paid" if m + timedelta(days=30) <= today else "open", issued_at=m))
+                           status="paid" if m + timedelta(days=DUE_DAYS) <= today else "open", issued_at=m))
             m += timedelta(days=30)
             n += 1
         email = "otel@otelradar.local" if idx == 0 else f"otel{idx + 1}@otelradar.local"
@@ -316,7 +321,9 @@ def seed_demo(db: Session, scale: float = 1.0, history_days: int = 120, horizon:
                     full_name=f"{h.name} Yetkilisi", role="hotel", hotel_id=h.id))
         demo_users.append(email)
         build_compset(db, h, today=start)
-        db.flush()
+        rivals = select(Hotel).where(Hotel.id.in_(compset_ids(db, h.id)))
+        offers.refresh(db, providers.offers, [h, *db.execute(rivals).scalars()], today)
+        offers.sync_rooms(db, h, today)
         coefs = monthly_coefficients(db, h.province, h.district, today=today)["coef"]
         feeds = _demo_calendars(db, h, start, today, horizon, rng) if idx % 3 == 2 else []  # üç aboneden birinin takvimi bağlı
         as_of = start
@@ -349,7 +356,6 @@ def seed_demo(db: Session, scale: float = 1.0, history_days: int = 120, horizon:
         if res.get("summary"):
             backtest_svc.store_summary(db, h.id, res)
         # örnek compset geri bildirimi
-        from app.services.market import compset_ids
         ids = compset_ids(db, h.id)
         if ids:
             set_feedback(db, h.id, ids[0], "confirmed")

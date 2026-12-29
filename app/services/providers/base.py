@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Protocol
+from typing import Any, Protocol
 
 
 @dataclass
@@ -93,6 +93,7 @@ class ProviderBundle:
     places: PlacesProvider
     fx: FxProvider
     mode: str = "demo"
+    offers: Any = None  # fiyatın kapsamı (oda, kahvaltı): requests_left(), hotel_offers(source_id, name, night)
     missing: list[str] = field(default_factory=list)
 
 

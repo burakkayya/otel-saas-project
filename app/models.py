@@ -22,6 +22,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.config import settings
 from app.db import Base, JSONType
 
 # SQLite'ta BIGSERIAL otomatik artmaz; Integer varyantı kullanılır.
@@ -33,11 +34,11 @@ def utcnow() -> datetime:
 
 
 CATEGORIES = ("standard", "deluxe", "suite", "family", "other")
-CATEGORY_LABELS = {
-    "standard": "Standard",
-    "deluxe": "Deluxe",
-    "suite": "Suite",
-    "family": "Family",
+CATEGORY_LABELS = {  # odanın otel içindeki basamağı (services/offers.level), adı değil
+    "standard": "Temel oda",
+    "deluxe": "Üst oda",
+    "suite": "En üst oda",
+    "family": "3-4 kişilik",
     "other": "Diğer",
 }
 
@@ -54,7 +55,7 @@ class Hotel(Base):
     province: Mapped[str] = mapped_column(Text, nullable=False, index=True)
     district: Mapped[str | None] = mapped_column(Text)
     address: Mapped[str | None] = mapped_column(Text)
-    hotel_type: Mapped[str | None] = mapped_column(Text)  # boutique, pension, midscale, resort, chain
+    hotel_type: Mapped[str | None] = mapped_column(Text)  # kaynaktan ya da elle; boşsa addan tespit edilir (services/hotel_type)
     place_id: Mapped[str | None] = mapped_column(Text)
     lat: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
     lng: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
@@ -340,6 +341,12 @@ class Subscription(Base):
     hotel: Mapped[Hotel] = relationship(back_populates="subscriptions")
     plan: Mapped[Plan] = relationship()
     invoices: Mapped[list[Invoice]] = relationship(back_populates="subscription", cascade="all, delete-orphan")
+
+    @property
+    def is_pilot(self) -> bool:
+        """Olağan denemeden uzun ücretsiz süre verilmiş otel."""
+        return self.status == "trial" and self.renews_at is not None \
+            and (self.renews_at - self.started_at).days > settings.trial_days
 
 
 class Invoice(Base):

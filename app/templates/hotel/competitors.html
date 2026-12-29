@@ -12,8 +12,8 @@
     <ul class="comp-list">
       {% for c in comps %}{% set h = c.competitor %}
       <li data-rival="{{ c.rank }}"><span class="n {{ 'manual' if c.is_manual }}">{{ c.rank }}</span>
-        <div class="who"><b>{{ h.name }}</b><span>{{ c.distance_km|num(1) }} km{% if h.star_rating %}, {{ h.star_rating }} yıldız{% endif %}</span></div>
-        <span class="price">{{ avg.get(h.id)|eur }}</span>
+        <div class="who"><b>{{ h.name }}</b><span>{{ c.distance_km|num(1) }} km{% if hotel_type_sure(h) %}, {{ hotel_type_label(h)|lower }}{% endif %}{% if h.star_rating %}, {{ h.star_rating }} yıldız{% endif %}{% if h.id in same.boards %}, {{ BOARDS[same.boards[h.id]] }}{% endif %}</span></div>
+        <span class="price">{{ (avg[h.id] * same.factor.get(h.id, 1) if avg.get(h.id) else none)|eur }}{% if h.id in same.factor and avg.get(h.id) %}<small>{{ BOARDS[same.boards[h.id]] }} {{ avg[h.id]|eur }}</small>{% endif %}</span>
         <div class="acts">
           {% if c.feedback == 'confirmed' or c.is_manual %}<span class="badge good">{{ ui.icon('check') }}{{ 'Onaylı' if c.feedback == 'confirmed' else 'Siz eklediniz' }}</span>
           {% else %}<form method="post" action="/panel/rakipler/{{ h.id }}/geri-bildirim">{{ ui.csrf() }}<input type="hidden" name="verdict" value="confirmed"><button class="btn sm" type="submit" aria-label="{{ h.name }} rakibimiz, onayla">Onayla</button></form>{% endif %}
@@ -21,7 +21,7 @@
         </div></li>
       {% else %}<li>{{ ui.empty("Rakip listeniz boş", "Aşağıdan rakip ekleyin ya da listeyi yeniden oluşturun.") }}</li>{% endfor %}
     </ul>
-    <p class="note pad">Fiyat, önümüzdeki 14 günün standart oda ortalamasıdır. Sizinki {{ avg.get(hotel.id)|eur }}.</p>
+    <p class="note pad">Fiyat, önümüzdeki 14 günün standart oda ortalamasıdır. Sizinki {{ avg.get(hotel.id)|eur }}{% if same.own %}, {{ BOARDS[same.own] }}{% endif %}.{% if same.factor %} {{ same.factor|length }} rakibin fiyatı aynı koşula çevrildi.{% elif not same.own %} <a href="/panel/ayarlar">Fiyatınızın neyi kapsadığını seçin</a>, rakipleri aynı koşulla kıyaslayalım.{% endif %}</p>
   </div>
   {% if area %}
   <div class="map comp-map" role="img" aria-label="{{ hotel.name }} ortada, çevresinde {% for p in area.points %}{{ p.rank }}: {{ p.name }}, {{ p.km|num(1) }} km{{ '; ' if not loop.last }}{% endfor %}">
@@ -38,6 +38,14 @@
 </div>
 
 <div class="more-group">
+{% if room_prices %}{% call ui.more("Oda tipine göre fiyatlar", (BOARDS[same.own] ~ " karşılığı") if same.own else "Önümüzdeki 14 gün", flush=True) %}
+  <div class="table-wrap"><table class="data"><thead><tr><th>Otel</th>{% for c in room_prices.cats %}<th class="num">{{ c }}</th>{% endfor %}</tr></thead><tbody>
+    <tr class="self"><td>{{ hotel.name }} (siz)</td>{% for v in room_prices.own %}<td class="num">{{ v.price|eur if v else "—" }}{% if v %}<div class="small muted">{{ v.name }}</div>{% endif %}</td>{% endfor %}</tr>
+    <tr><td class="cell-strong">Rakiplerin ortası</td>{% for v in room_prices.mid %}<td class="num cell-strong">{{ v|eur }}</td>{% endfor %}</tr>
+    {% for r in room_prices.rows %}<tr><td>{{ r.hotel.name }}</td>{% for v in r.cells %}<td class="num">{{ v.price|eur if v else "—" }}{% if v %}<div class="small muted">{{ v.name }}</div>{% endif %}</td>{% endfor %}</tr>{% endfor %}
+  </tbody></table></div>
+  <p class="note pad">Odalar adına göre değil, kişi sayısına ve otelin kendi en ucuz odasına göre fiyatına bakılarak eşleşir; aynı ad her otelde başka oda demektir. Bu tablo bilgi içindir, önerileri değiştirmez.</p>
+{% endcall %}{% endif %}
 {% call ui.more("Rakip ekleyin", comps|length ~ " / " ~ max_comp ~ " kullanılıyor") %}
   {% if candidates %}
   <form class="inline-form" method="post" action="/panel/rakipler/ekle">{{ ui.csrf() }}
@@ -51,11 +59,11 @@
 {% endcall %}
 
 {% call ui.more("Bu oteller neden seçildi?", "Benzerlik puanları") %}
-  <p>Puan; mesafe, yıldız, oda tipleri ve fiyat düzeyine göre 100 üzerinden hesaplanır. Onay ve çıkarma kararlarınız bir sonraki hesaplamada kullanılır{% if accuracy.rated %}: değerlendirdiğiniz {{ accuracy.rated }} rakipten {{ accuracy.confirmed }} tanesini onayladınız{% endif %}.</p>
-  <div class="table-wrap"><table class="data"><thead><tr><th>Otel</th><th class="num">Benzerlik</th><th class="num">Mesafe</th><th class="num">Yıldız</th><th class="num">Oda</th><th class="num">Fiyat</th></tr></thead><tbody>
+  <p>Puan; mesafe, otel tipi, yıldız, oda tipleri ve fiyat düzeyine göre 100 üzerinden hesaplanır. Onay ve çıkarma kararlarınız bir sonraki hesaplamada kullanılır{% if accuracy.rated %}: değerlendirdiğiniz {{ accuracy.rated }} rakipten {{ accuracy.confirmed }} tanesini onayladınız{% endif %}.</p>
+  <div class="table-wrap"><table class="data"><thead><tr><th>Otel</th><th class="num">Benzerlik</th><th class="num">Mesafe</th><th class="num">Otel tipi</th><th class="num">Yıldız</th><th class="num">Oda</th><th class="num">Fiyat</th></tr></thead><tbody>
     {% for c in comps %}{% set p = c.components if c.components and c.components.distance is defined else none %}
     <tr><td>{{ c.competitor.name }}</td><td class="num cell-strong">{{ (c.similarity_score|float * 100)|round|int if c.similarity_score is not none else '—' }}</td>
-      {% for key in ['distance', 'star', 'room_types', 'price_band'] %}<td class="num">{{ (p[key] * 100)|round|int if p else '—' }}</td>{% endfor %}</tr>
+      {% for key in ['distance', 'type', 'star', 'room_types', 'price_band'] %}<td class="num">{{ (p[key] * 100)|round|int if p and key in p else '—' }}</td>{% endfor %}</tr>
     {% endfor %}</tbody></table></div>
 {% endcall %}
 </div>

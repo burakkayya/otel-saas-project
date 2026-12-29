@@ -54,7 +54,12 @@ class Settings:
 
     # Tarama ufku (kaç gün ileriye fiyat çekilecek)
     horizon_days: int = field(default_factory=lambda: int(os.getenv("HORIZON_DAYS", "60")))
+    trial_days: int = 60   # yeni otelin ücretsiz deneme süresi
+    pilot_months: int = 6  # pilot otele yönetim ekranından verilen ücretsiz süre
     compset_size: int = 8  # otomatik kurulan rakip seti; paketin rakip sınırı daha küçükse o geçerli
+
+    # Ücretsiz fiyat raporu: günde en çok kaç yeni rapor (canlıda rapor başına en çok 11 istek, yaklaşık 0,08 €)
+    report_daily_limit: int = field(default_factory=lambda: int(os.getenv("REPORT_DAILY_LIMIT", "20")))
 
     # Harici API anahtarları
     # DataForSEO: Google Hotels (rakip fiyatı) ve Google Trends (arama ilgisi)
@@ -63,7 +68,7 @@ class Settings:
     # İl -> taranacak ilçe/şehir adları ("Muğla:Bodrum,Marmaris;Antalya:Kemer"); boşsa varsayılan liste
     hotel_cities: str = field(default_factory=lambda: os.getenv("HOTEL_CITIES", ""))
     hotel_max_per_city: int = field(default_factory=lambda: int(os.getenv("HOTEL_MAX_PER_CITY", "40")))
-    # SerpApi (Google Flights); ücretsiz plan ayda 250 istek
+    # SerpApi (Google Flights, Google Hotels); ücretsiz plan ayda 250 istek
     serpapi_key: str = field(default_factory=lambda: os.getenv("SERPAPI_KEY", ""))
     serpapi_monthly_limit: int = field(default_factory=lambda: int(os.getenv("SERPAPI_MONTHLY_LIMIT", "240")))
     # PredictHQ (etkinlikler) şimdilik kapalı: abonelik bitti. Açmak için PREDICTHQ_ENABLED=true ve geçerli anahtar
@@ -97,7 +102,7 @@ class Settings:
     def configured_keys(self) -> dict[str, bool]:
         keys = {
             "DataForSEO (Google Hotels, Trends)": bool(self.dataforseo_login and self.dataforseo_password),
-            "SerpApi (uçuş fiyatı)": bool(self.serpapi_key),
+            "SerpApi (uçuş fiyatı, kahvaltı ve oda bilgisi)": bool(self.serpapi_key),
             "Google Places": bool(self.google_maps_key),
             "LLM (oda eşleme)": bool(self.llm_api_key),
             "E-posta (SMTP)": bool(self.smtp_host and self.smtp_from),

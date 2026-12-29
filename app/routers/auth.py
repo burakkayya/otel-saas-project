@@ -79,13 +79,15 @@ def _register_ctx(db: Session, **extra) -> dict:
 
 
 @router.get("/kayit")
-def register_page(request: Request, paket: str | None = None, otel: str | None = None, db: Session = Depends(get_db),
+def register_page(request: Request, otel: str | None = None, il: str | None = None, ilce: str | None = None, db: Session = Depends(get_db),
                   user: User | None = Depends(current_user)):
     if user:
         return redirect(home_for(user))
-    form = request.session.get("pending_registration") or {"plan_code": paket or "profesyonel"}
+    form = request.session.get("pending_registration") or {}
     if otel and otel.strip():  # tanıtım sayfasındaki "otelinizin adı" kutusundan gelen ön doldurma
         form = {**form, "hotel_name": otel.strip()[:120]}
+        if il in ALL_PROVINCES:  # ücretsiz rapordan gelen: yeri de biliniyor
+            form.update(province=il, district=(ilce or "").strip()[:80])
     return render(request, "public/register.html", form=form, errors=[], **_register_ctx(db))
 
 
@@ -94,11 +96,11 @@ def register(
     request: Request,
     hotel_name: str = Form(...), address: str = Form(""), province: str = Form(...), district: str = Form(""),
     star_rating: str = Form(""), full_name: str = Form(...), email: str = Form(...),
-    plan_code: str = Form("profesyonel"), kvkk: str = Form(""), db: Session = Depends(get_db),
+    room_count: str = Form(""), kvkk: str = Form(""), db: Session = Depends(get_db),
 ):
     form = {"hotel_name": hotel_name.strip(), "address": address.strip(), "province": province, "district": district,
             "star_rating": star_rating, "full_name": full_name.strip(), "email": email.lower().strip(),
-            "plan_code": plan_code}
+            "room_count": room_count.strip()}
     errors = []
     if len(form["hotel_name"]) < 3:
         errors.append("Otel adı en az 3 karakter olmalı.")
@@ -112,8 +114,8 @@ def register(
         errors.append("Yetkili adı soyadı gerekli.")
     if not kvkk:
         errors.append("KVKK aydınlatma metnini onaylamanız gerekiyor.")
-    if not db.execute(select(Plan).where(Plan.code == plan_code, Plan.is_active.is_(True))).scalar_one_or_none():
-        errors.append("Geçerli bir paket seçin.")
+    if not form["room_count"].isdigit() or not 1 <= int(form["room_count"]) <= 5000:
+        errors.append("Oda sayınızı girin.")
     if errors:
         return render(request, "public/register.html", status_code=422, form=form, errors=errors, **_register_ctx(db))
     request.session["pending_registration"] = form
@@ -156,15 +158,15 @@ def complete(request: Request, hotel_choice: str = Form(...), password: str = Fo
         return render(request, "public/register_match.html", status_code=422, form=form, candidates=cands, errors=errors)
     star = int(form["star_rating"]) if str(form.get("star_rating") or "").isdigit() else None
     user, hotel = complete_registration(
-        db, full_name=form["full_name"], email=form["email"], password=password, plan_code=form["plan_code"],
+        db, full_name=form["full_name"], email=form["email"], password=password, room_count=int(form["room_count"]),
         hotel_id=hotel_id, hotel_name=form["hotel_name"], address=form["address"], province=form["province"],
         district=form.get("district") or None, star_rating=star,
     )
-    audit(db, request, user, "register", "hotel", hotel.id, {"plan": form["plan_code"], "matched": bool(hotel_id)})
+    audit(db, request, user, "register", "hotel", hotel.id, {"plan": hotel.active_subscription.plan.code, "rooms": hotel.room_count, "matched": bool(hotel_id)})
     db.commit()
     request.session.clear()
     request.session["user_id"] = user.id
-    return redirect("/panel/hos-geldiniz", request, "Hesabınız oluşturuldu. 14 günlük deneme süreniz başladı!")
+    return redirect("/panel/hos-geldiniz", request, f"Hesabınız oluşturuldu. {settings.trial_days} günlük deneme süreniz başladı!")
 
 
 @router.get("/sifremi-unuttum")

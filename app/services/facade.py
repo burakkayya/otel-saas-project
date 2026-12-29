@@ -37,7 +37,8 @@ def price_sum(rationale: dict | None, suggested: float) -> list[list[str]]:
     if target is None and float(r.get("season_coef") or 1) < .8 and not r.get("clamped"):  # v1 önerileri: ölü sezonda tabana yaklaşırdı
         season = float(suggested) - anchor - demand
     last = settle_label(r)
-    steps = (("Sizin alışılmış fiyat düzeyiniz", anchor), ("Talep ve doluluk", anchor + demand),
+    ratio = float((r.get("room") or {}).get("ratio") or 1)
+    steps = (("Sizin alışılmış fiyat düzeyiniz", anchor / ratio), ("Bu odanın farkı", anchor), ("Talep ve doluluk", anchor + demand),
              ("Mevsim", anchor + demand + season),
              ("Fiyat aralığı", float(next((v for v in (r.get("market_target"), target) if v is not None), anchor + demand + season))),
              (OWN_SALES, float(target if target is not None else anchor + demand + season)), (last, float(suggested)))

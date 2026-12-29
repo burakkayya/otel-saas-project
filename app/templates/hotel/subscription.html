@@ -7,20 +7,21 @@
 <div class="panel"><div class="panel-body">
   {% if sub %}
   <div class="row between"><h2 class="answer">{{ sub.plan.name }}</h2>{{ ui.status_badge(sub.status) }}</div>
-  <p class="ink-2">{{ sub.plan.monthly_price_eur|eur }} + KDV / ay. {{ 'Deneme bitişi' if sub.status == 'trial' else 'Yenileme' }}: {{ sub.renews_at|dt('long') }}.</p>
+  <p class="ink-2">{{ sub.plan.monthly_price_eur|eur }} + KDV / ay. {{ 'Ücretsiz dönemin sonu' if sub.status == 'trial' else 'Yenileme' }}: {{ sub.renews_at|dt('long') }}.</p>
+  {% if sub.status == 'trial' %}<p class="ink-2">O günden sonra paketiniz bu ücretle kendiliğinden devam eder. İstemezseniz önce iptal edin; ücret çıkmaz.</p>
+  {% elif sub.status == 'past_due' %}<p class="ink-2">Ödemeniz gecikti. Önerileriniz sürüyor; ödeme için bizimle iletişime geçin.</p>{% endif %}
   {% else %}{{ ui.empty("Aktif aboneliğiniz yok", "Önerileri almaya devam etmek için bir paket seçin.", "/fiyatlar", "Paketleri gör") }}{% endif %}
 </div></div>
 <div class="more-group">
 {% if sub %}
-{% call ui.more("Paketi değiştir", "Rakip " ~ comp_count ~ " / " ~ sub.plan.max_competitors ~ ", " ~ sub.plan.horizon_days ~ " gün öneri", flush=True) %}
+{% call ui.more("Oda sayınız ve paketiniz", (hotel.room_count ~ " oda, " ~ sub.plan.name) if hotel.room_count else "Oda sayısı girilmedi", flush=True) %}
   <ul class="list rows">
     {% for p in plans %}
-    <li class="report"><div class="grow"><h3>{{ p.name }}, €{{ p.monthly_price_eur|num }} / ay</h3><span class="small ink-2">{{ p.max_competitors }} rakip, {{ p.max_room_types }} oda kategorisi, {{ p.horizon_days }} gün öneri</span></div>
-      {% if p.id == sub.plan_id %}<span class="badge good">{{ ui.icon('check') }}Mevcut paketiniz</span>
-      {% else %}<form method="post" action="/panel/abonelik/paket" data-confirm="{{ p.name }} paketine geçilsin mi? Değişiklik hemen geçerli olur, ücret bir sonraki faturaya yansır.">{{ ui.csrf() }}<input type="hidden" name="plan_id" value="{{ p.id }}"><button class="btn sm" type="submit">Bu pakete geç</button></form>{% endif %}</li>
+    <li class="report"><div class="grow"><h3>{{ p.name }}, €{{ p.monthly_price_eur|num }} / ay</h3><span class="small ink-2">{{ p.target }}</span></div>
+      {% if p.id == sub.plan_id %}<span class="badge good">{{ ui.icon('check') }}Mevcut paketiniz</span>{% endif %}</li>
     {% endfor %}
   </ul>
-  <p class="note pad">Değişiklik hemen geçerli olur, ücret bir sonraki faturaya yansır. <a href="/fiyatlar">Paketleri karşılaştırın</a></p>
+  <p class="note pad">Paketi oda sayınız belirler; bağladığınız takvimlerle karşılaştırılır. Değiştiyse <a href="/panel/ayarlar">Ayarlar’da</a> güncelleyin, yeni ücret bir sonraki faturada geçerli olur.</p>
 {% endcall %}
 {% endif %}
 {% call ui.more("Faturalar", (invoices|length ~ " fatura") if invoices else "Henüz fatura yok", flush=True) %}

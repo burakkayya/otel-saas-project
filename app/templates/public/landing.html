@@ -19,7 +19,7 @@
   <input id="{{ id }}" type="text" name="otel" placeholder="Otelinizin adı" autocomplete="organization" required minlength="3">
   <button class="btn primary lg" type="submit">Ücretsiz deneyin</button>
 </form>
-<p class="start-note">14 gün ücretsiz. Kart istemez.</p>
+<p class="start-note">{{ settings.trial_days }} gün ücretsiz. Kart istemez.</p>
 {%- endmacro %}
 
 {% block hero %}
@@ -30,6 +30,7 @@
       <h1>Türkiye'deki oteller için günlük oda fiyatı önerisi</h1>
       <p class="lede">Her sabah rakiplerinizin fiyatını ve bölgenizdeki talebi tararız. Her gece için bir fiyat öneririz ve nedenini yazarız.</p>
       {{ start_form('otel-ust') }}
+      <p class="hero-report"><a href="/rapor">Önce rakiplerinize göre yerinizi görün: ücretsiz fiyat raporu{{ ui.icon('chevron-right') }}</a></p>
     </div>
     <nav class="places" aria-label="Örnek yer seçin" data-swap="yerler">
       <span>Kıyıdan dağa, 81 ilde. Bir örnek seçin:</span>
@@ -113,9 +114,9 @@
 
 <section class="wrap plans-band" id="paketler">
   <h2 class="band-title">Paketler</h2>
-  <p class="band-lede">14 gün ücretsiz. Sözleşme yok, istediğiniz gün bırakırsınız.</p>
+  <p class="band-lede">{{ settings.trial_days }} gün ücretsiz. Sözleşme yok, istediğiniz gün bırakırsınız.</p>
   {{ ui.plan_cards(plans) }}
-  <p class="fineprint">Fiyatlara KDV dahil değildir. <a href="/fiyatlar">Paketleri karşılaştırın</a></p>
+  <p class="fineprint">Her pakette aynı motor ve bütün özellikler var; fiyatı yalnız oda sayınız belirler. KDV dahil değildir. <a href="/fiyatlar">Pakette neler var?</a></p>
 </section>
 {% endblock %}
 {% block foot_lead %}<div class="wrap foot-lead"><h2>Otelinizi ekleyin, ilk fiyatlarınızı görün</h2><div>{{ start_form('otel-alt') }}</div></div>{% endblock %}

@@ -1,6 +1,6 @@
 """Gerçek API istemcileri.
 
-Rakip fiyatı: DataForSEO Google Hotels; arama ilgisi: DataForSEO Google Trends; uçuş fiyatı: SerpApi Google Flights;
+Rakip fiyatı: DataForSEO Google Hotels; arama ilgisi: DataForSEO Google Trends; uçuş fiyatı: SerpApi Google Flights; fiyatın kapsamı (oda, kahvaltı): SerpApi Google Hotels;
 konum: Google Places; kur: ECB. Doluluk için otelin kendi iCal takvimi (services/ical.py).
 Etkinlik (PredictHQ) istemcisi hazır ama kapalı: PREDICTHQ_ENABLED=true ile açılır.
 """
@@ -168,15 +168,11 @@ class DataForSeoClient(_DataForSeo):
             "currency": "EUR", "adults": 2, "depth": depth})
         return res.get("items") or []
 
-    def _listing(self, province: str, city: str) -> tuple[list[dict], bool]:
-        """(oteller, bugün mü çekildi). Otel listesi günden güne değişmez; haftalık yenileme maliyeti düşürür."""
-        key, today = f"{province}/{city}", date.today()
-        hit = self._listings.get(key)
-        if hit and hit.get("depth") == self.max_per_city and (today - date.fromisoformat(hit["at"])).days < self.LISTING_TTL_DAYS:
-            return hit["items"], False
-        night = today + timedelta(days=14)
+    @staticmethod
+    def _items(raw: list[dict], night: date) -> list[dict]:
+        """Google arama sonucu -> saklanan sade otel kaydı (kimliği ya da adı olmayan satır atlanır)."""
         items = []
-        for it in self._search(f"hotels in {city}", night, self.max_per_city):
+        for it in raw:
             gid, title = it.get("hotel_identifier"), str(it.get("title") or "").strip()
             if not gid or not title:
                 continue
@@ -187,6 +183,33 @@ class DataForSeoClient(_DataForSeo):
                 stars = None
             items.append({"id": gid, "title": title, "lat": loc.get("latitude"), "lng": loc.get("longitude"), "stars": stars,
                           "price": (it.get("prices") or {}).get("price") or None, "night": night.isoformat()})
+        return items
+
+    @staticmethod
+    def _info(it: dict, province: str, city: str, fresh: bool = True) -> HotelInfo:
+        return HotelInfo(
+            source_id=f"{ID_PREFIX}{it['id']}", name=it["title"], province=province, district=city,
+            lat=it["lat"], lng=it["lng"], star_rating=it["stars"], hint_price=it["price"] if fresh else None,
+            hint_date=date.fromisoformat(it["night"]) if fresh and it["price"] else None)
+
+    def search_hotels(self, name: str, province: str, district: str) -> list[HotelInfo]:
+        """Ada göre arama (tek istek): ücretsiz raporda otelci kendi otelini seçer."""
+        night = date.today() + timedelta(days=14)
+        return [self._info(it, province, district) for it in self._items(self._search(f"{name} {district}", night, 18), night)]
+
+    def list_city(self, province: str, city: str) -> list[HotelInfo]:
+        """Tek ilçenin otelleri; il taramasıyla aynı haftalık önbelleği kullanır."""
+        items, fresh = self._listing(province, city)
+        return [self._info(it, province, city, fresh) for it in items]
+
+    def _listing(self, province: str, city: str) -> tuple[list[dict], bool]:
+        """(oteller, bugün mü çekildi). Otel listesi günden güne değişmez; haftalık yenileme maliyeti düşürür."""
+        key, today = f"{province}/{city}", date.today()
+        hit = self._listings.get(key)
+        if hit and hit.get("depth") == self.max_per_city and (today - date.fromisoformat(hit["at"])).days < self.LISTING_TTL_DAYS:
+            return hit["items"], False
+        night = today + timedelta(days=14)
+        items = self._items(self._search(f"hotels in {city}", night, self.max_per_city), night)
         self._listings[key] = {"at": today.isoformat(), "depth": self.max_per_city, "items": items}
         _save_json(self.listing_path, self._listings)
         return items, True
@@ -203,10 +226,7 @@ class DataForSeoClient(_DataForSeo):
                 failed.append(exc)
                 continue
             for it in items:
-                out.setdefault(it["id"], HotelInfo(
-                    source_id=f"{ID_PREFIX}{it['id']}", name=it["title"], province=province, district=city,
-                    lat=it["lat"], lng=it["lng"], star_rating=it["stars"], hint_price=it["price"] if fresh else None,
-                    hint_date=date.fromisoformat(it["night"]) if fresh and it["price"] else None))
+                out.setdefault(it["id"], self._info(it, province, city, fresh))
         if failed and len(failed) == len(cities):
             raise failed[0]
         return list(out.values())
@@ -334,8 +354,54 @@ class GoogleTrendsClient(_DataForSeo):
         return score
 
 
-# --------------------------------------------------------------------------- SerpApi (Google Flights)
+# --------------------------------------------------------------------------- SerpApi (Google Flights, Google Hotels)
 AIRPORTS = {"LON": "LHR,LGW,STN", "MOW": "SVO,VKO,DME", "PAR": "CDG,ORY", "IST": "IST,SAW", "ANK": "ESB", "IZM": "ADB"}
+
+
+class SerpBudget:
+    """Aylık SerpApi sorgu sayacı. Dosyada durur; her kullanımda yeniden okunur (web ve zamanlayıcı aynı kotayı harcar)."""
+
+    def __init__(self, path: str | None, monthly_limit: int):
+        self.path, self.limit, self._used = path, monthly_limit, {}
+
+    def left(self) -> int:
+        self._used = _load_json(self.path) if self.path else self._used
+        return max(0, self.limit - self._used.get(date.today().strftime("%Y-%m"), 0))
+
+    def spend(self) -> None:
+        month = date.today().strftime("%Y-%m")
+        self.left()
+        self._used = {month: self._used.get(month, 0) + 1}
+        _save_json(self.path, self._used)
+
+
+class SerpApiHotelsClient(_Base):
+    """Google otel sayfası: tek gece için site site oda adı, fiyat ve kahvaltının dahil olup olmadığı."""
+
+    provider_key = "serpapi"
+    RESERVE = 40  # uçuş sorgularına ayrılan pay
+
+    def __init__(self, api_key: str, budget: SerpBudget, **kw):
+        super().__init__(**kw)
+        if not api_key:
+            raise ProviderError("SERPAPI_KEY tanımlı değil")
+        if self._default_client:
+            self.client = httpx.Client(timeout=SLOW_TIMEOUT)
+        self.api_key, self.budget = api_key, budget
+
+    def requests_left(self) -> int:
+        return self.budget.left() - self.RESERVE
+
+    def hotel_offers(self, source_id: str, name: str, night: date) -> dict:
+        from app.services.offers import read
+
+        if not source_id.startswith(ID_PREFIX):
+            return {}
+        self.budget.spend()
+        return read(self._request("GET", SerpApiFlightsClient.URL, "google_hotels", params={
+            "engine": "google_hotels", "api_key": self.api_key, "q": name, "property_token": source_id[len(ID_PREFIX):],
+            "check_in_date": night.isoformat(), "check_out_date": (night + timedelta(days=1)).isoformat(),
+            "adults": 2, "currency": "EUR", "gl": "tr", "hl": "en"}))
 
 
 class SerpApiFlightsClient(_Base):
@@ -350,7 +416,7 @@ class SerpApiFlightsClient(_Base):
     NEAR_DAYS = 7
     TTL_DAYS = 7
 
-    def __init__(self, api_key: str, cache_path: str | None = None, monthly_limit: int = 240, **kw):
+    def __init__(self, api_key: str, cache_path: str | None = None, monthly_limit: int = 240, budget: SerpBudget | None = None, **kw):
         super().__init__(**kw)
         if not api_key:
             raise ProviderError("SERPAPI_KEY tanımlı değil")
@@ -358,16 +424,11 @@ class SerpApiFlightsClient(_Base):
             self.client = httpx.Client(timeout=SLOW_TIMEOUT)
         self.api_key = api_key
         self.cache_path = cache_path
-        self.monthly_limit = monthly_limit
+        self.budget = budget or SerpBudget(None, monthly_limit)
         self._cache: dict = _load_json(cache_path)
 
-    def _budget_left(self) -> bool:
-        return self._cache.get("used", {}).get(date.today().strftime("%Y-%m"), 0) < self.monthly_limit
-
     def _sample(self, origin: str, dest: str, day: date) -> float | None:
-        month = date.today().strftime("%Y-%m")
-        used = self._cache.setdefault("used", {})
-        used[month] = used.get(month, 0) + 1
+        self.budget.spend()
         data = self._request("GET", self.URL, "google_flights", params={
             "engine": "google_flights", "api_key": self.api_key, "type": 2,
             "departure_id": AIRPORTS.get(origin, origin), "arrival_id": AIRPORTS.get(dest, dest),
@@ -383,13 +444,13 @@ class SerpApiFlightsClient(_Base):
         if hit and (date.today() - date.fromisoformat(hit["at"])).days < self.TTL_DAYS:
             return {date.fromisoformat(d): v for d, v in hit["samples"].items()}
         routes = flight_routes(province)
-        if not routes or not self._budget_left():
+        if not routes or not self.budget.left():
             return {}
         origin, dest = routes[0]
         out: dict[date, float] = {}
         ok = False
         for ahead in self.SAMPLE_DAYS:
-            if not self._budget_left():
+            if not self.budget.left():
                 break
             day = date.today() + timedelta(days=ahead)
             try:

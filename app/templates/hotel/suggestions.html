@@ -9,7 +9,7 @@
 {% set only = '&sadece=onemli' if sadece else '' %}
 <div class="toolbar">
   {% if cats|length > 1 %}
-  <div class="seg" role="group" aria-label="Oda kategorisi">
+  <div class="seg" role="group" aria-label="Oda basamağı">
     {% for c in cats %}<a class="{{ 'on' if c == cat }}"{% if c == cat %} aria-current="true"{% endif %} href="?kategori={{ c }}&gun={{ gun }}{{ only }}&gorunum={{ gorunum }}">{{ CATEGORY_LABELS[c] }}</a>{% endfor %}
   </div>
   {% endif %}
@@ -25,7 +25,7 @@
 </div>
 
 {% if not rows %}
-  <div class="panel"><div class="panel-body">{{ ui.empty("Bu filtreyle öneri yok", "Farklı bir kategori veya dönem seçin.") }}</div></div>
+  <div class="panel"><div class="panel-body">{{ ui.empty("Bu filtreyle öneri yok", "Farklı bir oda veya dönem seçin.") }}</div></div>
 {% else %}
 <div class="panel">
   <div class="panel-head">

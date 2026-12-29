@@ -365,7 +365,7 @@ table.data th { font-size: .84rem; }
 .comp-list .n.manual { background: var(--series-4); color: #0b0b0b; }
 .comp-list .who b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .comp-list .who span { color: var(--muted); font-size: .86rem; }
-.comp-list .price { font: 700 1.05rem var(--font-display); font-variant-numeric: tabular-nums; }
+.comp-list .price { font: 700 1.05rem var(--font-display); font-variant-numeric: tabular-nums; text-align: right; } .comp-list .price small { display: block; font: 400 .78rem var(--font-ui); color: var(--muted); }
 .comp-list .acts { display: flex; gap: 4px; justify-content: flex-end; align-items: center; }
 .comp-map { border-left: 1px solid var(--line-2); min-height: 460px; border-radius: 0 9px 9px 0; }
 .inline-form { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }

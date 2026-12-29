@@ -57,6 +57,7 @@ class _Counting:
         "list_hotels": ("dataforseo", "hotel_searches"),
         "get_rates": ("dataforseo", "hotel_info"),
         "flight_search_index": ("serpapi", "google_flights"),
+        "hotel_offers": ("serpapi", "google_hotels"),
         "events": ("predicthq", "events"),
         "lookup": ("google_places", "searchText"),
         "rates": ("ecb", "daily"),
@@ -96,7 +97,7 @@ def get_providers(tracker: UsageTracker | None = None, cfg: Settings | None = No
     demo = demo_provider(scale)
     counted_demo = _Counting(demo, tracker)
     if cfg.is_demo:
-        return ProviderBundle(rates=counted_demo, demand=counted_demo, places=counted_demo, fx=counted_demo, mode="demo")
+        return ProviderBundle(rates=counted_demo, demand=counted_demo, places=counted_demo, fx=counted_demo, mode="demo", offers=counted_demo)
 
     from app.services.providers import live
 
@@ -111,17 +112,19 @@ def get_providers(tracker: UsageTracker | None = None, cfg: Settings | None = No
             horizon_days=cfg.horizon_days, recorder=tracker.record)
     except ProviderError:
         rates, _ = live.MissingRates(), missing.append("otel fiyatları (DataForSEO)")
-    trends = flights = None
+    trends = flights = offers = None
     try:
         trends = live.GoogleTrendsClient(cfg.dataforseo_login, cfg.dataforseo_password,
                                          cache_path=str(cache / "google_trends.json"), recorder=tracker.record)
     except ProviderError:
         missing.append("arama ilgisi (Google Trends)")
+    budget = live.SerpBudget(str(cache / "serpapi_used.json"), cfg.serpapi_monthly_limit)  # uçuş ve otel sorguları aynı kotadan
     try:
         flights = live.SerpApiFlightsClient(cfg.serpapi_key, cache_path=str(cache / "serpapi_flights.json"),
-                                            monthly_limit=cfg.serpapi_monthly_limit, recorder=tracker.record)
+                                            budget=budget, recorder=tracker.record)
+        offers = live.SerpApiHotelsClient(cfg.serpapi_key, budget, recorder=tracker.record)
     except ProviderError:
-        missing.append("uçuş fiyatı (SerpApi)")
+        missing.append("uçuş fiyatı ve fiyat kapsamı (SerpApi)")
     demand = live.LiveDemand(trends, flights)
     events = live.NeutralDemand()  # PredictHQ kapalıyken etkinlik yok sayılır; eksik kaynak uyarısı verilmez
     if cfg.predicthq_enabled:
@@ -135,7 +138,7 @@ def get_providers(tracker: UsageTracker | None = None, cfg: Settings | None = No
         places, _ = live.NullPlaces(), missing.append("konum (Google Places)")
     fx = live.EcbFxClient(recorder=tracker.record)
     bundle = ProviderBundle(rates=rates, demand=_CombinedDemand(demand, events), places=places, fx=fx,
-                            mode="live" if not missing else "mixed")
+                            mode="live" if not missing else "mixed", offers=offers)
     bundle.missing = missing
     if missing:
         log.warning("Canlı modda eksik veri kaynakları: %s", ", ".join(missing))

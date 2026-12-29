@@ -330,6 +330,15 @@ class DemoProvider:
         price = base * season * weekday * (1 + (demand - 50) / 400) * (1 + lead_effect + weekly_noise)
         return max(25.0, price)
 
+    def requests_left(self) -> int:
+        return 1000
+
+    def hotel_offers(self, source_id: str, name: str, night: date) -> dict:
+        """Kapsam örneği: pansiyonların yarısı, diğerlerinin beşte biri kahvaltısız satar; onda birinin kapsamı okunamaz."""
+        self._ensure(source_id)
+        r, plain = _rand(self.seed, source_id, "board"), 0.5 if self._hotels[source_id].hotel_type == "pension" else 0.2
+        return {"board": "room" if r < plain else "breakfast" if r < 0.9 else None, "bb": None, "rooms": []}
+
     def get_rates(self, hotel: HotelInfo | str, stay_date: date, observed: date) -> list[RateItem]:
         sid = hotel if isinstance(hotel, str) else hotel.source_id
         self._ensure(sid)

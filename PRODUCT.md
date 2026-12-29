@@ -48,7 +48,10 @@ Her rakam gerekçesiyle ve belirsizliğiyle birlikte gösterilir; ürün gelir v
 - **Harici CDN yok**: yazı tipleri ve Chart.js yerel sunulur; uygulama internetsiz de tam çalışır.
 - Arayüz dili Türkçe; sayı, para ve tarih biçimleri Türkçe (€1.234, %12, 1 Kas Paz). Tüm fiyatlar EUR'a normalize.
 - Açık ve koyu tema; masaüstü, tablet ve 390 px mobil desteklenir.
-- Rakip sayısı ve öneri ufku paketle sınırlı; abonelik fiyatları (€49 / €129 / €349) yer tutucu.
+- Bütün paketlerde aynı motor ve aynı özellikler var; fiyatı yalnız oda sayısı belirler: €29 (1–15), €59 (16–40), €119 (41–100), €249’dan (101+).
+- Deneme 60 gün, pilot oteller 6 ay ücretsiz.
+- Rakip fiyatı kahvaltı farkı giderilerek kıyaslanır; her şey dahil otel kendi gibilerle kıyaslanır. Oda adları eşleştirilmez, her odanın önerisi otelin kendi oda farkından çıkar.
+- Üye olmayan otel `/rapor`dan bir kez ücretsiz 30 gecelik rakip karşılaştırması alır; rapor fiyat önermez.
 - Ödeme, e-posta gönderimi ve gerçek veri kaynağı henüz yok (bkz. `docs/ACIK_KONULAR.md`).
 
 ## Brand Commitments

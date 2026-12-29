@@ -46,6 +46,32 @@
       });
     });
 
+    // Kayıt formu: yazılan oda sayısına uyan paketin ücretini göster (liste oda sayısına göre sıralıdır)
+    var rooms = document.querySelector("[data-rooms]");
+    if (rooms) {
+      var bands = document.querySelectorAll("[data-rooms-hint] [data-from]");
+      var showBand = function () {
+        var n = parseInt(rooms.value, 10), hit = null;
+        bands.forEach(function (b) { if (n >= parseInt(b.dataset.from, 10)) hit = b; });
+        bands.forEach(function (b) { b.hidden = !!hit && b !== hit; });
+      };
+      rooms.addEventListener("input", showBand);
+      showBand();
+    }
+
+    // Uzun süren gönderimler: düğme ne yapıldığını söyler, ikinci tıklama yeni istek açmaz
+    document.querySelectorAll("form[data-busy]").forEach(function (f) {
+      f.addEventListener("submit", function () {
+        var b = f.querySelector("button[type=submit]");
+        setTimeout(function () { b.disabled = true; b.textContent = f.dataset.busy; });
+      });
+    });
+    var printer = document.querySelector("[data-print]");
+    if (printer) {
+      printer.hidden = false;
+      printer.addEventListener("click", function () { window.print(); });
+    }
+
     // İl seçimine göre ilçe önerileri (kayıt formu): listede olmayan yer elle yazılır
     var prov = document.querySelector("[data-province]");
     var dist = document.querySelector("[data-district]");

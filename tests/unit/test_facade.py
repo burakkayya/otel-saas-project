@@ -65,3 +65,9 @@ def test_rooms_start_tonight_and_main_room_comes_first():
     rooms = facade.build(rows, main)
     assert [r["name"] for r in rooms] == ["Oda 2", "Oda 1"]
     assert facade.build(rows, None) == []
+
+
+def test_price_sum_shows_the_room_gap_on_its_own_line():
+    r = {"comp_median": 92, "anchor_price": 294, "market_target": 294, "target_price": 269, "own_price": 298, "adjustments_pct": {}, "season_coef": 1.0, "room": {"ratio": 2.1}}
+    rows = facade.price_sum(r, 269)
+    assert rows[1:3] == [["Sizin alışılmış fiyat düzeyiniz", "+€48"], ["Bu odanın farkı", "+€154"]] and rows[-1] == ["Önerilen fiyat", "€269"]

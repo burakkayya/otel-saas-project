@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db
 from app.models import (
+    CATEGORIES,
     CATEGORY_LABELS,
     AppliedObservation,
     CompetitorSet,
@@ -29,7 +30,8 @@ from app.models import (
 )
 from app.routers.public import map_response
 from app.security import hash_password, password_problems, verify_password
-from app.services import analytics, facade, ical, impact, own_sales, turkey_map
+from app.services import analytics, billing, facade, ical, impact, offers, own_sales, turkey_map
+from app.services import hotel_type as hotel_types
 from app.services.backtest import run_backtest
 from app.services.calendar_tr import holidays_between
 from app.services.compset import add_manual_competitor, build_compset, rank_candidates, remove_competitor, set_feedback
@@ -65,7 +67,7 @@ def _categories(hotel: Hotel) -> list[str]:
     for r in sorted(hotel.room_types, key=lambda r: r.id):
         if r.category and r.category not in seen:
             seen.append(r.category)
-    return seen
+    return sorted(seen, key=CATEGORIES.index)
 
 
 @router.get("/harita.svg", include_in_schema=False)
@@ -157,13 +159,14 @@ def suggestion_detail(suggestion_id: int, request: Request, hc: HotelContext = D
         raise HTTPException(404)
     comp_ids = [c.competitor_hotel_id for c in db.execute(
         select(CompetitorSet).where(CompetitorSet.hotel_id == hc.hotel.id).order_by(CompetitorSet.rank)).scalars()]
-    prices = category_price_by_hotel(db, comp_ids, s.room_type.category or "other", s.stay_date, s.stay_date)
+    prices = category_price_by_hotel(db, comp_ids, "standard", s.stay_date, s.stay_date)
     hotels = {h.id: h for h in db.execute(select(Hotel).where(Hotel.id.in_(comp_ids or [0]))).scalars()}
+    same = offers.match(db, hc.hotel, list(hotels.values()))
     comp_prices = []
     for c in comp_ids:
         o = prices.get(c, {}).get(s.stay_date)
-        comp_prices.append({"name": hotels[c].name, "price": o.price_eur if o else None,
-                            "available": o.available if o else None, "closed": bool(o and o.price_eur is None),
+        comp_prices.append({"name": hotels[c].name, "price": round(o.price_eur * same.factor.get(c, 1.0), 2) if o and o.price_eur else None,
+                            "raw": o.price_eur if o and c in same.factor else None, "board": same.boards.get(c), "available": o.available if o else None, "closed": bool(o and o.price_eur is None),
                             "missing": o is None})
     own = latest_observations(db, [s.room_type_id], s.stay_date, s.stay_date).get((s.room_type_id, s.stay_date))
     history = list(db.execute(select(PriceSuggestion).where(
@@ -171,11 +174,11 @@ def suggestion_detail(suggestion_id: int, request: Request, hc: HotelContext = D
         .order_by(PriceSuggestion.created_at)).scalars())
     outcome = status_map(db, [s.room_type_id], s.stay_date, s.stay_date).get((s.room_type_id, s.stay_date))
     occ = occupancy_days(db, hc.hotel, comp_ids, s.stay_date, s.stay_date).get(s.stay_date) or {}
-    own_price = own.price_eur if own else None
+    own_price = own.price_eur if own else (s.rationale or {}).get("own_price") if ((s.rationale or {}).get("room") or {}).get("read") else None
     action = analytics.row_action(float(s.suggested_price), own_price)
     change = round((float(s.suggested_price) / own_price - 1) * 100, 1) if own_price else None
     return render(request, "hotel/suggestion_detail.html", **ctx(
-        request, hc, db, "suggestions", s=s, r=s.rationale or {}, comp_prices=comp_prices, own=own, history=history,
+        request, hc, db, "suggestions", s=s, r=s.rationale or {}, comp_prices=comp_prices, same=same, own=own, own_price=own_price, history=history,
         steps=waterfall_steps(s), outcome=outcome, status_labels=STATUS_LABELS, occ=occ, action=action, change=change, sums=facade.price_sum(s.rationale, float(s.suggested_price)),
         now=facade.now_text(own_price, float(s.suggested_price), action),
         heading=facade.heading(s.stay_date, date.today(), action, own_price is not None)))
@@ -240,8 +243,9 @@ def competitors(request: Request, hc: HotelContext = Depends(require_hotel), db:
     avg = {hid: (sum(o.price_eur for o in v.values() if o.price_eur) / max(1, sum(1 for o in v.values() if o.price_eur)))
            for hid, v in prices.items()}
     from app.services.compset import compset_accuracy
+    rivals = [c.competitor for c in comps]
     return render(request, "hotel/competitors.html", **ctx(
-        request, hc, db, "competitors", comps=comps, candidates=candidates, radius=radius, avg=avg, area=analytics.rival_map(hc.hotel, comps),
+        request, hc, db, "competitors", comps=comps, same=offers.match(db, hc.hotel, rivals), room_prices=offers.room_table(db, hc.hotel, rivals, today, today + timedelta(days=13)), candidates=candidates, radius=radius, avg=avg, area=analytics.rival_map(hc.hotel, comps),
         accuracy=compset_accuracy(db, hc.hotel.id), max_comp=hc.hotel.active_subscription.plan.max_competitors
         if hc.hotel.active_subscription else 5))
 
@@ -292,10 +296,9 @@ def competitor_rebuild(request: Request, hc: HotelContext = Depends(require_hote
 
 # --------------------------------------------------------------------------- pazar
 @router.get("/pazar")
-def market(request: Request, kategori: str | None = None, gun: int = Query(14, ge=7, le=60), veri: str = "fiyat",
+def market(request: Request, gun: int = Query(14, ge=7, le=60), veri: str = "fiyat",
            hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
-    cats = _categories(hc.hotel)
-    cat = kategori if kategori in cats else (cats[0] if cats else "standard")
+    cats, cat = ["standard"], "standard"  # rakiplerle en ucuz oda kıyaslanır; oda basamakları Rakiplerim ekranında
     today = date.today()
     grid = analytics.market_grid(db, hc.hotel, cat, today, today + timedelta(days=gun - 1))
     return render(request, "hotel/market.html", **ctx(request, hc, db, "market", grid=grid, cats=cats, cat=cat,
@@ -325,8 +328,10 @@ def demand(request: Request, hc: HotelContext = Depends(require_hotel), db: Sess
 # --------------------------------------------------------------------------- oda tipleri
 @router.get("/oda-tipleri")
 def room_types(request: Request, hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
-    rts = sorted(hc.hotel.room_types, key=lambda r: r.id)
-    return render(request, "hotel/room_types.html", **ctx(request, hc, db, "room_types", rts=rts))
+    today = date.today()
+    base, ratios, _ = offers.room_ratios(db, hc.hotel, today, today + timedelta(days=30))
+    rts = sorted(hc.hotel.room_types, key=lambda r: (ratios.get(r.id, 99), r.id))
+    return render(request, "hotel/room_types.html", **ctx(request, hc, db, "room_types", rts=rts, base=base, ratios=ratios, UPPER=offers.UPPER, TOP=offers.TOP))
 
 
 @router.post("/oda-tipleri/{rt_id}", dependencies=[Depends(csrf_protect)])
@@ -404,7 +409,7 @@ def report_suggestions(gun: int = Query(60, ge=1, le=90), hc: HotelContext = Dep
 def report_market(kategori: str = "standard", gun: int = Query(30, ge=1, le=60), hc: HotelContext = Depends(require_hotel),
                   db: Session = Depends(get_db)):
     today = date.today()
-    grid = analytics.market_grid(db, hc.hotel, kategori, today, today + timedelta(days=gun - 1))
+    grid = analytics.market_grid(db, hc.hotel, kategori, today, today + timedelta(days=gun - 1), raw=True)
     header = ["otel"] + [d.isoformat() for d in grid["dates"]]
     rows = [[r["hotel"].name if r["hotel"] else "?"] + [c["price"] if c["price"] else ("KAPALI" if c["closed"] else "")
                                                          for c in r["cells"]] for r in grid["rows"]]
@@ -437,13 +442,19 @@ def notifications_read(request: Request, hc: HotelContext = Depends(require_hote
 
 
 # --------------------------------------------------------------------------- ayarlar
+def _board(db: Session, hotel: Hotel) -> dict:
+    """Fiyatın kapsamı: otelcinin seçimi ve (seçmediyse) tespit."""
+    found = (offers.profiles(db, [hotel.id]).get(hotel.id) or {}).get("board")
+    return {"board": offers.chosen(db, hotel.id), "board_found": found, "board_used": offers.boards(db, [hotel]).get(hotel.id)}
+
+
 @router.get("/ayarlar")
 def settings_page(request: Request, hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
     hs = ensure_hotel_settings(db, hc.hotel)
     db.commit()
     return render(request, "hotel/settings.html", **ctx(request, hc, db, "settings", hs=hs, strategies=STRATEGY_LABEL,
                                                            errors=[], feeds=ical.feeds_for(db, hc.hotel.id),
-                                                           ready=own_sales.readiness(db, hc.hotel), room_cost=own_sales.room_cost(db, hc.hotel.id)))
+                                                           ready=own_sales.readiness(db, hc.hotel), room_cost=own_sales.room_cost(db, hc.hotel.id), **_board(db, hc.hotel)))
 
 
 @router.post("/ayarlar/takvim", dependencies=[Depends(csrf_protect)])
@@ -467,6 +478,7 @@ def calendar_add(request: Request, label: str = Form(""), url: str = Form(""), u
             errors.append(feed.error)
     if added:
         db.flush()
+        billing.check_rooms(db, hc.hotel)
         audit(db, request, hc.user, "calendar_added", "hotel", hc.hotel.id, {"count": added})
         db.commit()
     if errors:
@@ -504,7 +516,7 @@ def _opt_float(v: str) -> float | None:
 @router.post("/ayarlar", dependencies=[Depends(csrf_protect)])
 def settings_save(request: Request, strategy: str = Form("balanced"), tolerance_pct: str = Form("5"),
                   min_price_eur: str = Form(""), max_price_eur: str = Form(""), room_cost_eur: str = Form(""), floor_below_p25_pct: str = Form("10"),
-                  ceiling_margin_pct: str = Form("5"), room_count: str = Form(""), star_rating: str = Form(""),
+                  ceiling_margin_pct: str = Form("5"), room_count: str = Form(""), star_rating: str = Form(""), hotel_type: str = Form(""), board: str = Form(""),
                   notify_email: str = Form(""), hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
     hs = ensure_hotel_settings(db, hc.hotel)
     fe: dict[str, str] = {}  # alan → Türkçe hata
@@ -534,26 +546,41 @@ def settings_save(request: Request, strategy: str = Form("balanced"), tolerance_
     for name, v in (("floor_below_p25_pct", fl), ("ceiling_margin_pct", cm)):
         if name not in fe and (v is None or not 0 <= v <= 50):
             fe[name] = "0 ile 50 arasında bir yüzde girin."
-    errors = list(dict.fromkeys(fe.values()))
     rc = int(room_count) if room_count.strip().isdigit() else None
+    shown = billing.calendar_rooms(db, hc.hotel.id)
+    if rc is not None and rc != hc.hotel.room_count:
+        if not 1 <= rc <= 5000:
+            fe["room_count"] = "Oda sayısı 1 ile 5000 arasında olmalı."
+        elif rc < shown:
+            fe["room_count"] = f"Bağlı takvimleriniz {shown} oda gösteriyor; oda sayısı bundan az olamaz."
+        elif hc.hotel.room_count and rc < hc.hotel.room_count and billing.plan_for_rooms(rc) != billing.plan_for_rooms(hc.hotel.room_count):
+            fe["room_count"] = "Daha küçük pakete geçiren oda sayısını biz kontrol edip değiştiririz; bize yazın."
+    errors = list(dict.fromkeys(fe.values()))
     sr = int(star_rating) if star_rating.strip().isdigit() and 1 <= int(star_rating) <= 5 else None
     if errors:
         form = {"strategy": strategy, "tolerance_pct": tolerance_pct, "min_price_eur": min_price_eur, "max_price_eur": max_price_eur, "room_cost_eur": room_cost_eur,
                 "floor_below_p25_pct": floor_below_p25_pct, "ceiling_margin_pct": ceiling_margin_pct,
-                "room_count": room_count, "star_rating": star_rating, "notify_email": bool(notify_email)}
+                "room_count": room_count, "star_rating": star_rating, "hotel_type": hotel_type, "board": board, "notify_email": bool(notify_email)}
         return render(request, "hotel/settings.html", status_code=422,
                       **ctx(request, hc, db, "settings", hs=hs, strategies=STRATEGY_LABEL, errors=errors, fe=fe, form=form,
-                             feeds=ical.feeds_for(db, hc.hotel.id), ready=own_sales.readiness(db, hc.hotel), room_cost=own_sales.room_cost(db, hc.hotel.id)))
+                             feeds=ical.feeds_for(db, hc.hotel.id), ready=own_sales.readiness(db, hc.hotel), room_cost=own_sales.room_cost(db, hc.hotel.id), **_board(db, hc.hotel)))
     hs.strategy, hs.tolerance_pct, hs.min_price_eur, hs.max_price_eur = strategy, tol, mn, mx
     hs.floor_below_p25_pct, hs.ceiling_margin_pct, hs.notify_email = fl, cm, bool(notify_email)
     own_sales.set_room_cost(db, hc.hotel.id, spent)
-    if rc:
-        hc.hotel.room_count = rc
-    if sr:
-        hc.hotel.star_rating = sr
+    moved = bool(rc) and rc != hc.hotel.room_count and billing.set_rooms(db, hc.hotel, rc)
+    before = (hc.hotel.star_rating, hotel_types.type_of(hc.hotel), offers.boards(db, [hc.hotel]))
+    offers.choose(db, hc.hotel.id, board)
+    hc.hotel.star_rating = sr or hc.hotel.star_rating
+    hc.hotel.hotel_type = hotel_types.chosen(hc.hotel, hotel_type)
+    rivals = (hc.hotel.star_rating, hotel_types.type_of(hc.hotel), offers.boards(db, [hc.hotel])) != before
+    if rivals:
+        db.flush()
+        build_compset(db, hc.hotel)
     audit(db, request, hc.user, "settings_updated", "hotel", hc.hotel.id)
     db.commit()
-    return redirect("/panel/ayarlar", request, "Ayarlar kaydedildi. Yeni öneriler bir sonraki hesaplamada bu kuralları kullanır.")
+    return redirect("/panel/ayarlar", request, "Ayarlar kaydedildi. Yeni öneriler bir sonraki hesaplamada bu kuralları kullanır."
+                    + (" Rakip listeniz yeni otel bilgilerinize göre yenilendi." if rivals else "")
+                    + (f" Oda sayınıza göre paketiniz {hc.hotel.active_subscription.plan.name} oldu." if moved else ""))
 
 
 # --------------------------------------------------------------------------- abonelik
@@ -567,19 +594,6 @@ def subscription(request: Request, hc: HotelContext = Depends(require_hotel), db
     comp_count = db.execute(select(func.count()).select_from(CompetitorSet).where(CompetitorSet.hotel_id == hc.hotel.id)).scalar()
     return render(request, "hotel/subscription.html", **ctx(request, hc, db, "subscription", subs=subs, plans=plans,
                                                                invoices=invoices, comp_count=comp_count))
-
-
-@router.post("/abonelik/paket", dependencies=[Depends(csrf_protect)])
-def change_plan(request: Request, plan_id: int = Form(...), hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
-    sub = hc.hotel.active_subscription
-    plan = db.get(Plan, plan_id)
-    if sub is None or plan is None or not plan.is_active:
-        raise HTTPException(400)
-    old = sub.plan.name
-    sub.plan_id = plan.id
-    audit(db, request, hc.user, "plan_changed", "subscription", sub.id, {"from": old, "to": plan.name})
-    db.commit()
-    return redirect("/panel/abonelik", request, f"Paketiniz {plan.name} olarak güncellendi.")
 
 
 @router.post("/abonelik/iptal", dependencies=[Depends(csrf_protect)])

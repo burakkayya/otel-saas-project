@@ -18,7 +18,7 @@ DEFAULT_PROVIDER_COSTS = [
     # provider, etiket, birim €, aylık sabit €, dahil istek, not
     ("dataforseo", "DataForSEO (Google Hotels, Trends)", 0.0074, 0.0, 0,
      "Fiyat takvimi ~0,008 $, otel arama ~0,004 $, Trends canlı ~0,011 $. Ön ödemeli bakiye."),
-    ("serpapi", "SerpApi (uçuş fiyatı)", 0.0, 0.0, 250,
+    ("serpapi", "SerpApi (uçuş fiyatı, kahvaltı ve oda bilgisi)", 0.0, 0.0, 250,
      "Ücretsiz plan ayda 250 istek; ücretli plan 25 $ / 1.000. Ticari kullanım koşulları teyit edilmeli."),
     ("predicthq", "PredictHQ (etkinlikler)", 0.0, 0.0, 0, "Şimdilik kapalı (PREDICTHQ_ENABLED). Açılırsa ticari kullanım kapsamı doğrulanmalı."),
     ("google_places", "Google Places (konum)", 0.028, 0.0, 0, "Yer tutucu. Text Search birim fiyatı; tek seferlik çağrı."),
@@ -65,8 +65,8 @@ def estimate_monthly_requests(inp: EconomicsInput) -> dict[str, int]:
         # otel başına günlük 1 fiyat takvimi + il başına haftalık ilçe aramaları ve 5 Trends isteği
         "dataforseo": round(tracked * 30 * inp.scans_per_day + inp.provinces * 8 * 4.3 + inp.provinces * 5 * 4.3
                             + inp.new_hotels_per_month),
-        # il başına haftada 4 uçuş sorgusu; tavan istemcide uygulanır
-        "serpapi": min(round(inp.provinces * 4 * 4.3), 240),
+        # il başına haftada 4 uçuş sorgusu + izlenen otel başına haftada 1 oda/kahvaltı sorgusu; tavan istemcide uygulanır
+        "serpapi": min(round(inp.provinces * 4 * 4.3 + tracked * 4.3), settings.serpapi_monthly_limit),
         "predicthq": inp.provinces * 30 * 2 if settings.predicthq_enabled else 0,
         "google_places": inp.new_hotels_per_month,
         "llm": inp.llm_rooms_per_month,

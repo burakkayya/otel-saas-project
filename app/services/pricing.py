@@ -18,14 +18,14 @@ gerçek ödeme istekliliği ölçülmez. Bu durum panelde açıkça belirtilir.
 from __future__ import annotations
 
 import statistics
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import AppSetting, CompetitorSet, Hotel, HotelSettings, PriceSuggestion, RoomType
-from app.services import ical
+from app.services import ical, offers
 from app.services.compset import build_compset
 from app.services.demand import demand_level, demand_map
 from app.services.market import category_price_by_hotel, compset_ids, latest_observations
@@ -218,7 +218,7 @@ def pick_scenario(*, action: str, limited_by: str | None, unconstrained: float, 
         # Kıyas yoksa "benzer oteller €X" denemez: yalnızca fiille aynı yöndeki gerçek neden ya da açık uyarı
         same = up if action == "raise" else down if action == "lower" else up + down
         return same[0] if same else (
-            "no_comp", "Bu kategoride kıyas için yeterli rakip fiyatı yok; öneri kendi fiyatınız, talep ve sezona dayanıyor")
+            "no_comp", "Kıyas için yeterli rakip fiyatı yok; öneri kendi fiyatınız, talep ve sezona dayanıyor")
     if action == "raise":
         return up[0] if up else ("price_low", f"Fiyatınız bu tarih için düşük: konumunuza göre piyasa düzeyi €{anchor:.0f}")
     if action == "lower":
@@ -348,9 +348,9 @@ def compute(inp: PricingInputs, weights: dict | None = None) -> PricingResult:
     confidence = "high" if len(prices) >= 4 and noise <= 0.08 else "medium" if len(prices) >= 2 else "low"
     if confidence == "high" and inp.level_factor is not None and abs(inp.level_factor - 1) >= 0.04 and inp.level_known < SURE_LEVEL:
         confidence = "medium"  # düzey düzeltmesi henüz az geceyle öğrenildi
-    # Kategori konumlaması (0,5–1,8) × oda tipinin kategorideki en ucuz odaya göre primi (1–3)
+    # Otelin konumlaması (0,5–1,8) × odanın otelin en ucuz odasına oranı
     pi_cat = max(0.5, min(1.8, inp.position_index or 1.0))
-    premium = max(1.0, min(3.0, inp.room_premium or 1.0))
+    premium = max(1.0, min(6.0, inp.room_premium or 1.0))
     pi = pi_cat * premium
     if prices:
         # Rakip dağılımı otelin konumlama endeksiyle ölçeklenir (ör. pansiyon ile resort aynı fiyatlanmaz).
@@ -438,7 +438,7 @@ def compute(inp: PricingInputs, weights: dict | None = None) -> PricingResult:
 
     parts = []
     if not prices:
-        parts.append("Bu kategoride kıyas için yeterli rakip fiyatı yok; öneri kendi fiyatınız, talep ve sezona dayanıyor")
+        parts.append("Kıyas için yeterli rakip fiyatı yok; öneri kendi fiyatınız, talep ve sezona dayanıyor")
     elif median_change is not None and abs(median_change) >= 1:
         parts.append(f"Rakip medyan fiyat son 7 günde %{abs(median_change):.0f} {'arttı' if median_change > 0 else 'azaldı'}")
     else:
@@ -456,7 +456,7 @@ def compute(inp: PricingInputs, weights: dict | None = None) -> PricingResult:
     if abs(pi_cat - 1) >= 0.05:
         parts.append(f"konumlama endeksi {pi_cat:.2f} (fiyatınız tarihsel olarak rakip medyanının %{pi_cat * 100:.0f} düzeyinde)".replace(".", ",", 1))
     if premium >= 1.05:
-        parts.append(f"bu oda kategorinizdeki en uygun odadan %{(premium - 1) * 100:.0f} pahalı")
+        parts.append(f"bu oda en ucuz odanızdan %{(premium - 1) * 100:.0f} pahalı")
     if change_vs_own is not None:
         parts.append(f"öneri mevcut fiyatınıza göre {'+' if change_vs_own >= 0 else '−'}\u2060%{abs(change_vs_own):.0f}")
     elif change_vs_median is not None:
@@ -531,32 +531,6 @@ def compute(inp: PricingInputs, weights: dict | None = None) -> PricingResult:
     return PricingResult(float(price), float(floor), float(ceiling), rationale)
 
 
-def room_type_premiums(own_rts: list[RoomType], own_latest: dict) -> dict[int, float]:
-    """Aynı kategorideki oda tipleri tek fiyata indirgenmesin: her oda tipinin, otelin aynı kategorideki en ucuz
-    odasına göre fiyat oranı (gözlenen gecelerin medyanı). Canlı test: €68'lik ve €96'lık iki standart odaya aynı
-    €62 öneriliyordu."""
-    by_cat: dict[str, list[RoomType]] = {}
-    for r in own_rts:
-        by_cat.setdefault(r.category or "other", []).append(r)
-    out: dict[int, float] = {}
-    for rts in by_cat.values():
-        if len(rts) < 2:
-            continue
-        days = {d for (rid, d) in own_latest if rid in {r.id for r in rts}}
-        ratios: dict[int, list[float]] = {}
-        for d in days:
-            prices = {r.id: own_latest[(r.id, d)].price_eur for r in rts
-                      if (r.id, d) in own_latest and own_latest[(r.id, d)].price_eur}
-            if len(prices) < 2:
-                continue
-            low = min(prices.values())
-            for rid, p in prices.items():
-                ratios.setdefault(rid, []).append(float(p) / float(low))
-        for rid, rs in ratios.items():
-            out[rid] = round(statistics.median(rs), 3)
-    return out
-
-
 def position_index(db: Session, hotel_id: int, comp_ids: list[int], category: str, as_of: date,
                    lookback: int = 60, default: float | None = 1.0) -> float | None:
     """Otelin son 60 gündeki fiyatının aynı tarihlerdeki rakip medyanına oranı (medyan).
@@ -616,17 +590,22 @@ def generate_for_hotel(
     if not comp_ids:
         build_compset(db, hotel, today=as_of)
         comp_ids = compset_ids(db, hotel.id)
+    comps = list(db.execute(select(CompetitorSet).where(CompetitorSet.hotel_id == hotel.id)).scalars())
+    # Rakibin fiyatı otelin kapsamına çevrilir (kahvaltı); her şey dahil otel yalnız kendi gibilerle kıyaslanır
+    same = offers.match(db, hotel, list(db.execute(select(Hotel).where(Hotel.id.in_(comp_ids))).scalars()))
+    every, comp_ids = comp_ids, same.comparable(comp_ids, {c.competitor_hotel_id for c in comps if c.is_manual or c.feedback == "confirmed"})
     hs: HotelSettings | None = hotel.settings
     weights = weights or load_weights(db)
     version = current_model_version(db)
     demand = demand_map(db, hotel.province, start, end)
     if coefs is None:
         coefs = monthly_coefficients(db, hotel.province, hotel.district, today=as_of)["coef"]
-    own_rts = [r for r in db.execute(select(RoomType).where(RoomType.hotel_id == hotel.id)).scalars()
-               if category is None or r.category == category]
+    all_rts = list(db.execute(select(RoomType).where(RoomType.hotel_id == hotel.id)).scalars())
+    own_rts = [r for r in all_rts if category is None or r.category == category]
     wide_start, wide_end = min(start, as_of) - timedelta(days=WINDOW_BACK), end + timedelta(days=WINDOW_AHEAD)
-    own_latest = _fresh(latest_observations(db, [r.id for r in own_rts], wide_start, wide_end, as_of), as_of)
-    premium = room_type_premiums(own_rts, {k: o for k, o in own_latest.items() if start <= k[1] <= end})
+    own_latest = _fresh(latest_observations(db, [r.id for r in all_rts], wide_start, wide_end, as_of), as_of)
+    # Rakiplerle yalnız en ucuz oda kıyaslanır; diğer odaların önerisi otelin kendi oda farkından gelir. Rakibin odasına verdiği ad önemsizdir.
+    base, ratios, read_only = offers.room_ratios(db, hotel, wide_start, wide_end, as_of)
     own_prices: dict[int, dict[date, float]] = {}
     for (rid, d), o in own_latest.items():
         if o.price_eur:
@@ -638,7 +617,7 @@ def generate_for_hotel(
     hist_coef = sum(coefficient_for(coefs, x) * w for x, w in curve_days.items()) / sum(curve_days.values()) if curve_days else 1.0
     # Rakip ağırlığı: benzerlik skoru + otelin onayı (elle eklenen ve onaylanan rakip daha ağır basar)
     comp_w: dict[int, float] = {}
-    for c in db.execute(select(CompetitorSet).where(CompetitorSet.hotel_id == hotel.id)).scalars():
+    for c in comps:
         w_c = 0.5 + float(c.similarity_score) if c.similarity_score is not None else 1.0
         if c.is_manual or c.feedback == "confirmed":
             w_c *= 1.25
@@ -646,95 +625,92 @@ def generate_for_hotel(
 
     learned = plan_hotel(db, hotel, as_of, start, end, comp_w) if own_sales else HotelPlan()
 
-    cache: dict[str, tuple] = {}
-    pi_cache: dict[str, float | None] = {}
-
-    def rivals(cat: str) -> tuple:
-        """(şimdi, 7 gün önce, tarih → fiyat, sıkışma): kategori başına bir kez okunur."""
-        if cat not in cache:
-            seen = category_price_by_hotel(db, [hotel.id, *comp_ids], cat, wide_start, wide_end, as_of)
-            pi_cache[cat] = _position({d: o for d, o in seen.get(hotel.id, {}).items() if d <= as_of + timedelta(days=30)},
-                                      seen, comp_ids, None)
-            now = {c: _fresh(seen.get(c, {}), as_of) for c in comp_ids}
-            prev = category_price_by_hotel(db, comp_ids, cat, start, end, as_of - timedelta(days=7))
-            cache[cat] = (now, prev, {c: {d: o.price_eur for d, o in v.items() if o.price_eur} for c, v in now.items()},
-                          market_compression({c: {d: o for d, o in v.items() if d >= start} for c, v in now.items()},
-                                             comp_ids, as_of))
-        return cache[cat]
-
     out: list[PriceSuggestion] = []
+    if base is None:
+        return out
+    seen = offers.scaled(category_price_by_hotel(db, [hotel.id, *comp_ids], "standard", wide_start, wide_end, as_of), same.factor)
+    pi = _position({d: o for d, o in seen.get(hotel.id, {}).items() if d <= as_of + timedelta(days=30)}, seen, comp_ids, None)
+    now = {c: _fresh(seen.get(c, {}), as_of) for c in comp_ids}
+    prev = offers.scaled(category_price_by_hotel(db, comp_ids, "standard", start, end, as_of - timedelta(days=7)), same.factor)
+    rival_prices = {c: {d: o.price_eur for d, o in v.items() if o.price_eur} for c, v in now.items()}
+    squeeze = market_compression({c: {d: o for d, o in v.items() if d >= start} for c, v in now.items()}, comp_ids, as_of)
+
+    def night(d: date) -> tuple[PricingInputs, dict | None]:
+        """En ucuz odanın o geceki girdileri."""
+        comp_now = [now.get(c, {}).get(d) for c in comp_ids]
+        comp_prev = [prev.get(c, {}).get(d) for c in comp_ids]
+        closed = sum(1 for o in comp_now if o is not None and o.price_eur is None)
+        own = own_latest.get((base.id, d))
+        ds = demand.get(d)
+        level = market_level(own_prices.get(base.id, {}), rival_prices, d, comp_w)
+        expected = expected_occupancy(curves, d, (d - as_of).days,
+                                      coefficient_for(coefs, d) / hist_coef if hist_coef else 1.0)
+        if expected is None:
+            expected = _nearby_calendar(calendar_occ, d)
+        lesson = learned.nights.get(d)
+        inp = PricingInputs(
+            comp_prices=[o.price_eur for o in comp_now if o and o.price_eur],
+            comp_prices_prev=[o.price_eur for o in comp_prev if o and o.price_eur],
+            comp_pairs=[(o.price_eur, p.price_eur) for o, p in zip(comp_now, comp_prev)
+                        if o and p and o.price_eur and p.price_eur],
+            comp_avail_now=[o.available for o, p in zip(comp_now, comp_prev) if o and p and o.available is not None],
+            comp_avail_prev=[p.available for o, p in zip(comp_now, comp_prev) if o and p and o.available is not None],
+            comp_closed=closed,
+            demand_score=float(ds.demand_score) if ds else 50.0,
+            season_coef=coefficient_for(coefs, d),
+            own_price=own.price_eur if own else None,
+            lead_days=(d - as_of).days,
+            strategy=hs.strategy if hs else "balanced",
+            min_price=float(hs.min_price_eur) if hs and hs.min_price_eur else None,
+            max_price=float(hs.max_price_eur) if hs and hs.max_price_eur else None,
+            floor_below_p25_pct=float(hs.floor_below_p25_pct) if hs else 10.0,
+            ceiling_margin_pct=float(hs.ceiling_margin_pct) if hs else 5.0,
+            position_index=pi if pi is not None else 1.0,
+            market_price=level.price if level else None,
+            market_noise=level.noise if level else None,
+            own_level=level.own_level if level else None,
+            special_night=is_special(ds),
+            level_factor=lesson.level if lesson else None,
+            level_known=learned.fit.known if lesson else 1.0,
+            scarcity=lesson.scarcity if lesson else 1.0,
+            trial=lesson.trial if lesson else 0.0,
+            sales_change=lesson.change if lesson else None,
+            demand_rooms=lesson.advice.demand if lesson else None,
+            rooms=learned.rooms or None,
+            control=d in learned.held,
+            own_occ=calendar_occ[d] if d in calendar_occ else (occ.get(d) or {}).get("own"),
+            comp_occ=(occ.get(d) or {}).get("comp"),
+            own_occ_7d=(occ.get(d) or {}).get("own_7d"),
+            comp_occ_7d=(occ.get(d) or {}).get("comp_7d"),
+            compression=squeeze.get(d),
+            expected_occ=expected,
+            comp_weights=[comp_w.get(c, 1.0) for c, o in zip(comp_ids, comp_now) if o and o.price_eur],
+        )
+        if len(inp.comp_prices) < MIN_COMPS:
+            # Tek rakiple piyasa kıyası yapılmaz: o fiyat piyasayı temsil etmez
+            inp.comp_prices, inp.comp_weights = [], []
+        return inp, same.note([c for c, o in zip(comp_ids, comp_now) if o and o.price_eur])
+
+    days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
+    nights = {d: night(d) for d in days}
     for rt in own_rts:
-        cat = rt.category or "other"
-        now, prev, rival_prices, squeeze = rivals(cat)
-        pi = pi_cache[cat]
-        if pi is None and cat != "standard":
-            # Kategoride kıyas yoksa otelin standart odadaki konumlaması kullanılır (canlı test: pansiyonun
-            # deluxe odasına tek ucuz rakibin fiyatı önerilmesin)
-            rivals("standard")
-            pi = pi_cache["standard"]
-        if not any(now.get(c) for c in comp_ids) and cat == "other":
-            continue  # 'diğer' kategoride kıyaslanacak rakip yoksa öneri üretme
-        d = start
-        while d <= end:
-            comp_now = [now.get(c, {}).get(d) for c in comp_ids]
-            comp_prev = [prev.get(c, {}).get(d) for c in comp_ids]
-            closed = sum(1 for o in comp_now if o is not None and o.price_eur is None)
+        ratio = ratios.get(rt.id)
+        if ratio is None:
+            continue  # odanın en ucuz odaya göre farkı bilinmiyor: uydurma öneri verilmez
+        for d in days:
+            first, note = nights[d]
             own = own_latest.get((rt.id, d))
-            ds = demand.get(d)
-            level = market_level(own_prices.get(rt.id, {}), rival_prices, d, comp_w)
-            expected = expected_occupancy(curves, d, (d - as_of).days,
-                                          coefficient_for(coefs, d) / hist_coef if hist_coef else 1.0)
-            if expected is None:
-                expected = _nearby_calendar(calendar_occ, d)
-            lesson = learned.nights.get(d)
-            inp = PricingInputs(
-                comp_prices=[o.price_eur for o in comp_now if o and o.price_eur],
-                comp_prices_prev=[o.price_eur for o in comp_prev if o and o.price_eur],
-                comp_pairs=[(o.price_eur, p.price_eur) for o, p in zip(comp_now, comp_prev)
-                            if o and p and o.price_eur and p.price_eur],
-                comp_avail_now=[o.available for o, p in zip(comp_now, comp_prev) if o and p and o.available is not None],
-                comp_avail_prev=[p.available for o, p in zip(comp_now, comp_prev) if o and p and o.available is not None],
-                comp_closed=closed,
-                demand_score=float(ds.demand_score) if ds else 50.0,
-                season_coef=coefficient_for(coefs, d),
-                own_price=own.price_eur if own else None,
-                lead_days=(d - as_of).days,
-                strategy=hs.strategy if hs else "balanced",
-                min_price=float(hs.min_price_eur) if hs and hs.min_price_eur else None,
-                max_price=float(hs.max_price_eur) if hs and hs.max_price_eur else None,
-                floor_below_p25_pct=float(hs.floor_below_p25_pct) if hs else 10.0,
-                ceiling_margin_pct=float(hs.ceiling_margin_pct) if hs else 5.0,
-                position_index=pi if pi is not None else 1.0,
-                market_price=level.price if level else None,
-                market_noise=level.noise if level else None,
-                own_level=level.own_level if level else None,
-                special_night=is_special(ds),
-                level_factor=lesson.level if lesson else None,
-                level_known=learned.fit.known if lesson else 1.0,
-                scarcity=lesson.scarcity if lesson else 1.0,
-                trial=lesson.trial if lesson else 0.0,
-                sales_change=lesson.change if lesson else None,
-                demand_rooms=lesson.advice.demand if lesson else None,
-                rooms=learned.rooms or None,
-                control=d in learned.held,
-                room_premium=premium.get(rt.id, 1.0),
-                own_occ=calendar_occ[d] if d in calendar_occ else (occ.get(d) or {}).get("own"),
-                comp_occ=(occ.get(d) or {}).get("comp"),
-                own_occ_7d=(occ.get(d) or {}).get("own_7d"),
-                comp_occ_7d=(occ.get(d) or {}).get("comp_7d"),
-                compression=squeeze.get(d),
-                expected_occ=expected,
-                comp_weights=[comp_w.get(c, 1.0) for c, o in zip(comp_ids, comp_now) if o and o.price_eur],
-            )
-            if len(inp.comp_prices) < MIN_COMPS:
-                # Tek rakiple piyasa kıyası yapılmaz: o fiyat piyasayı temsil etmez
-                inp.comp_prices, inp.comp_weights = [], []
-            if not inp.comp_prices and inp.own_price is None:
-                # Ne rakip fiyatı ne kendi fiyatınız var: uydurma bir sayı önermek yerine o gün boş kalır.
-                d += timedelta(days=1)
-                continue
+            own_price = own.price_eur if own else first.own_price * ratio if rt.id in read_only and first.own_price else None
+            if not first.comp_prices and own_price is None:
+                continue  # ne rakip fiyatı ne kendi fiyatınız var: uydurma bir sayı önermek yerine o gün boş kalır
+            inp = replace(first, own_price=own_price, room_premium=ratio, market_price=first.market_price * ratio if first.market_price else None,
+                          own_level=first.own_level * ratio if first.own_level else None)
             res = compute(inp, weights)
+            ds = demand.get(d)
             res.rationale["as_of"] = as_of.isoformat()
+            res.rationale["board"] = {**note, "left_out": len(every) - len(comp_ids)} if note else None
+            if rt.id != base.id:
+                res.rationale["room"] = {"ratio": ratio, "base": base.raw_name, "read": rt.id in read_only}
             res.rationale["demand_components"] = ds.components if ds else None
             s = PriceSuggestion(
                 room_type_id=rt.id, stay_date=d, suggested_price=res.price, price_floor=res.floor,
@@ -743,7 +719,6 @@ def generate_for_hotel(
             if created_at is not None:
                 s.created_at = created_at
             out.append(s)
-            d += timedelta(days=1)
     if persist:
         db.add_all(out)
         db.flush()

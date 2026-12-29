@@ -17,4 +17,11 @@
       <td class="cell-go">{{ ui.icon('chevron-right') }}</td></tr>
   {% else %}<tr><td colspan="5">{{ ui.empty("Otel bulunamadı", "Filtreleri değiştirin.") }}</td></tr>{% endfor %}</tbody></table></div>
   {{ ui.pager(pg, "?q=" ~ q ~ "&il=" ~ il ~ "&abone=" ~ abone) }}</div>
+{% if reports %}<div class="more-group">
+{% call ui.more("Ücretsiz rapor isteyen oteller", "Son " ~ reports|length, flush=True) %}
+  <div class="table-wrap"><table class="data"><thead><tr><th>Otel</th><th>Bölge</th><th>Tarih</th><th>Rapor</th></tr></thead><tbody>
+    {% for r in reports %}<tr><td>{{ r.hotel.name }}</td><td>{{ r.hotel.district }}, {{ r.hotel.province }}</td><td class="nowrap">{{ r.at|dt }}</td>
+      <td>{% if r.status == 'ready' %}<a href="/rapor/{{ r.token }}">Aç</a>{% elif r.status == 'preparing' %}Hazırlanıyor{% elif r.status == 'empty' %}Rakip fiyatı yetersiz{% else %}Hazırlanamadı{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>
+{% endcall %}</div>{% endif %}
 {% endblock %}

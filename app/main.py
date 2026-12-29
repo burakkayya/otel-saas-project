@@ -15,7 +15,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app.config import settings
 from app.db import SessionLocal, init_db
-from app.routers import admin, api, auth, hotel, public
+from app.routers import admin, api, auth, hotel, public, report
 from app.services import turkey_map
 from app.web import CsrfError, Forbidden, LoginRequired, render
 
@@ -86,6 +86,7 @@ def create_app() -> FastAPI:
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
     app.include_router(public.router)
+    app.include_router(report.router)
     app.include_router(auth.router)
     app.include_router(hotel.router)
     app.include_router(admin.router)

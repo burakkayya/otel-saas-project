@@ -25,7 +25,7 @@ from app.models import (
     utcnow,
 )
 from app.services import backtest as backtest_svc
-from app.services import ical, own_sales
+from app.services import billing, hotel_type, ical, offers, own_sales
 from app.services.compset import build_compset
 from app.services.demand import refresh_demand
 from app.services.market import compset_ids, latest_observations, subscriber_hotels
@@ -77,9 +77,9 @@ def upsert_hotel(db: Session, info: HotelInfo, providers: ProviderBundle | None 
     h.province = info.province
     h.district = info.district or h.district
     h.address = info.address or h.address
-    h.hotel_type = info.hotel_type or h.hotel_type
+    h.hotel_type = h.hotel_type or info.hotel_type  # elle seçilen tip korunur; kaynak vermiyorsa addan tespit edilir (hotel_type)
     h.star_rating = info.star_rating or h.star_rating
-    h.room_count = info.room_count or h.room_count
+    h.room_count = (h.room_count if h.is_subscriber else None) or info.room_count or h.room_count  # abonenin sayısı kaydından ve takvimlerinden gelir
     if info.lat is not None:
         h.lat, h.lng = info.lat, info.lng
     elif providers is not None and h.lat is None:
@@ -95,7 +95,7 @@ def ensure_room_type(db: Session, hotel: Hotel, raw_name: str, cache: dict | Non
         return cache[key]
     rt = db.execute(select(RoomType).where(RoomType.hotel_id == hotel.id, RoomType.raw_name == raw_name)).scalar_one_or_none()
     if rt is None:
-        m = map_room(raw_name, hotel_context=f"{hotel.name} ({hotel.star_rating or '?'}*, {hotel.hotel_type or ''})")
+        m = map_room(raw_name, hotel_context=f"{hotel.name} ({hotel.star_rating or '?'}*, {hotel_type.label(hotel)})")
         rt = RoomType(hotel_id=hotel.id, raw_name=raw_name, category=m.category, mapped_by=m.mapped_by,
                       confidence=m.confidence, reviewed=False)
         db.add(rt)
@@ -236,7 +236,7 @@ def job_daily(db: Session, today: date | None = None, tracker: UsageTracker | No
     for h in subscriber_hotels(db):
         if not compset_ids(db, h.id):
             build_compset(db, h, today=today)
-    hotels = scan_scope_hotels(db)
+    hotels = [h for h in scan_scope_hotels(db) if h.source_id]  # elle kaydolan otelin kaynakta karşılığı yoktur
     horizon = int(get_setting(db, "horizon_days", settings.horizon_days))
     stays = [today + timedelta(days=i) for i in range(horizon + 1)]
     # Aynı gün ikinci kez çalıştırılırsa önceki gözlemlerin yerine yazar (idempotent)
@@ -246,6 +246,7 @@ def job_daily(db: Session, today: date | None = None, tracker: UsageTracker | No
     if hasattr(providers.rates, "prefetch"):
         providers.rates.prefetch([infos.get(h.source_id) or h.source_id for h in hotels], today)
     n = ingest_rates(db, providers, hotels, stays, observed, infos)
+    refresh_offers(db, providers, today)
     for prov in active_provinces(db):
         refresh_demand(db, providers.demand, prov, today - timedelta(days=7), today + timedelta(days=horizon), providers.mode)
     sugg = 0
@@ -261,9 +262,30 @@ def job_daily(db: Session, today: date | None = None, tracker: UsageTracker | No
     return n + sugg, f"{len(hotels)} otel tarandı, {n} fiyat gözlemi, {sugg} öneri üretildi ({providers.mode} modu)."
 
 
+def refresh_offers(db: Session, providers: ProviderBundle, today: date) -> int:
+    """Abonelerin ve rakiplerinin fiyat kapsamı (oda, kahvaltı): otel başına haftada bir istek, önce aboneler."""
+    subs = subscriber_hotels(db)
+    ids = {c for h in subs for c in compset_ids(db, h.id)} - {h.id for h in subs}
+    rivals = {h.id: h for h in db.execute(select(Hotel).where(Hotel.id.in_(ids | {h.id for h in subs})).order_by(Hotel.id)).scalars()}
+    n = offers.refresh(db, providers.offers, subs + [h for i, h in rivals.items() if i in ids], today)
+    for h in subs:
+        offers.sync_rooms(db, h, today)
+        mine = compset_ids(db, h.id)
+        if n and offers.match(db, h, [rivals[c] for c in mine if c in rivals]).apart:
+            build_compset(db, h, today=today)  # yeni okuma rakibin farklı kapsam sattığını gösterdi: yerine benzeri aranır
+    return n
+
+
 def job_ical(db: Session, **_) -> tuple[int, str]:
     ok, failed = ical.sync_all(db)
-    return ok, f"{ok} takvim eşitlendi, {failed} takvim okunamadı."
+    raised = sum(billing.check_rooms(db, h) for h in subscriber_hotels(db))
+    return ok, f"{ok} takvim eşitlendi, {failed} takvim okunamadı." + (f" {raised} otelin oda sayısı takvime göre yükseltildi." if raised else "")
+
+
+def job_billing(db: Session, today: date | None = None, **_) -> tuple[int, str]:
+    n = billing.run(db, today or date.today())
+    return sum(n.values()), (f"{n['reminded']} hatırlatma, {n['started']} otel ücretli döneme geçti, {n['renewed']} abonelik yenilendi, "
+                             f"{n['late']} ödeme gecikti.")
 
 
 def job_demand(db: Session, today: date | None = None, tracker: UsageTracker | None = None) -> tuple[int, str]:
@@ -337,6 +359,7 @@ JOBS: dict[str, tuple[str, Callable]] = {
     "daily_pipeline": ("Günlük veri hattı (fiyat + talep + öneri + uyum)", job_daily),
     "demand_refresh": ("Talep sinyali yenileme", job_demand),
     "ical_sync": ("Otel takvimlerini eşitle (iCal)", job_ical),
+    "billing": ("Abonelik yenileme ve hatırlatmalar", job_billing),
     "suggestions": ("Fiyat önerisi üretimi", job_suggestions),
     "compset_rebuild": ("Rakip setlerini yeniden hesapla", job_compsets),
     "uptake": ("Öneriye uyum hesabı", job_uptake),
