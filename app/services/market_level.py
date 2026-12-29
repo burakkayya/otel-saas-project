@@ -16,6 +16,10 @@ from datetime import date, timedelta
 WINDOW_DAYS = 21       # kıyas, o gecenin ±21 günündeki ortak gecelerden kurulur
 MIN_COMMON = 5         # rakiple olağan farkı bilmek için en az ortak gece
 GOOD_COMMON = 10       # yakın pencerede bu kadar gece yoksa bütün ortak gecelere bakılır
+SOLD_OUT = 3            # fiyatı kalmayan (dolan) rakip en az bu kadarsa ve kıyaslanacak fiyat kalmadıysa gece güçlüdür
+SOLD_OUT_RISE = 0.35    # o durumda otelin alışılmış fiyatının üstü: karşılaştırılacak fiyat yoktur, temkinli bir zam
+BUSY = 1.4              # pazar otelin alışılmış fiyatının bu katını gösteriyorsa fiyat, misafirin elinde kalan seçeneklere göre sınırlanır
+BEST_LEFT = 0.10        # kalan rakiplerin en uygununa yakın: (rakibin fiyatı × bu otelin ona göre olağan farkı) sıralamasında alttan %10
 SHRINK = 2             # n rakipte pazar hareketinin n/(n+2)'si izlenir: tek tük rakip fiyatı tek başına sürüklemez
 UNKNOWN_NOISE = 0.05   # belirsizlik ölçülemediğinde
 MIN_NOISE = 0.015
@@ -56,8 +60,9 @@ def own_level(own: dict[date, float], night: date) -> float | None:
 
 
 def market_level(own: dict[date, float], rivals: dict[int, dict[date, float]], night: date,
-                 weights: dict[int, float] | None = None, tonight: dict[int, float] | None = None) -> MarketLevel | None:
-    """own / rivals: tarih → fiyat (yalnız fiyatlı geceler). tonight: rakiplerin o geceki fiyatı (verilmezse rivals'tan)."""
+                 weights: dict[int, float] | None = None, tonight: dict[int, float] | None = None, gone: int = 0) -> MarketLevel | None:
+    """own / rivals: tarih → fiyat (yalnız fiyatlı geceler). tonight: rakiplerin o geceki fiyatı (verilmezse rivals'tan).
+    gone: o gece satışta görünmeyen (dolan) rakip sayısı. Dolan rakip veri eksiği değil, zam yönünde kanıttır."""
     level = own_level(own, night)
     if level is None:
         return None
@@ -78,10 +83,20 @@ def market_level(own: dict[date, float], rivals: dict[int, dict[date, float]], n
         implied.append((price * usual, (weights or {}).get(rid, 1.0)))
         wobble.append(MAD * statistics.median(abs(r / usual - 1) for r in ratios))
     if len(implied) < 2:
-        return None
+        if gone < SOLD_OUT:
+            return None
+        rise = max([SOLD_OUT_RISE, *((v / level - 1) / 2 for v, _ in implied)])  # tek kalan rakibin fiyatı yarı ağırlıkla
+        return MarketLevel(round(level * (1 + rise), 2), 2 * UNKNOWN_NOISE, len(implied), round(level, 2))
     n = len(implied)
     raw = weighted_median(implied)
+    if raw > level * BUSY:
+        # "Bu para verilir mi": misafir kalan otelleri kıyaslar. Gerçek 31 Aralık: 306 €'luk otel 270 € dedirtiyordu ama yanda 5 yıldızlı otel 180 €'ydu
+        worth = sorted(v for v, _ in implied)
+        at = (n - 1) * BEST_LEFT
+        low = worth[int(at)]
+        raw = max(level * BUSY, min(raw, low + (worth[min(int(at) + 1, n - 1)] - low) * (at - int(at))))
     spread = MAD * statistics.median(abs(v / raw - 1) for v, _ in implied) / n ** 0.5
     noise = (spread ** 2 + statistics.median(wobble) ** 2) ** 0.5
-    price = level * (1 + n / (n + SHRINK) * (raw / level - 1))
+    known = n + gone if raw > level else n
+    price = level * (1 + known / (known + SHRINK) * (raw / level - 1))
     return MarketLevel(round(price, 2), round(max(MIN_NOISE, noise), 4), n, round(level, 2))

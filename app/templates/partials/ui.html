@@ -149,8 +149,10 @@
 {% else %}<span class="badge warn"><span class="dot"></span>Çok düşük {{ score|num }}</span>{% endif %}
 {%- endmacro %}
 
-{% macro conf_badge(c) -%}
-{% if c == 'high' %}<span class="badge info">{{ icon('check') }}Yüksek güven</span>
+{% macro conf_badge(c, busy=None) -%}
+{# Rakiplerin dolması veri eksiği değil, gecenin güçlü olduğunun kanıtıdır: güven etiketi yerine bunu söyle #}
+{% if busy %}<span class="badge hot"{% if busy.gone %} title="{{ busy.of }} rakibin {{ busy.gone }} tanesi satışta görünmüyor"{% endif %}>{{ icon('up') }}Yoğun gece</span>
+{% elif c == 'high' %}<span class="badge info">{{ icon('check') }}Yüksek güven</span>
 {% elif c == 'medium' %}<span class="badge">{{ icon('info') }}Orta güven</span>
 {% else %}<span class="badge warn">{{ icon('alert') }}Düşük güven</span>{% endif %}
 {%- endmacro %}

@@ -142,7 +142,8 @@ def test_suggestion_stays_between_current_price_and_the_calculated_one(own, mark
     r = price(own_price=own, market_price=market, market_noise=noise)
     lo, hi = sorted((own, r["target_price"]))
     assert lo - 1 <= r["price"] <= hi + 1
-    assert own * (1 - STEP_DOWN) - 1 <= r["price"] <= own * (1 + STEP_UP) + 1
+    move = market / 100 - 1  # sınır, pazarın alışılmışa göre hareketiyle birlikte açılır
+    assert own * (1 - max(STEP_DOWN, -move / 2)) - 1 <= r["price"] <= own * (1 + max(STEP_UP, move)) + 1
     head = r["headline"]
     if r["action"] == "raise":
         assert "yüksek:" not in head and "altında" not in head and "gerisindesiniz" not in head
@@ -220,3 +221,53 @@ def test_real_prices_are_mostly_left_alone_and_errors_are_found(real):
     assert held / total > 0.80  # gerçek otellerin sıradan geceleri çoğunlukla yerinde
     assert cheap / tried > 0.85 and dear / tried > 0.80  # %15 yanlış fiyat bulunur
     assert wrong <= tried * 0.02
+
+
+def test_step_limit_opens_with_the_market_on_any_day():
+    """Gerçek 30 Aralık: rakipler alışılmışın %102 üstünde, geceye bir gün var. %25 sınırı 115 €'luk hesabı 82 €'da bırakıyordu."""
+    r = price(own_price=66, own_level=57, market_price=115, market_noise=0.2, lead_days=1, comp_prices=[106, 126, 152, 171, 217], comp_gone=2)
+    assert r["price"] >= 110 and r["headline"].startswith("Yoğun gece") and r["busy"]
+    calm = price(own_price=66, own_level=100, market_price=115, market_noise=0.02)
+    assert calm["price"] <= round(66 * (1 + STEP_UP))  # pazar oynamadıysa (otel yalnız ucuz kalmışsa) adım adım gidilir
+    drop = price(own_price=100, own_level=100, market_price=50, market_noise=0.05, comp_prices=[45, 50, 50, 55])
+    assert round(100 * (1 - STEP_DOWN)) > drop["price"] >= 74  # pazar yarıya indiyse indirim de açılır, ama yarısı kadar
+
+
+def test_two_moving_rivals_do_not_open_the_limit():
+    r = price(own_price=66, own_level=57, market_price=115, market_noise=0.2, comp_prices=[180, 200])
+    assert r["price"] <= round(66 * (1 + STEP_UP)) and not r["busy"]
+    assert price(own_price=66, own_level=57, market_price=115, market_noise=0.2, comp_prices=[180, 200], comp_gone=4)["price"] > 100
+
+
+def test_empty_hotel_may_raise_on_a_busy_night():
+    quiet = dict(own_price=66, own_level=57, own_occ=0.3, lead_days=1, market_noise=0.05)
+    assert price(**quiet, market_price=66)["action"] == "hold"
+    assert price(**quiet, market_price=115)["action"] == "raise"  # rakipler iki katına çıktıysa boş oda da satılır
+
+
+def test_level_when_every_rival_is_sold_out():
+    nights = [date(2027, 1, 1) + timedelta(days=k) for k in range(-20, 21)]
+    own, night = {d: 100.0 for d in nights}, nights[20]
+    rivals = {j: {d: 80.0 for d in nights if d != night} for j in range(5)}
+    assert market_level(own, rivals, night) is None
+    full = market_level(own, rivals, night, gone=5)
+    assert full.price == 135 and full.rivals == 0
+    r = price(own_price=100, own_level=100, market_price=full.price, market_noise=full.noise, comp_prices=[], comp_gone=5)
+    assert 120 <= r["price"] <= 135 and r["headline"] == "Yoğun gece: 5 rakibin 5 tanesi satışta görünmüyor"
+    two = {0: {**rivals[0], night: 160.0}, 1: {**rivals[1], night: 160.0}, **{j: rivals[j] for j in (2, 3, 4)}}
+    assert market_level(own, two, night, gone=3).price > market_level(own, two, night).price  # dolanlar zammı doğrular
+    cheap = {0: {**rivals[0], night: 40.0}, 1: {**rivals[1], night: 40.0}, **{j: rivals[j] for j in (2, 3, 4)}}
+    assert market_level(own, cheap, night, gone=3).price == market_level(own, cheap, night).price  # indirimi doğrulamaz
+
+
+def test_price_is_judged_against_what_the_guest_can_still_book():
+    """Gerçek 31 Aralık: 5 yıldızlı komşu 180 €, 3 yıldızlı komşu 306 €, diğer beşi dolu. Öneri, 5 yıldızlının fiyatını geçmemeli."""
+    own = {d: p for d, p in flat(57).items() if d != TONIGHT}
+    left = {1: flat(65, n20=180), 2: flat(61, n20=306)}
+    lvl = market_level(own, left, TONIGHT, gone=5)
+    assert 130 <= lvl.price <= 175
+    # otelin olağan yeri korunur: 65 €'luk otelin 57 €'luk rakibi, o 180 €'yken 158 €'dan fazla etmez
+    assert lvl.price <= 180 * 57 / 65 * 1.1
+    # olağan gecede kural çalışmaz: tek ucuz rakip bütün fiyatı aşağı çekmez
+    calm = {1: flat(65, n20=66), 2: flat(61, n20=75), 3: flat(80, n20=84), 4: flat(50, n20=50)}
+    assert market_level(own, calm, TONIGHT).price >= 57

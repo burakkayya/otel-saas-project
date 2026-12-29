@@ -67,6 +67,8 @@ Yapılanlar için: [`YAPILANLAR.md`](YAPILANLAR.md).
 | 4.15 | Oda basamağı sınırları (%15, %50). | D | 9 gerçek otele bakılarak seçildi; daha çok otel okununca gözden geçirilmeli. Öneriyi etkilemez, yalnız karşılaştırma tablosunu. |
 | 4.16 | Gece taraması ardışık günlerde canlı izlenmedi. | O | Ertesi gün kayıtlı fiyatlarla benzetildi. Fiyat değişimi, uygulama tespiti ve ölçüm gerçek otelde en az bir hafta izlenmeli. |
 | 4.17 | Google Places ve fiyat raporu canlı denenmedi. | O | Denemede Places kapalıydı (ücretli); rapor aynı arama ve takvim kodunu kullanır. |
+| 4.18 | Fiyatlar günde bir okunuyor. | O | Gün içinde başlayan yoğunluk ertesi sabah görülür. Öğleden sonra ikinci okuma (yalnız önümüzdeki geceler) abone başına ayda yaklaşık 2,2 $ ekler. |
+| 4.19 | Google misafir puanı kullanılmıyor. | D | Liste yanıtında geliyor (ek ücret yok). Takvimi bağlı olmayan ve değerinin üstünde fiyatlanan oteli tanımaya yarayabilir. |
 | 4.9 | Python sürümü. | O | Geliştirme makinesinde sistem Python'u 3.10; proje 3.12 istediği için `.venv` uv ile kurulan 3.12.16'dan oluşturuldu. Docker imajı 3.12. |
 
 **Güncelleme (2 Kasım 2026):** 4.2 kapandı. `docker compose up --build` bu makinede çalıştı. İlk açılışta web
