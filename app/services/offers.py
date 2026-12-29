@@ -26,6 +26,7 @@ BOARDS = {"room": "yalnız oda", "breakfast": "kahvaltı dahil", "half": "yarım
 TTL_DAYS = 7          # kapsam bu kadar günde bir yenilenir
 KEEP_DAYS = 60        # yeni okumada bilgi çıkmazsa eskisi bu kadar süre geçerli sayılır
 BREAKFAST = 0.25      # kahvaltının oda fiyatına payı: aynı odayı iki türlü satan otel az bulunduğunda kullanılan varsayım
+MAX_SHARE = 0.60      # 38 €'luk odaya 39 € kahvaltı ekleyen otel var (canlı deneme): misafirin ödemeyeceği fark tam yansıtılmaz
 PRIOR_HOTELS = 5      # varsayım, bu kadar otelden ölçülmüş gibi ağırlık taşır
 LOOK_AHEAD = (7, 45)  # örnek gece bu günler arasından seçilir
 MIN_SAME = 3          # aynı kapsamda bundan az rakip kalıyorsa farklı kapsam satanlar da kıyasta tutulur
@@ -155,7 +156,7 @@ def boards(db: Session, hotels: list[Hotel]) -> dict[int, str]:
 # --------------------------------------------------------------------------- aynı kapsama çevirme
 def breakfast_share(measured: list[float]) -> float:
     """Kahvaltının payı: ölçülen oteller varsayımla harmanlanır, sayıları arttıkça varsayımın ağırlığı düşer."""
-    known = [min(0.6, max(0.0, m)) for m in measured]
+    known = [min(MAX_SHARE, max(0.0, m)) for m in measured]
     return (BREAKFAST * PRIOR_HOTELS + sum(known)) / (PRIOR_HOTELS + len(known))
 
 
@@ -200,7 +201,7 @@ def match(db: Session, hotel: Hotel, others: list[Hotel]) -> Match:
         for hid, b in known.items():
             if b != own and b in ("room", "breakfast"):
                 bb = (seen.get(hid) or {}).get("bb")
-                up = 1 + (bb if bb is not None else share)
+                up = 1 + (min(MAX_SHARE, max(0.0, bb)) if bb is not None else share)
                 m.factor[hid] = round(up if own == "breakfast" else 1 / up, 4)
     return m
 

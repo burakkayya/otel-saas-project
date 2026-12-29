@@ -75,7 +75,7 @@ def tidy_district(province: str, typed: str) -> str:
     return next((c for c in scan_cities(province) if normalize(c) == normalize(typed)), typed)
 
 
-def find_hotels(db: Session, name: str, province: str, district: str, unlimited: bool = False) -> list[dict]:
+def find_hotels(db: Session, name: str, province: str, district: str, unlimited: bool = False, quota: str = "search") -> list[dict]:
     """Önce kendi kayıtlarımız; iyi bir eşleşme yoksa ve sağlayıcı arama yapabiliyorsa Google'da ad araması."""
     known = []
     for h in db.execute(select(Hotel).where(Hotel.province == province, Hotel.source_id.is_not(None), Hotel.is_active.is_(True))).scalars():
@@ -90,7 +90,7 @@ def find_hotels(db: Session, name: str, province: str, district: str, unlimited:
     if not any(k[1] >= 0.85 for k in known):
         tracker = UsageTracker()
         rates = get_providers(tracker).rates
-        if hasattr(rates, "search_hotels") and (take(db, "search", settings.report_daily_limit * 3) or unlimited):
+        if hasattr(rates, "search_hotels") and (take(db, quota, settings.report_daily_limit * 3) or unlimited):
             center = region(province)
             try:
                 found = [i for i in rates.search_hotels(name, province, district)

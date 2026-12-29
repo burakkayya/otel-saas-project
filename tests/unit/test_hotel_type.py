@@ -26,6 +26,8 @@ def test_unclear_name_is_not_called_certain():
     assert ht.detect("Kale Hotel") == ("midscale", False)
     assert ht.detect("The Plaza Bodrum", star=5, province="Muğla", district="Bodrum") == ("resort", False)
     assert ht.detect("The Plaza Ankara", star=5, province="Ankara") == ("midscale", False)  # şehirde beş yıldız tatil oteli değildir
+    assert ht.detect("Rixos Premium Bodrum", province="Muğla", district="Bodrum") == ("resort", True)
+    assert ht.detect("Rixos Pera İstanbul", province="İstanbul", district="Beyoğlu") == ("chain", True)
     assert ht.detect("Carina Resort Hotel", room_count=18)[0] != "resort"
 
 

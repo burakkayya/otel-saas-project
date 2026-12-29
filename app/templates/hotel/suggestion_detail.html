@@ -57,7 +57,7 @@
   <dl class="kv long">
     <dt>Rakip sayısı</dt><dd>{{ r.comp_count }}{% if r.comp_closed %} ({{ r.comp_closed }} rakipte oda kapalı){% endif %}</dd>
     {% if r.board %}<dt>Fiyatın kapsamı</dt><dd>Sizinki {{ BOARDS[r.board.own] }}. {{ r.board.same }} rakip aynı{% if r.board.converted %}, {{ r.board.converted }} rakibin fiyatı buna çevrildi{% endif %}{% if r.board.different %}, {{ r.board.different }} rakip farklı{% endif %}{% if r.board.unknown %}, {{ r.board.unknown }} rakibinki bilinmiyor{% endif %}{% if r.board.left_out %}; {{ r.board.left_out }} rakip {{ "her şey dahil satmadığı" if r.board.own == "all" else "her şey dahil sattığı" }} için kıyasa alınmadı{% endif %}.</dd>{% endif %}
-    {% if r.room %}<dt>Oda farkı</dt><dd>En ucuz odanızdan ({{ r.room.base }}) %{{ ((r.room.ratio - 1) * 100)|round|int }} pahalı. Öneri, en ucuz oda için hesaplanıp bu farkla çarpılır{% if r.room.read %}; bu odanın fiyatı her gece ayrıca izlenmiyor{% endif %}.</dd>{% endif %}
+    {% if r.room %}<dt>Oda farkı</dt><dd>En ucuz odanızdan{% if r.room.base != "En ucuz oda" %} ({{ r.room.base }}){% endif %} %{{ ((r.room.ratio - 1) * 100)|round|int }} pahalı. Öneri, en ucuz oda için hesaplanıp bu farkla çarpılır{% if r.room.read %}; bu odanın fiyatı her gece ayrıca izlenmiyor{% endif %}.</dd>{% endif %}
     <dt>Rakip fiyatlarının dağılımı</dt><dd>en ucuz çeyrek {{ r.comp_p25|eur }}, orta {{ r.comp_median|eur }}, en pahalı çeyrek {{ r.comp_p75|eur }}, en pahalı onda bir {{ r.comp_p90|eur }}</dd>
     <dt>Rakip fiyatı, son 7 gün</dt><dd>{{ r.comp_median_change_7d_pct|pct(1, true) }}</dd>
     <dt>Fiyat konumunuz</dt><dd>{{ r.position_index|num(2) if r.position_index else '1,00' }} <span class="muted small">(1,00 rakiplerle aynı)</span></dd>

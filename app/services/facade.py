@@ -76,8 +76,8 @@ def heading(d: date, today: date, action: str, known: bool) -> str:
 
 def now_text(own: float | None, suggested: float, action: str) -> str:
     """Büyük fiyatın altındaki satır. Fiyat korunuyorsa büyük yazılan şu anki fiyattır; öneri burada söylenir."""
-    if own is None:
-        return "Şu anki fiyatınız henüz gözlenmedi"
+    if own is None:  # dolu, kapalı ya da en az kalış şartı: hangisi olduğu bilinmez
+        return "Satışta görünmüyor. Odanız varsa bu fiyat"
     if action != "hold":
         return f"Şu an {eur(own)}"
     return "Önerimiz de bu" if round(own) == round(suggested) else f"Önerimiz {eur(suggested)}, fark küçük"
@@ -116,8 +116,8 @@ def title(rows: list[dict]) -> str:
     return f"{n} gecenin {change} tanesinde fiyat değişmeli" if change else f"Önümüzdeki {n} gecede fiyatınız uygun"
 
 
-def build(rows: list[dict], today_row: dict | None) -> list[dict]:
-    """Kategori başına ilk oda tipinin geceleri, ana oda önde."""
+def build(rows: list[dict], today_row: dict | None, today: date | None = None) -> list[dict]:
+    """Kategori başına ilk oda tipinin geceleri, ana oda önde. today_row: ilk pencere (bu gece satılmıyorsa sonraki ilk gece)."""
     if not today_row:
         return []
     rooms: dict[str, dict] = {}
@@ -126,7 +126,9 @@ def build(rows: list[dict], today_row: dict | None) -> list[dict]:
         room = rooms.setdefault(rt.category, {"id": rt.id, "name": rt.raw_name, "rows": []})
         if room["id"] == rt.id:
             room["rows"].append(r)
-    today = today_row["date"]
+    first = today_row["date"]
+    today = today or first
+    rows_of = {k: [x for x in r["rows"] if x["date"] >= first] for k, r in rooms.items()}
     # bu gece önerisi olmayan oda gösterilmez: ilk pencere her odada bugündür
-    shown = sorted((r for r in rooms.values() if r["rows"][0]["date"] == today), key=lambda r: r["id"] != today_row["room_type"].id)
+    shown = sorted(({**r, "rows": rows_of[k]} for k, r in rooms.items() if rows_of[k] and rows_of[k][0]["date"] == first), key=lambda r: r["id"] != today_row["room_type"].id)
     return [{"name": r["name"], "title": title(r["rows"]), "nights": [night(x, today) for x in r["rows"]]} for r in shown]

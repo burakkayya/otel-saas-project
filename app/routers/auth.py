@@ -20,7 +20,7 @@ from app.security import (
     verify_password,
 )
 from app.services import mail
-from app.services.onboarding import complete_registration, find_candidates
+from app.services.onboarding import complete_registration, find_candidates, first_scan, search_source
 from app.services.regions import ALL_PROVINCES, SCAN_CITIES
 from app.web import audit, csrf_protect, current_user, redirect, render
 
@@ -128,12 +128,15 @@ def match_page(request: Request, db: Session = Depends(get_db)):
     form = request.session.get("pending_registration")
     if not form:
         return redirect("/kayit")
+    if not form.get("searched"):  # sayfa yenilenince yeniden aranmaz
+        search_source(db, form["hotel_name"], form["province"], form.get("district") or None)
+        request.session["pending_registration"] = {**form, "searched": True}
     cands = find_candidates(db, form["hotel_name"], form["province"], form.get("district") or None)
     return render(request, "public/register_match.html", form=form, candidates=cands, errors=[])
 
 
 @router.post("/kayit/tamamla", dependencies=[Depends(csrf_protect)])
-def complete(request: Request, hotel_choice: str = Form(...), password: str = Form(...),
+def complete(request: Request, background: BackgroundTasks, hotel_choice: str = Form(...), password: str = Form(...),
              password2: str = Form(...), db: Session = Depends(get_db)):
     form = request.session.get("pending_registration")
     if not form:
@@ -164,6 +167,8 @@ def complete(request: Request, hotel_choice: str = Form(...), password: str = Fo
     )
     audit(db, request, user, "register", "hotel", hotel.id, {"plan": hotel.active_subscription.plan.code, "rooms": hotel.room_count, "matched": bool(hotel_id)})
     db.commit()
+    if not settings.is_demo:
+        background.add_task(first_scan, hotel.id)
     request.session.clear()
     request.session["user_id"] = user.id
     return redirect("/panel/hos-geldiniz", request, f"Hesabınız oluşturuldu. {settings.trial_days} günlük deneme süreniz başladı!")

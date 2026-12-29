@@ -2,6 +2,7 @@
 from datetime import date
 
 import httpx
+import pytest
 
 from app.services import offers
 from app.services.providers import live
@@ -59,6 +60,11 @@ def test_breakfast_share_is_measured_when_the_same_room_is_sold_both_ways():
     got = offers.read(page({"Booking.com": {"Double Room": [rate(100), rate(130, True)], "Deluxe Room": [rate(150), rate(180, True)]}}))
     assert got["board"] == "room" and got["bb"] == 0.25  # %30 ile %20'nin ortası
     assert offers.read(page({"X": {"Room": [rate(200, extra=["All-inclusive"])]}}))["board"] == "all"
+
+
+def test_unbelievable_breakfast_gap_is_capped():
+    """Pera Arya: 38 €'luk odanın kahvaltılısı 77 €. Bu fark olduğu gibi rakip fiyatına yansıtılmaz."""
+    assert offers.breakfast_share([1.03]) == pytest.approx((offers.BREAKFAST * 5 + offers.MAX_SHARE) / 6)
 
 
 def test_assumed_share_fades_as_hotels_are_measured():

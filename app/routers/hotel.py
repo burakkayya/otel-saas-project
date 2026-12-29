@@ -39,6 +39,7 @@ from app.services.demand import demand_map
 from app.services.demand import parts as score_parts
 from app.services.market import category_price_by_hotel, compset_ids, latest_observations
 from app.services.occupancy import compset_occupancy
+from app.services.onboarding import FIRST_SCAN_TITLES
 from app.services.outcomes import STATUS_LABELS, outcome_summary, status_map
 from app.services.pipeline import ensure_hotel_settings, get_setting
 from app.services.pricing import STRATEGY_LABEL, generate_for_hotel
@@ -94,7 +95,7 @@ def dashboard(request: Request, hc: HotelContext = Depends(require_hotel), db: S
     data = analytics.hotel_dashboard(db, hc.hotel)
     comps = compset_ids(db, hc.hotel.id)
     today = date.today()
-    rooms = facade.build(analytics.suggestion_rows(db, hc.hotel, today, today + timedelta(days=59)), data["today_row"])
+    rooms = facade.build(analytics.suggestion_rows(db, hc.hotel, today, today + timedelta(days=59)), data["today_row"], today)
     occ_days = occupancy_days(db, hc.hotel, comps, today, today + timedelta(days=29))
     occ = {
         "tonight": occ_days.get(today) or {},
@@ -111,6 +112,8 @@ def welcome(request: Request, hc: HotelContext = Depends(require_hotel), db: Ses
     comps = list(db.execute(select(CompetitorSet).where(CompetitorSet.hotel_id == hc.hotel.id).order_by(CompetitorSet.rank)).scalars())
     hs = ensure_hotel_settings(db, hc.hotel)
     ready = own_sales.readiness(db, hc.hotel)
+    told = db.execute(select(Notification.id).where(Notification.hotel_id == hc.hotel.id, Notification.title.in_(FIRST_SCAN_TITLES))).first()
+    preparing = not settings.is_demo and not told and hc.hotel.active_subscription and hc.hotel.active_subscription.started_at == date.today()
     # Adımlar kullanıcının gerçek işaretlerine bağlıdır (rakip onayı/elle ekleme, oda tipi düzeltme, fiyat sınırı)
     steps = {
         "profile": True,
@@ -119,7 +122,7 @@ def welcome(request: Request, hc: HotelContext = Depends(require_hotel), db: Ses
         "limits": hs.min_price_eur is not None or hs.max_price_eur is not None,
         "calendars": ready["on"],
     }
-    return render(request, "hotel/welcome.html", **ctx(request, hc, db, "dashboard", comps=comps, steps=steps, ready=ready))
+    return render(request, "hotel/welcome.html", **ctx(request, hc, db, "dashboard", comps=comps, steps=steps, ready=ready, preparing=preparing))
 
 
 @router.post("/hos-geldiniz", dependencies=[Depends(csrf_protect)])

@@ -345,7 +345,7 @@ def compute(inp: PricingInputs, weights: dict | None = None) -> PricingResult:
     prices = [p for p, _ in kept]
     cw = [w_ for _, w_ in kept] if use_w else []
     noise = inp.market_noise if inp.market_noise is not None else UNKNOWN_NOISE
-    confidence = "high" if len(prices) >= 4 and noise <= 0.08 else "medium" if len(prices) >= 2 else "low"
+    confidence = "high" if len(prices) >= 4 and noise <= 0.08 else "medium" if len(prices) >= 3 else "low"  # iki rakip o gecenin pazarını göstermez
     if confidence == "high" and inp.level_factor is not None and abs(inp.level_factor - 1) >= 0.04 and inp.level_known < SURE_LEVEL:
         confidence = "medium"  # düzey düzeltmesi henüz az geceyle öğrenildi
     # Otelin konumlaması (0,5–1,8) × odanın otelin en ucuz odasına oranı

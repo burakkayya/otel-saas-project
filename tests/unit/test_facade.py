@@ -48,7 +48,7 @@ def test_night_says_what_to_do():
     n = facade.night(row(2, 100, 101, "hold"), TODAY)
     assert n["p"] == "€100" and n["c"] == "" and n["n"] == "Önerimiz €101, fark küçük"
     n = facade.night(row(0, None, 90, "none"), TODAY)
-    assert n["c"] == "shut" and n["h"] == "Bu gece için önerilen fiyat" and "gözlenmedi" in n["n"]
+    assert n["c"] == "shut" and n["h"] == "Bu gece için önerilen fiyat" and "Satışta görünmüyor" in n["n"]
 
 
 def test_title_counts_the_first_two_weeks():
@@ -65,6 +65,12 @@ def test_rooms_start_tonight_and_main_room_comes_first():
     rooms = facade.build(rows, main)
     assert [r["name"] for r in rooms] == ["Oda 2", "Oda 1"]
     assert facade.build(rows, None) == []
+
+
+def test_first_open_night_is_shown_when_tonight_is_gone():
+    rows = [row(1), row(2)]
+    [room] = facade.build(rows, rows[0], rows[0]["date"] - timedelta(days=1))
+    assert len(room["nights"]) == 2 and not room["nights"][0]["h"].startswith("Bu gece")
 
 
 def test_price_sum_shows_the_room_gap_on_its_own_line():

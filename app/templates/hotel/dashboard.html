@@ -17,7 +17,7 @@
   </ul>
 </section>
 <div class="wall-foot"><div>
-  <span><i style="--k:#ffd98a"></i>Yükseltin</span><span><i style="--k:#ff9a5e"></i>%15'ten çok yükseltin</span><span><i style="--k:#7fa6ff"></i>İndirin</span><span><i style="--k:#1a2a63"></i>Fiyatınız uygun</span>{% if room.nights|selectattr('c', 'equalto', 'shut')|list %}<span><i style="--k:#2f57c6"></i>Fiyatınız gözlenmedi</span>{% endif %}
+  <span><i style="--k:#ffd98a"></i>Yükseltin</span><span><i style="--k:#ff9a5e"></i>%15'ten çok yükseltin</span><span><i style="--k:#7fa6ff"></i>İndirin</span><span><i style="--k:#1a2a63"></i>Fiyatınız uygun</span>{% if room.nights|selectattr('c', 'equalto', 'shut')|list %}<span><i style="--k:#2f57c6"></i>Satışta görünmüyor</span>{% endif %}
   <span class="wall-nav"><button class="btn prev" type="button" data-wall="-1" aria-label="Önceki geceler">{{ ui.icon('chevron-right') }}</button><button class="btn" type="button" data-wall="1" aria-label="Sonraki geceler">{{ ui.icon('chevron-right') }}</button></span>
 </div></div>
 <section class="answer-row" aria-label="Seçili gecenin önerisi">

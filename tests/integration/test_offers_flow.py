@@ -129,7 +129,7 @@ def google_hotels(db):
         h = Hotel(source_id=f"google-oda{i}", name=f"Oda Oteli {i}", province="İzmir", district="Foça", lat=38.66, lng=26.75 + i / 1000)
         db.add(h)
         db.flush()
-        rt = RoomType(hotel_id=h.id, raw_name="Standart oda (Google en düşük fiyat)", category="standard", mapped_by="rule", confidence=0.93, reviewed=False)
+        rt = RoomType(hotel_id=h.id, raw_name="En ucuz oda", category="standard", mapped_by="rule", confidence=0.93, reviewed=False)
         db.add(rt)
         db.flush()
         db.add_all(RateSnapshot(room_type_id=rt.id, stay_date=TODAY + timedelta(days=k), observed_at=observed, price_original=price, currency="EUR", price_eur=price,
@@ -161,10 +161,10 @@ def test_every_room_gets_a_suggestion_from_the_hotels_own_gap(db, google_hotels)
     offers.sync_rooms(db, me, TODAY)
     offers.sync_rooms(db, me, TODAY)  # ikinci okuma odaları çoğaltmaz
     rooms = {r.raw_name: r for r in db.execute(select(RoomType).where(RoomType.hotel_id == me.id)).scalars()}
-    assert {n: r.category for n, r in rooms.items()} == {"Standart oda (Google en düşük fiyat)": "standard", "Sea View Room": "deluxe", "Grand Suite": "suite"}
+    assert {n: r.category for n, r in rooms.items()} == {"En ucuz oda": "standard", "Sea View Room": "deluxe", "Grand Suite": "suite"}
     out = generate_for_hotel(db, me, TODAY, TODAY + timedelta(days=5), persist=False)
     price = {(s.room_type_id, s.stay_date): s for s in out}
-    base = rooms["Standart oda (Google en düşük fiyat)"].id
+    base = rooms["En ucuz oda"].id
     for name, ratio in (("Sea View Room", 1.28), ("Grand Suite", 1.7)):
         for k in range(6):
             d = TODAY + timedelta(days=k)
@@ -206,7 +206,7 @@ def test_daily_job_skips_hotels_the_source_does_not_know(db, monkeypatch):
     manual = Hotel(name="Elle Kayıt Oteli", province="Muğla", district="Bodrum", is_subscriber=False)
     known = db.execute(select(Hotel).where(Hotel.source_id.is_not(None))).scalars().first()
     seen = []
-    monkeypatch.setattr(pipeline, "scan_scope_hotels", lambda _db: [manual, known])
+    monkeypatch.setattr(pipeline, "scan_scope_hotels", lambda _db, only=None: [manual, known])
     monkeypatch.setattr(pipeline, "ingest_rates", lambda _db, _p, hotels, *a, **k: seen.extend(hotels) or 0)
     monkeypatch.setattr(pipeline, "active_provinces", lambda _db: [])
     monkeypatch.setattr(pipeline, "subscriber_hotels", lambda _db: [])
