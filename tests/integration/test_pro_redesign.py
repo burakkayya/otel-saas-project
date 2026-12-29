@@ -113,6 +113,6 @@ def test_dashboard_does_not_claim_prices_are_right_when_unobserved(hotel_browser
         return {**real(*a, **kw), "focus": [], "action_counts": {"raise": 0, "lower": 0, "hold": 0}}
 
     monkeypatch.setattr(analytics, "hotel_dashboard", unobserved)
-    # cephe verisi (JSON) fiyatı gözlenen gecelerin kendi gerekçelerini taşır; burada yalnız ekrandaki özet sınanır
-    html = re.sub(r'<script type="application/json".*?</script>', "", hotel_browser.get("/panel").text, flags=re.S)
-    assert "yerinde" not in html and "henüz gözlenmedi" in html
+    # cephe, fiyatı gözlenen gecelerin kendi gerekçelerini taşır; burada 30 günün özeti sınanır
+    summary = hotel_browser.get("/panel").text.split('class="panel focus-panel"', 1)[1].split("</section>", 1)[0]
+    assert "yerinde" not in summary and "henüz gözlenmedi" in summary

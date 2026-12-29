@@ -1,15 +1,15 @@
 """Gerçek API istemcileri: ağ çağrısı yapılmadan (httpx.MockTransport) test edilir.
 
 Örnek yanıtlar 24-25 Kasım 2026'da gerçek isteklerle alınan yanıtların kısaltılmış biçimidir.
-LiteAPI testleri: tests/unit/test_liteapi_client.py.
+Google Trends ve SerpApi örnekleri belgelerdeki biçimdir (gerçek istekle doğrulanmadı).
 """
-from datetime import date
+from datetime import date, timedelta
 
 import httpx
 import pytest
 
 from app.services.providers import live
-from app.services.providers.base import HotelInfo, ProviderError, RateItem
+from app.services.providers.base import HotelInfo, ProviderError
 
 
 @pytest.fixture(autouse=True)
@@ -45,36 +45,6 @@ def test_server_error_is_retried():
     c = live.PredictHQClient("T", client=mock(handler), retries=2)
     assert c.events("Muğla", date(2026, 7, 1), date(2026, 7, 2)) == []
     assert n["c"] == 3
-
-
-# ---------------------------------------------------------------- Travelpayouts
-def _matrix(prices: dict[str, float]):
-    return {"success": True, "data": [{"depart_date": d, "value": v} for d, v in prices.items()]}
-
-
-def test_travelpayouts_fare_index():
-    base = {f"2026-12-{d:02d}": 100.0 for d in range(1, 11)}
-    seen = []
-
-    def handler(req):
-        seen.append((req.url.params["origin"], req.url.params["destination"], req.url.params["month"]))
-        assert req.headers["x-access-token"] == "TP"
-        prices = dict(base)
-        prices["2026-12-05"] = 130.0  # o gün bilet %30 pahalı -> talep yüksek
-        return httpx.Response(200, json=_matrix(prices))
-
-    c = live.TravelpayoutsClient("TP", client=mock(handler))
-    out = c.flight_search_index("Muğla", [date(2026, 12, 4), date(2026, 12, 5), date(2026, 12, 20)])
-    assert out[date(2026, 12, 4)] == 50.0 and out[date(2026, 12, 5)] == 80.0
-    assert out[date(2026, 12, 20)] == 50.0  # veri yok -> nötr
-    assert len(seen) == len(c.ROUTES["Muğla"]) and seen[0][2] == "2026-12-01"
-
-
-def test_travelpayouts_sparse_routes_stay_neutral():
-    c = live.TravelpayoutsClient("TP", client=mock(lambda r: httpx.Response(200, json=_matrix({"2026-12-05": 300.0}))))
-    assert c.flight_search_index("Muğla", [date(2026, 12, 5)]) == {date(2026, 12, 5): 50.0}
-    with pytest.raises(ProviderError):
-        live.TravelpayoutsClient("")
 
 
 # ---------------------------------------------------------------- DataForSEO
@@ -118,50 +88,65 @@ def test_dataforseo_task_error_is_reported():
         live.DataForSeoClient("", "")
 
 
-class _FakeLite:
-    """LiteAPI vekili: önbellek yapısı gerçek istemciyle aynı."""
+def test_dataforseo_hotels_rates_and_missing_nights():
+    listing = {"status_code": 20000, "tasks": [{"status_code": 20000, "result": [{"items": [
+        {"hotel_identifier": "A", "title": "Otel A", "stars": 3, "location": {"latitude": 37.0, "longitude": 27.4}},
+        {"title": "kimliksiz"}]}]}]}
+    cal = {"status_code": 20000, "tasks": [{"status_code": 20000, "result": [{"prices": {"prices_by_dates": [
+        {"price": 58, "currency": "EUR", "check_in_date": "2026-12-05 00:00:00 +00:00"},
+        {"price": 70, "currency": "EUR", "check_in_date": "2026-12-07 00:00:00 +00:00"}]}}]}]}
+    calls = []
 
-    def __init__(self, day_items):
-        self._cache = {date(2026, 12, 5): day_items}
+    def handler(req):
+        calls.append(req.url.path)
+        return httpx.Response(200, json=listing if "hotel_searches" in req.url.path else cal)
 
-    def list_hotels(self, province):
-        return [HotelInfo(f"liteapi-{h}", h, province, "Bodrum") for h in self._cache[date(2026, 12, 5)]]
-
-    def get_rates(self, hotel, stay_date, observed):
-        sid = hotel if isinstance(hotel, str) else hotel.source_id
-        return self._cache.get(stay_date, {}).get(sid.split("-", 1)[1], [])
-
-
-class _FakeGoogle:
-    def __init__(self, prices):
-        self.prices = prices
-
-    def find_hotel(self, info, check_in):
-        return info.source_id
-
-    def calendar(self, gid, start, days):
-        p = self.prices.get(gid)
-        return {date(2026, 12, 5): p} if p else {}
-
-
-def test_google_fallback_is_calibrated_to_liteapi_level():
-    lite = _FakeLite({"a": [RateItem("Std", 100.0, "EUR", 2)], "b": [RateItem("Std", 120.0, "EUR", 1)],
-                      "c": [RateItem("Std", 90.0, "EUR", 3)], "x": []})
-    google = _FakeGoogle({"liteapi-a": 60.0, "liteapi-b": 80.0, "liteapi-c": 60.0, "liteapi-x": 50.0})
-    comp = live.LiteApiWithGoogleRates(lite, google, 21)
-    comp.list_hotels("Muğla")
-    assert comp.get_rates("liteapi-a", date(2026, 12, 5), date(2026, 11, 25))[0].price == 100.0  # LiteAPI önce
-    got = comp.get_rates("liteapi-x", date(2026, 12, 5), date(2026, 11, 25))
-    # oranlar 1,667 / 1,5 / 1,5 -> medyan 1,5; Google €50 -> €75, kalan oda bilinmiyor
-    assert [(i.raw_room_name, i.price, i.available_rooms) for i in got] == [(live.GOOGLE_ROOM_NAME, 75.0, None)]
-    assert comp.ratio == 1.5
+    c = live.DataForSeoClient("L", "P", client=mock(handler), cities={"Muğla": ["Bodrum"]})
+    [info] = c.list_hotels("Muğla")
+    assert (info.source_id, info.district, info.star_rating) == ("google-A", "Bodrum", 3)
+    c.prefetch([info], date(2026, 12, 1))
+    n = len(calls)
+    got = {d: c.get_rates(info, date(2026, 12, d), date(2026, 12, 1)) for d in (5, 6, 7, 8)}
+    assert len(calls) == n  # takvim bir kez çekilir
+    assert got[5][0].price == 58.0 and got[5][0].available_rooms is None
+    assert got[6][0].price is None  # aralık içinde fiyatsız gece
+    assert got[8] == []  # takvim aralığının dışı bilinmiyor
 
 
-def test_google_fallback_not_used_without_enough_pairs():
-    lite = _FakeLite({"a": [RateItem("Std", 100.0, "EUR", 2)], "x": []})
-    comp = live.LiteApiWithGoogleRates(lite, _FakeGoogle({"liteapi-a": 60.0, "liteapi-x": 50.0}), 21)
-    comp.list_hotels("Muğla")
-    assert comp.get_rates("liteapi-x", date(2026, 12, 5), date(2026, 11, 25)) == []
+# ---------------------------------------------------------------- Google Trends ve SerpApi
+def test_trends_momentum_is_cached_weekly(tmp_path):
+    calls = []
+    graph = [{"values": [20]}] * 76 + [{"values": [30]}] * 14
+    body = {"status_code": 20000, "tasks": [{"status_code": 20000, "result": [{"items": [
+        {"type": "google_trends_graph", "data": graph}]}]}]}
+
+    def handler(req):
+        calls.append(1)
+        return httpx.Response(200, json=body)
+
+    c = live.GoogleTrendsClient("L", "P", cache_path=str(tmp_path / "t.json"), client=mock(handler))
+    score = c.search_index("Muğla")
+    assert 90 > score > 60 and len(calls) == len(c.MARKETS)
+    again = live.GoogleTrendsClient("L", "P", cache_path=str(tmp_path / "t.json"), client=mock(handler))
+    assert again.search_index("Muğla") == score and len(calls) == len(c.MARKETS)
+
+
+def test_serpapi_price_pressure_and_monthly_limit(tmp_path):
+    calls = []
+
+    def handler(req):
+        calls.append(req.url.params["arrival_id"])
+        return httpx.Response(200, json={"price_insights": {"lowest_price": 130, "typical_price_range": [80, 120]}})
+
+    c = live.SerpApiFlightsClient("K", cache_path=str(tmp_path / "f.json"), monthly_limit=3, client=mock(handler))
+    day = date.today() + timedelta(days=15)
+    far = date.today() + timedelta(days=200)
+    assert c.flight_index("Muğla", [day, far]) == {day: 80.0}
+    assert len(calls) == 3
+    c.flight_index("Antalya", [day])
+    assert len(calls) == 3  # aylık tavan
+    demand = live.LiveDemand(None, c)
+    assert demand.flight_search_index("Muğla", [day, far]) == {day: 80.0, far: 50.0}
 
 
 # ---------------------------------------------------------------- PredictHQ, Places, ECB
@@ -206,8 +191,7 @@ def _live_cfg(**keys):
 
     cfg = Settings()
     cfg.data_provider = "live"
-    for attr in ("liteapi_key", "dataforseo_login", "dataforseo_password", "travelpayouts_token",
-                 "predicthq_token", "google_maps_key"):
+    for attr in ("dataforseo_login", "dataforseo_password", "serpapi_key", "predicthq_token", "google_maps_key"):
         setattr(cfg, attr, "")
     for k, v in keys.items():
         setattr(cfg, k, v)
@@ -217,29 +201,74 @@ def _live_cfg(**keys):
 def test_live_mode_falls_back_per_component():
     from app.services.providers import get_providers
 
-    bundle = get_providers(cfg=_live_cfg(liteapi_key="sand_x"))
+    bundle = get_providers(cfg=_live_cfg(dataforseo_login="L", dataforseo_password="P"))
     assert bundle.mode == "mixed"
-    assert isinstance(bundle.rates, live.LiteApiHotelClient)  # DataForSEO yoksa yalnızca LiteAPI
+    assert isinstance(bundle.rates, live.DataForSeoClient)
     assert bundle.fx.name == "ecb"  # anahtarsız resmi kaynak, sahte kur değil
-    assert bundle.demand.flight_search_index("Muğla", [date(2026, 7, 1)]) == {date(2026, 7, 1): 50.0}
     assert bundle.demand.events("Muğla", date(2026, 7, 1), date(2026, 7, 2)) == []
     assert bundle.places.lookup("x", None, "Muğla", None).lat is None
-    assert any("Travelpayouts" in m for m in bundle.missing)
-    assert any("DataForSEO" in m for m in bundle.missing)
+    assert any("SerpApi" in m for m in bundle.missing)
 
 
 def test_live_mode_full_bundle():
     from app.services.providers import get_providers
 
-    bundle = get_providers(cfg=_live_cfg(liteapi_key="sand_x", dataforseo_login="L", dataforseo_password="P",
-                                         travelpayouts_token="T", predicthq_token="P", google_maps_key="G"))
+    bundle = get_providers(cfg=_live_cfg(dataforseo_login="L", dataforseo_password="P", serpapi_key="S",
+                                         predicthq_token="P", google_maps_key="G"))
     assert bundle.mode == "live" and not bundle.missing
-    assert isinstance(bundle.rates, live.LiteApiWithGoogleRates)
 
 
-def test_live_mode_without_rate_key_fails_loudly():
+def test_predicthq_is_off_until_enabled():
+    """Kapalıyken anahtar olsa bile istek atılmaz ve "eksik" diye uyarılmaz; ayarla geri açılır."""
+    from app.services.providers import get_providers
+
+    keys = dict(dataforseo_login="L", dataforseo_password="P", serpapi_key="S", google_maps_key="G")
+    off = get_providers(cfg=_live_cfg(**keys, predicthq_token="P", predicthq_enabled=False))
+    assert off.mode == "live" and not isinstance(off.demand._e, live.PredictHQClient)
+    assert not any("PredictHQ" in k for k in _live_cfg(predicthq_enabled=False).configured_keys())
+    on = get_providers(cfg=_live_cfg(**keys, predicthq_token="P", predicthq_enabled=True))
+    assert isinstance(on.demand._e, live.PredictHQClient)
+    broken = get_providers(cfg=_live_cfg(**keys, predicthq_enabled=True))
+    assert broken.missing == ["etkinlikler (PredictHQ)"]
+
+
+def test_hotel_listing_is_fetched_weekly_and_carries_a_price_hint(tmp_path):
+    calls = []
+    body = {"status_code": 20000, "tasks": [{"status_code": 20000, "result": [{"items": [
+        {"hotel_identifier": "A", "title": "Otel A", "stars": 4, "location": {"latitude": 37.0, "longitude": 27.4}, "prices": {"price": 123}},
+        {"hotel_identifier": "B", "title": "Otel B", "location": {}, "prices": {"price": 0}}]}]}]}
+
+    def handler(req):
+        calls.append(1)
+        return httpx.Response(200, json=body)
+
+    kw = dict(cache_path=str(tmp_path / "ids.json"), client=mock(handler), cities={"Muğla": ["Bodrum"]})
+    a, b = live.DataForSeoClient("L", "P", **kw).list_hotels("Muğla")
+    assert a.hint_price == 123 and a.hint_date == date.today() + timedelta(days=14) and b.hint_price is None
+    again = live.DataForSeoClient("L", "P", **kw).list_hotels("Muğla")
+    assert len(calls) == 1 and [h.name for h in again] == ["Otel A", "Otel B"]
+    assert again[0].hint_price is None  # önbellekteki fiyat bugünün gözlemi değildir
+
+
+def test_search_interest_is_compared_with_the_same_weeks_of_earlier_years():
+    season = [40 if 20 <= w % 52 <= 35 else 10 for w in range(156)]  # yazın dört kat aranan yer
+    assert live.yearly_score(season) == 50  # mevsim tek başına "düşük talep" değildir
+    assert live.yearly_score(season[:-5] + [v * 1.4 for v in season[-5:]]) == 70
+    assert live.yearly_score(season[:50]) is None and live.yearly_score([0.0] * 156) is None
+
+
+def test_live_mode_without_rate_account_fails_loudly():
     from app.services.providers import get_providers
 
     bundle = get_providers(cfg=_live_cfg())
     with pytest.raises(ProviderError):
         bundle.rates.list_hotels("Muğla")
+    assert bundle.demand.flight_search_index("Muğla", [date(2026, 7, 1)]) == {date(2026, 7, 1): 50.0}
+
+
+def test_expired_event_subscription_does_not_stop_the_daily_job():
+    from app.services.providers import _CombinedDemand
+
+    client = mock(lambda r: httpx.Response(402, json={"error": "subscription expired"}))
+    demand = _CombinedDemand(live.LiveDemand(), live.PredictHQClient("tok", client=client))
+    assert demand.events("Muğla", date(2027, 1, 1), date(2027, 1, 5)) == []

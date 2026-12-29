@@ -27,6 +27,25 @@ def test_pace_curve_gives_expected_occupancy_by_lead_time():
     assert build_pace_curve(_history()[:5]) == {}
 
 
+def test_pace_curve_of_a_small_hotel_is_not_flat():
+    """8 odada doluluk %12,5'lik basamaklarla ölçülür; ortanca alınca bütün kalan günler aynı değere düşüyordu."""
+    pts = []
+    for i in range(60):
+        stay = date(2026, 9, 1) + timedelta(days=i)
+        pts += [(stay, 30, (0, 1, 1)[i % 3] / 8), (stay, 1, (1, 1, 3)[i % 3] / 8)]
+    curves = build_pace_curve(pts)
+    wed = date(2026, 11, 18)
+    assert expected_occupancy(curves, wed, 1) > expected_occupancy(curves, wed, 30) + 0.05
+
+
+def test_pace_curve_follows_recent_nights_when_the_season_ends():
+    """Sezon biterken üç ay önceki dolu geceler bugünün beklentisini yukarıda tutmasın."""
+    pts = [(date(2026, 9, 1) + timedelta(days=i), lead, occ) for i in range(90)
+           for lead, occ in ((30, 0.1), (1, 0.8 if i < 45 else 0.2))]
+    wed = date(2026, 12, 2)
+    assert expected_occupancy(build_pace_curve(pts), wed, 1) < 0.35
+
+
 def test_pace_moves_price_and_names_the_reason():
     assert pace_adjustment(0.78, 0.55, 0.07) == 0.07
     assert round(pace_adjustment(0.45, 0.55, 0.07), 4) == -0.035

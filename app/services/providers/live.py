@@ -1,14 +1,20 @@
 """Gerçek API istemcileri.
 
-Rakip fiyatı ve kalan oda: LiteAPI (Nuitee); fiyat kapsamı: DataForSEO (Google Hotels);
-uçuş talebi vekili: Travelpayouts; etkinlik: PredictHQ; konum: Google Places; kur: ECB.
-Yanıt biçimleri 24-25 Kasım 2026'da gerçek isteklerle doğrulandı (docs/CANLI_TEST_2026-11-24.md).
+Rakip fiyatı: DataForSEO Google Hotels; arama ilgisi: DataForSEO Google Trends; uçuş fiyatı: SerpApi Google Flights;
+konum: Google Places; kur: ECB. Doluluk için otelin kendi iCal takvimi (services/ical.py).
+Etkinlik (PredictHQ) istemcisi hazır ama kapalı: PREDICTHQ_ENABLED=true ile açılır.
 """
 from __future__ import annotations
 
+import difflib
+import json
+import logging
+import os
 import re
 import time
+import unicodedata
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from typing import Any
 
@@ -23,17 +29,40 @@ from app.services.providers.base import (
 )
 from app.services.regions import PROVINCES, flight_routes, scan_cities
 
+# httpx INFO düzeyinde tam adresi yazar; SerpApi anahtarı adreste gittiği için loglara düşmemeli
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
 Recorder = Callable[..., None]
+SLOW_TIMEOUT = httpx.Timeout(90.0, connect=10.0)
 
 
 def _noop(*_a, **_k) -> None:
     return None
 
 
+def _load_json(path: str | None) -> dict:
+    if not path or not os.path.exists(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_json(path: str | None, data: dict) -> None:
+    if not path:
+        return
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+
+
 class _Base:
     provider_key = "base"
 
     def __init__(self, client: httpx.Client | None = None, recorder: Recorder | None = None, retries: int = 2):
+        self._default_client = client is None
         self.client = client or httpx.Client(timeout=httpx.Timeout(20.0, connect=10.0))
         self.record = recorder or _noop
         self.retries = retries
@@ -57,10 +86,14 @@ class _Base:
                 if attempt < self.retries:
                     time.sleep(min(2**attempt * 0.5, 4))
         self.record(self.provider_key, endpoint, 1, True)
-        raise ProviderError(str(last_exc))
+        raise ProviderError(re.sub(r"api_key=[^&\s'\"]+", "api_key=***", str(last_exc)))
 
 
-# --------------------------------------------------------------------------- LiteAPI (Nuitee)
+# --------------------------------------------------------------------------- DataForSEO (Google Hotels)
+GOOGLE_ROOM_NAME = "Standart oda (Google en düşük fiyat)"
+ID_PREFIX = "google-"
+
+
 def parse_city_map(raw: str) -> dict[str, list[str]]:
     """'Muğla:Bodrum,Marmaris;Antalya:Kemer' -> {"Muğla": ["Bodrum", "Marmaris"], "Antalya": ["Kemer"]}"""
     out: dict[str, list[str]] = {}
@@ -72,215 +105,23 @@ def parse_city_map(raw: str) -> dict[str, list[str]]:
     return out
 
 
-_RATE_PLAN_WORDS = re.compile(
-    r"breakfast|board|plan|inclusive|room only|refund|iade|kahvalt|pansiyon|her şey dahil|yarım|tam ", re.I)
-
-
-def clean_room_name(name: str) -> str:
-    """Oda adından pansiyon ve iade koşulu parçalarını atar:
-    'Studio Oda - Bed & breakfast - İade Edilemez' -> 'Studio Oda'."""
-    parts = [p.strip() for p in " ".join(str(name).split()).split(" - ")]
-    kept = [p for i, p in enumerate(parts) if i == 0 or not _RATE_PLAN_WORDS.search(p)]
-    return " - ".join(kept)
-
-
-def full_room_types(hotel_entry: dict, n: int) -> set[str]:
-    """n odalık sorguda, n odanın HEPSİNİ aynı oda tipinden karşılayan teklifler -> o oda tipleri.
-
-    Bu tipte satış kanalında en az n oda açık demektir (kalan oda alt sınırı)."""
-    out: set[str] = set()
-    for offer in hotel_entry.get("roomTypes") or []:
-        rates = offer.get("rates") or []
-        names = {clean_room_name(r.get("name") or "") for r in rates}
-        occ = {r.get("occupancyNumber") for r in rates}
-        if len(names) == 1 and occ >= set(range(1, n + 1)):
-            out |= names
-    out.discard("")
-    return out
-
-
-def parse_liteapi_rates(hotel_entry: dict) -> list[RateItem]:
-    """Bir otelin teklifleri -> oda adı başına en ucuz gecelik fiyat (vergiler dahil toplam).
-
-    LiteAPI kalan oda sayısı vermez; available_rooms burada None, oda merdiveniyle sonradan doldurulur."""
-    best: dict[str, tuple[float, str]] = {}
-    for offer in hotel_entry.get("roomTypes") or []:
-        for rate in offer.get("rates") or []:
-            if rate.get("occupancyNumber", 1) != 1:
-                continue
-            name = clean_room_name(rate.get("name") or "")
-            totals = ((rate.get("retailRate") or {}).get("total") or [])
-            if not name or not totals:
-                continue
-            try:
-                amount = float(totals[0].get("amount"))
-            except (TypeError, ValueError):
-                continue
-            cur = str(totals[0].get("currency") or "EUR").upper()[:3]
-            if name not in best or amount < best[name][0]:
-                best[name] = (amount, cur)
-    return [RateItem(name, round(p, 2), cur, None) for name, (p, cur) in best.items()]
-
-
-class LiteApiHotelClient(_Base):
-    """LiteAPI /hotels/rates: bir konaklama tarihi için tüm otelleri tek istekte (40'lık parçalar) sorgular.
-
-    Arama/rezervasyon oranı sınırı (5000:1) nedeniyle istek sayısı bilinçli olarak düşük tutulur:
-    günlük tarama = ufuk günü × ceil(otel / 40) istek."""
-
-    provider_key = "liteapi"
-    name = "liteapi"
-    BASE = "https://api.liteapi.travel/v3.0"
-    CHUNK = 40
-
-    def __init__(self, api_key: str, cities: dict[str, list[str]] | None = None, max_per_city: int = 40,
-                 room_ladder: tuple[int, ...] = (2, 3, 5, 8), hotel_ids: list[str] | None = None, **kw):
-        super().__init__(**kw)
-        if not api_key:
-            raise ProviderError("LITEAPI_KEY tanımlı değil")
-        self.headers = {"X-API-Key": api_key, "accept": "application/json"}
-        self.sandbox = api_key.startswith("sand")
-        self.cities = cities  # boşsa il başına varsayılan ilçeler (regions.scan_cities)
-        self.extra_cities: dict[str, list[str]] = {}
-        self.max_per_city = max_per_city
-        # Kalan oda merdiveni: aynı oda tipinden 2, 3, 5, 8 oda istenir; teklifin kesildiği yer kalan oda alt sınırıdır.
-        self.room_ladder = tuple(sorted(n for n in room_ladder if n > 1))
-        # Boş değilse yalnızca bu LiteAPI otelleri taranır (ör. bir butik otel ve çevresi)
-        self.hotel_ids = set(hotel_ids or [])
-        self._known: list[str] = []
-        self._cache: dict[date, dict[str, list[RateItem]]] = {}
-
-    def add_city(self, province: str, city: str | None) -> None:
-        """Varsayılan listede olmayan ilçeyi (abonenin ilçesi) taramaya ekler; elle verilen harita değiştirilmez."""
-        if not self.cities and city and city not in scan_cities(province) + self.extra_cities.get(province, []):
-            self.extra_cities.setdefault(province, []).append(city)
-
-    def list_hotels(self, province: str) -> list[HotelInfo]:
-        out: list[HotelInfo] = []
-        for city in self.cities.get(province, []) if self.cities else scan_cities(province) + self.extra_cities.get(province, []):
-            limit = 1000 if self.hotel_ids else self.max_per_city
-            data = self._request("GET", f"{self.BASE}/data/hotels", "data/hotels", headers=self.headers,
-                                 params={"countryCode": "TR", "cityName": city, "limit": limit})
-            for row in data.get("data") or []:
-                if row.get("deletedAt") or not row.get("id") or not row.get("name"):
-                    continue
-                if self.hotel_ids and row["id"] not in self.hotel_ids:
-                    continue
-                try:
-                    lat, lng = float(row["latitude"]), float(row["longitude"])
-                except (KeyError, TypeError, ValueError):
-                    lat = lng = None
-                try:
-                    stars = int(float(row.get("stars") or 0)) or None
-                except (TypeError, ValueError):
-                    stars = None
-                out.append(HotelInfo(
-                    source_id=f"liteapi-{row['id']}", name=str(row["name"]).strip(), province=province,
-                    district=str(row.get("city") or city), lat=lat, lng=lng, star_rating=stars,
-                    address=row.get("address") or None, currency=str(row.get("currency") or "EUR"),
-                ))
-                if row["id"] not in self._known:
-                    self._known.append(row["id"])
-        return out
-
-    def _rates_call(self, ids: list[str], stay_date: date, rooms: int) -> dict[str, dict]:
-        data = self._request("POST", f"{self.BASE}/hotels/rates", "hotels/rates", headers=self.headers, json={
-            "hotelIds": ids, "occupancies": [{"adults": 2}] * rooms, "currency": "EUR", "guestNationality": "DE",
-            "checkin": stay_date.isoformat(), "checkout": (stay_date + timedelta(days=1)).isoformat(),
-            "timeout": 10,
-        })
-        return {str(e.get("hotelId")): e for e in data.get("data") or []}
-
-    def _fetch(self, ids: list[str], stay_date: date) -> dict[str, list[RateItem]]:
-        out: dict[str, list[RateItem]] = {}
-        for i in range(0, len(ids), self.CHUNK):
-            chunk = ids[i:i + self.CHUNK]
-            entries = self._rates_call(chunk, stay_date, 1)
-            items = {hid: parse_liteapi_rates(e) for hid, e in entries.items()}
-            if self.room_ladder:
-                # En az 1 oda açık olan her tip için kalan oda alt sınırı; merdivende yukarı çıkıldıkça
-                # yalnızca hâlâ oda veren otellere sorulur (istek sayısı düşük kalır).
-                avail = {hid: {it.raw_room_name: 1 for it in its} for hid, its in items.items()}
-                alive = [h for h in chunk if avail.get(h)]
-                for n in self.room_ladder:
-                    if not alive:
-                        break
-                    got = self._rates_call(alive, stay_date, n)
-                    nxt = []
-                    for hid in alive:
-                        full = full_room_types(got[hid], n) if hid in got else set()
-                        for name in full:
-                            if name in avail[hid]:
-                                avail[hid][name] = n
-                        if full:
-                            nxt.append(hid)
-                    alive = nxt
-                for hid, its in items.items():
-                    for it in its:
-                        it.available_rooms = avail[hid].get(it.raw_room_name, 1)
-            out.update(items)
-            for hid in chunk:
-                out.setdefault(hid, [])  # teklif yok = o gece satışta değil (ya da kaynakta yok)
-        return out
-
-    def get_rates(self, hotel: HotelInfo | str, stay_date: date, observed: date) -> list[RateItem]:
-        sid = hotel if isinstance(hotel, str) else hotel.source_id
-        ext = sid.split("-", 1)[1] if sid.startswith("liteapi-") else sid
-        if ext not in self._known:
-            self._known.append(ext)
-        day = self._cache.setdefault(stay_date, {})
-        if ext not in day:
-            missing = [h for h in self._known if h not in day]
-            day.update(self._fetch(missing, stay_date))
-        return day.get(ext, [])
-
-
-# --------------------------------------------------------------------------- DataForSEO (Google Hotels)
-GOOGLE_ROOM_NAME = "Standart oda (Google en düşük fiyat, kanal farkı düzeltilmiş)"
-
-
 def _norm_name(s: str) -> str:
-    import unicodedata
-
     s = unicodedata.normalize("NFKD", str(s).lower().replace("ı", "i"))
     s = "".join(ch for ch in s if not unicodedata.combining(ch))
     return " ".join(re.sub(r"[^a-z0-9 ]", " ", s).split())
 
 
-class DataForSeoClient(_Base):
-    """Google Hotels (DataForSEO Business Data). Kalan oda vermez.
-
-    - find_hotel: otel adı + şehirle tek arama, Google otel kimliğini bulur (sonuç diskte önbelleğe alınır).
-    - calendar: bir otelin önümüzdeki ~2-3 ay için gecelik EN DÜŞÜK fiyatı (tek istek)."""
-
+class _DataForSeo(_Base):
     provider_key = "dataforseo"
-    name = "dataforseo"
-    BASE = "https://api.dataforseo.com/v3/business_data/google"
+    BASE = "https://api.dataforseo.com/v3"
 
-    def __init__(self, login: str, password: str, cache_path: str | None = None, **kw):
+    def __init__(self, login: str, password: str, **kw):
         super().__init__(**kw)
         if not (login and password):
             raise ProviderError("DATAFORSEO_LOGIN / PASSWORD tanımlı değil")
+        if self._default_client:
+            self.client = httpx.Client(timeout=SLOW_TIMEOUT)
         self.auth = (login, password)
-        self.cache_path = cache_path
-        self._ids: dict[str, str | None] = {}
-        if cache_path:
-            import json
-            import os
-
-            if os.path.exists(cache_path):
-                with open(cache_path, encoding="utf-8") as f:
-                    self._ids = json.load(f)
-
-    def _save(self) -> None:
-        if not self.cache_path:
-            return
-        import json
-        import os
-
-        os.makedirs(os.path.dirname(self.cache_path) or ".", exist_ok=True)
-        with open(self.cache_path, "w", encoding="utf-8") as f:
-            json.dump(self._ids, f, ensure_ascii=False, indent=1)
 
     def _post(self, path: str, endpoint: str, task: dict) -> dict:
         data = self._request("POST", f"{self.BASE}/{path}", endpoint, auth=self.auth, json=[task])
@@ -290,18 +131,94 @@ class DataForSeoClient(_Base):
             raise ProviderError(f"dataforseo {endpoint}: {msg}")
         return (tasks[0].get("result") or [{}])[0] or {}
 
-    def find_hotel(self, info: HotelInfo, check_in: date) -> str | None:
-        """Ad benzerliği ≥0,8 ya da (≥0,5 ve 400 m içinde) olan ilk Google sonucu."""
-        import difflib
 
+class DataForSeoClient(_DataForSeo):
+    """Google Hotels: tek fiyat kaynağı. Kalan oda sayısı vermez.
+
+    - list_hotels: ilçe başına tek arama, haftada bir (liste önbellekten okunur).
+    - get_rates: otelin fiyat takvimi (tek istek, ~2 ay, gecelik en düşük fiyat). Takvim aralığında olup fiyatı
+      olmayan gece fiyatsız (None) satır olarak döner: pazar sıkışıklığı bundan hesaplanır."""
+
+    name = "google_hotels"
+    WORKERS = 10
+    LISTING_TTL_DAYS = 7
+
+    def __init__(self, login: str, password: str, cache_path: str | None = None,
+                 cities: dict[str, list[str]] | None = None, max_per_city: int = 40, horizon_days: int = 60, **kw):
+        super().__init__(login, password, **kw)
+        self.cache_path = cache_path
+        self.cities = cities  # boşsa il başına varsayılan ilçeler (regions.scan_cities)
+        self.extra_cities: dict[str, list[str]] = {}
+        self.max_per_city = max_per_city
+        self.horizon_days = horizon_days
+        self._ids: dict[str, str | None] = _load_json(cache_path)
+        self.listing_path = cache_path.replace(".json", "_liste.json") if cache_path else None
+        self._listings: dict[str, dict] = _load_json(self.listing_path)
+        self._cal: dict[str, dict[date, float]] = {}
+
+    def add_city(self, province: str, city: str | None) -> None:
+        """Varsayılan listede olmayan ilçeyi (abonenin ilçesi) taramaya ekler; elle verilen harita değiştirilmez."""
+        if not self.cities and city and city not in scan_cities(province) + self.extra_cities.get(province, []):
+            self.extra_cities.setdefault(province, []).append(city)
+
+    def _search(self, keyword: str, check_in: date, depth: int) -> list[dict]:
+        res = self._post("business_data/google/hotel_searches/live", "hotel_searches", {
+            "keyword": keyword, "location_code": 2792, "language_code": "en",
+            "check_in": check_in.isoformat(), "check_out": (check_in + timedelta(days=1)).isoformat(),
+            "currency": "EUR", "adults": 2, "depth": depth})
+        return res.get("items") or []
+
+    def _listing(self, province: str, city: str) -> tuple[list[dict], bool]:
+        """(oteller, bugün mü çekildi). Otel listesi günden güne değişmez; haftalık yenileme maliyeti düşürür."""
+        key, today = f"{province}/{city}", date.today()
+        hit = self._listings.get(key)
+        if hit and hit.get("depth") == self.max_per_city and (today - date.fromisoformat(hit["at"])).days < self.LISTING_TTL_DAYS:
+            return hit["items"], False
+        night = today + timedelta(days=14)
+        items = []
+        for it in self._search(f"hotels in {city}", night, self.max_per_city):
+            gid, title = it.get("hotel_identifier"), str(it.get("title") or "").strip()
+            if not gid or not title:
+                continue
+            loc = it.get("location") or {}
+            try:
+                stars = int(float(it.get("stars") or 0)) or None
+            except (TypeError, ValueError):
+                stars = None
+            items.append({"id": gid, "title": title, "lat": loc.get("latitude"), "lng": loc.get("longitude"), "stars": stars,
+                          "price": (it.get("prices") or {}).get("price") or None, "night": night.isoformat()})
+        self._listings[key] = {"at": today.isoformat(), "depth": self.max_per_city, "items": items}
+        _save_json(self.listing_path, self._listings)
+        return items, True
+
+    def list_hotels(self, province: str) -> list[HotelInfo]:
+        cities = (self.cities.get(province, []) if self.cities
+                  else scan_cities(province) + self.extra_cities.get(province, []))
+        out: dict[str, HotelInfo] = {}
+        failed: list[ProviderError] = []
+        for city in cities:
+            try:
+                items, fresh = self._listing(province, city)
+            except ProviderError as exc:
+                failed.append(exc)
+                continue
+            for it in items:
+                out.setdefault(it["id"], HotelInfo(
+                    source_id=f"{ID_PREFIX}{it['id']}", name=it["title"], province=province, district=city,
+                    lat=it["lat"], lng=it["lng"], star_rating=it["stars"], hint_price=it["price"] if fresh else None,
+                    hint_date=date.fromisoformat(it["night"]) if fresh and it["price"] else None))
+        if failed and len(failed) == len(cities):
+            raise failed[0]
+        return list(out.values())
+
+    def find_hotel(self, info: HotelInfo, check_in: date) -> str | None:
+        """Ad benzerliği ≥0,8 ya da (≥0,5 ve 400 m içinde) olan en benzer Google sonucu."""
+        if info.source_id.startswith(ID_PREFIX):
+            return info.source_id[len(ID_PREFIX):]
         if info.source_id in self._ids:
             return self._ids[info.source_id]
-        res = self._post("hotel_searches/live", "hotel_searches", {
-            "keyword": f"{info.name} {info.district or info.province}", "location_code": 2792, "language_code": "en",
-            "check_in": check_in.isoformat(), "check_out": (check_in + timedelta(days=1)).isoformat(),
-            "currency": "EUR", "adults": 2, "depth": 18})
         best, best_score = None, 0.0
-        for it in res.get("items") or []:
+        for it in self._search(f"{info.name} {info.district or info.province}", check_in, 18):
             sim = difflib.SequenceMatcher(None, _norm_name(info.name), _norm_name(it.get("title") or "")).ratio()
             loc = it.get("location") or {}
             near = False
@@ -312,17 +229,18 @@ class DataForSeoClient(_Base):
             if (sim >= 0.8 or (sim >= 0.5 and near)) and sim > best_score:
                 best, best_score = it.get("hotel_identifier"), sim
         self._ids[info.source_id] = best
-        self._save()
+        _save_json(self.cache_path, self._ids)
         return best
 
     def calendar(self, gid: str, start: date, days: int) -> dict[date, float]:
-        rng = "month" if days <= 58 else "three_months"
-        res = self._post("hotel_info/live/advanced", "hotel_info", {
+        rng = "month" if days <= 31 else "three_months"
+        start = max(start, date.today() + timedelta(days=1))  # "bugünden önce olamaz" (Google saati)
+        res = self._post("business_data/google/hotel_info/live/advanced", "hotel_info", {
             "hotel_identifier": gid, "location_code": 2792, "language_code": "en",
             "check_in": start.isoformat(), "check_out": (start + timedelta(days=1)).isoformat(),
             "currency": "EUR", "adults": 2, "load_prices_by_dates": True, "prices_date_range": rng})
         out: dict[date, float] = {}
-        for row in (res.get("prices") or {}).get("prices_by_dates") or []:
+        for row in (res.get("prices") or {}).get("prices_by_dates") or res.get("prices_by_dates") or []:
             try:
                 if str(row.get("currency") or "EUR").upper() == "EUR" and row.get("price"):
                     out[date.fromisoformat(str(row["check_in_date"])[:10])] = float(row["price"])
@@ -330,124 +248,191 @@ class DataForSeoClient(_Base):
                 continue
         return out
 
+    def _load(self, hotel: HotelInfo | str, start: date) -> None:
+        sid = hotel if isinstance(hotel, str) else hotel.source_id
+        if sid in self._cal:
+            return
+        cal: dict[date, float] = {}
+        try:
+            if isinstance(hotel, HotelInfo):
+                gid = self.find_hotel(hotel, start + timedelta(days=7))
+            else:
+                gid = sid[len(ID_PREFIX):] if sid.startswith(ID_PREFIX) else self._ids.get(sid)
+            if gid:
+                cal = self.calendar(gid, start, self.horizon_days)
+        except ProviderError:
+            pass  # bir otelin verisi alınamazsa diğerleri etkilenmez
+        self._cal[sid] = cal
 
-class LiteApiWithGoogleRates:
-    """LiteAPI birincil (oda tipi, vergiler dahil fiyat, kalan oda); LiteAPI'de o gece teklifi olmayan otel için
-    Google'ın en düşük fiyatı kullanılır.
-
-    Google en düşük fiyatı, LiteAPI fiyatından sistematik olarak düşüktür (vergisiz/üye fiyatları). Doğrudan karışırsa
-    motor yanlış "indir" der. Bu yüzden iki kaynakta da fiyatı olan otel-gecelerinden medyan oran (LiteAPI / Google)
-    hesaplanır ve Google fiyatı bu oranla düzeltilir. En az 3 eşleşen gözlem yoksa Google fiyatı KULLANILMAZ."""
-
-    MIN_PAIRS = 3
-
-    def __init__(self, lite: LiteApiHotelClient, google: DataForSeoClient, horizon_days: int = 60):
-        self.lite, self.google = lite, google
-        self.name = "liteapi+google"
-        self.horizon_days = horizon_days
-        self._infos: dict[str, HotelInfo] = {}
-        self._cal: dict[str, dict[date, float]] = {}
-        self._cal_loaded = False
-        self.ratio: float | None = None
-
-    def add_city(self, province: str, city: str | None) -> None:
-        self.lite.add_city(province, city)
-
-    def list_hotels(self, province: str) -> list[HotelInfo]:
-        infos = self.lite.list_hotels(province)
-        for i in infos:
-            self._infos[i.source_id] = i
-        return infos
-
-    def _load_calendars(self, start: date) -> None:
-        self._cal_loaded = True
-        for sid, info in self._infos.items():
-            try:
-                gid = self.google.find_hotel(info, start + timedelta(days=7))
-                if gid:
-                    self._cal[sid] = self.google.calendar(gid, start, self.horizon_days)
-            except ProviderError:
-                continue  # bir otelin Google verisi alınamazsa diğerleri etkilenmez
-
-    def _ratio(self) -> float | None:
-        pairs = []
-        for d, day in self.lite._cache.items():
-            for hid, items in day.items():
-                g = self._cal.get(f"liteapi-{hid}", {}).get(d)
-                prices = [i.price for i in items if i.price]
-                if g and prices:
-                    pairs.append(min(prices) / g)
-        if len(pairs) < self.MIN_PAIRS:
-            return None
-        pairs.sort()
-        return pairs[len(pairs) // 2]
+    def prefetch(self, hotels: list[HotelInfo | str], observed: date) -> None:
+        """Takvimleri paralel çeker (25 otel birkaç on saniyede)."""
+        with ThreadPoolExecutor(max_workers=self.WORKERS) as pool:
+            list(pool.map(lambda h: self._load(h, observed), hotels))
 
     def get_rates(self, hotel: HotelInfo | str, stay_date: date, observed: date) -> list[RateItem]:
-        items = self.lite.get_rates(hotel, stay_date, observed)
-        if items:
-            return items
-        sid = hotel if isinstance(hotel, str) else hotel.source_id
-        if not self._cal_loaded:
-            self._load_calendars(observed)
-        g = self._cal.get(sid, {}).get(stay_date)
-        self.ratio = self._ratio()
-        if not g or self.ratio is None:
+        self._load(hotel, observed)
+        cal = self._cal.get(hotel if isinstance(hotel, str) else hotel.source_id) or {}
+        if not cal or not (min(cal) <= stay_date <= max(cal)):
             return []
-        return [RateItem(GOOGLE_ROOM_NAME, round(g * self.ratio, 2), "EUR", None)]
+        price = cal.get(stay_date)
+        return [RateItem(GOOGLE_ROOM_NAME, round(price, 2) if price else None, "EUR", None)]
 
 
-# --------------------------------------------------------------------------- Travelpayouts (uçuş)
-class TravelpayoutsClient(_Base):
-    """Uçuş talebi vekili: kaynak pazarlardan bölge havalimanlarına günlük en ucuz bilet fiyatı (Aviasales önbelleği).
+# --------------------------------------------------------------------------- DataForSEO (Google Trends)
+def yearly_score(weeks: list[float]) -> float | None:
+    """Son dört tam haftanın arama ilgisi, önceki iki yılın AYNI haftalarına göre. Fark yok = 50, +%20 = 60; 5..95.
 
-    Bir rotada bir günün bileti, o rotanın ufuktaki medyanından ne kadar pahalıysa talep o kadar yüksek kabul edilir.
-    Skor = 50 + 100 × (ortalama fiyat oranı − 1), 5–95 arasında. En az 2 rotada veri yoksa nötr (50).
-    Arama sayısı değildir; fiyat, talebin dolaylı göstergesidir."""
+    Mevsim böylece sadeleşir: aralıkta Bodrum aramalarının azalması düşük talep değil, her yılki düzendir."""
+    if len(weeks) < 57:
+        return None
+    now = sum(weeks[-5:-1]) / 4  # son hafta henüz bitmemiş olabilir
+    past = [sum(weeks[-5 - 52 * y:-1 - 52 * y]) / 4 for y in (1, 2) if len(weeks) >= 5 + 52 * y]
+    base = sum(past) / len(past)
+    if base < 2:  # çok az aranan terimde oran anlamsızdır
+        return None
+    return round(max(5.0, min(95.0, 50 + 50 * (now / base - 1))), 1)
 
-    provider_key = "travelpayouts"
-    name = "travelpayouts"
-    URL = "https://api.travelpayouts.com/v2/prices/month-matrix"
-    ROUTES = {
-        "Muğla": [("IST", "BJV"), ("IST", "DLM"), ("LON", "DLM"), ("LON", "BJV"), ("MOW", "BJV"), ("BER", "DLM")],
-        "Antalya": [("IST", "AYT"), ("LON", "AYT"), ("BER", "AYT"), ("MOW", "AYT"), ("AMS", "AYT")],
-    }
-    MIN_ROUTES = 2
 
-    def __init__(self, token: str, **kw):
+class GoogleTrendsClient(_DataForSeo):
+    """Bölgesel arama ilgisi: kaynak pazarlardan "<il> hotel" aramaları, geçen yılların aynı haftalarına göre. Haftada bir çekilir."""
+
+    name = "google_trends"
+    # (ülke kodu, dil, arama terimi)
+    MARKETS = ((2792, "tr", "{p} otel"), (2276, "de", "{p} hotel"), (2826, "en", "{p} hotel"),
+               (2616, "pl", "{p} hotel"), (2528, "nl", "{p} hotel"))
+    TTL_DAYS = 7
+    # Yurt dışından aranan ad il adından farklı olan yerler; diğerlerinde il adı
+    DESTINATIONS = {"Muğla": "Bodrum", "Nevşehir": "Cappadocia", "Aydın": "Kusadasi", "Denizli": "Pamukkale"}
+
+    def __init__(self, login: str, password: str, cache_path: str | None = None, **kw):
+        super().__init__(login, password, **kw)
+        self.cache_path = cache_path
+        self._cache: dict = _load_json(cache_path)
+
+    def search_index(self, province: str) -> float | None:
+        hit = self._cache.get(province)
+        if hit and (date.today() - date.fromisoformat(hit["at"])).days < self.TTL_DAYS:
+            return hit["score"]
+        scores = []
+        for loc, lang, term in self.MARKETS:
+            try:
+                res = self._post("keywords_data/google_trends/explore/live", "google_trends", {
+                    "keywords": [term.format(p=self.DESTINATIONS.get(province, province))], "location_code": loc, "language_code": lang,
+                    "time_range": "past_5_years"})
+            except ProviderError:
+                continue
+            graph = next((i for i in res.get("items") or [] if i.get("type") == "google_trends_graph"), {})
+            values = [float(d["values"][0]) for d in graph.get("data") or []
+                      if not d.get("missing_data") and d.get("values") and d["values"][0] is not None]
+            s = yearly_score(values)
+            if s is not None:
+                scores.append(s)
+        score = round(sum(scores) / len(scores), 1) if scores else None
+        if score is not None:
+            self._cache[province] = {"at": date.today().isoformat(), "score": score}
+            _save_json(self.cache_path, self._cache)
+        return score
+
+
+# --------------------------------------------------------------------------- SerpApi (Google Flights)
+AIRPORTS = {"LON": "LHR,LGW,STN", "MOW": "SVO,VKO,DME", "PAR": "CDG,ORY", "IST": "IST,SAW", "ANK": "ESB", "IZM": "ADB"}
+
+
+class SerpApiFlightsClient(_Base):
+    """Uçuş fiyat baskısı: ilin ana rotasında 2/4/6/8 hafta sonrasının en ucuz bileti, o rotanın olağan aralığına göre.
+
+    Skor = 50 + 100 × (en düşük / olağan orta − 1), 5..95. Haftada bir; aylık istek tavanı aşılmaz."""
+
+    provider_key = "serpapi"
+    name = "serpapi"
+    URL = "https://serpapi.com/search"
+    SAMPLE_DAYS = (14, 28, 42, 56)
+    NEAR_DAYS = 7
+    TTL_DAYS = 7
+
+    def __init__(self, api_key: str, cache_path: str | None = None, monthly_limit: int = 240, **kw):
         super().__init__(**kw)
-        if not token:
-            raise ProviderError("TRAVELPAYOUTS_TOKEN tanımlı değil")
-        self.headers = {"x-access-token": token, "Accept-Encoding": "gzip, deflate"}
+        if not api_key:
+            raise ProviderError("SERPAPI_KEY tanımlı değil")
+        if self._default_client:
+            self.client = httpx.Client(timeout=SLOW_TIMEOUT)
+        self.api_key = api_key
+        self.cache_path = cache_path
+        self.monthly_limit = monthly_limit
+        self._cache: dict = _load_json(cache_path)
 
-    def flight_search_index(self, province: str, dates: list[date]) -> dict[date, float]:
-        if not dates:
+    def _budget_left(self) -> bool:
+        return self._cache.get("used", {}).get(date.today().strftime("%Y-%m"), 0) < self.monthly_limit
+
+    def _sample(self, origin: str, dest: str, day: date) -> float | None:
+        month = date.today().strftime("%Y-%m")
+        used = self._cache.setdefault("used", {})
+        used[month] = used.get(month, 0) + 1
+        data = self._request("GET", self.URL, "google_flights", params={
+            "engine": "google_flights", "api_key": self.api_key, "type": 2,
+            "departure_id": AIRPORTS.get(origin, origin), "arrival_id": AIRPORTS.get(dest, dest),
+            "outbound_date": day.isoformat(), "currency": "EUR"})
+        info = data.get("price_insights") or {}
+        low, rng = info.get("lowest_price"), info.get("typical_price_range") or []
+        if not low or len(rng) != 2 or sum(rng) <= 0:
+            return None
+        return round(max(5.0, min(95.0, 50 + 100 * (float(low) / (sum(rng) / 2) - 1))), 1)
+
+    def _samples(self, province: str) -> dict[date, float]:
+        hit = self._cache.get(province)
+        if hit and (date.today() - date.fromisoformat(hit["at"])).days < self.TTL_DAYS:
+            return {date.fromisoformat(d): v for d, v in hit["samples"].items()}
+        routes = flight_routes(province)
+        if not routes or not self._budget_left():
             return {}
-        months = sorted({d.replace(day=1) for d in dates})
-        ratios: dict[date, list[float]] = {}
-        for origin, dest in self.ROUTES.get(province) or flight_routes(province):
-            fares: dict[date, float] = {}
-            for m in months:
-                data = self._request("GET", self.URL, "month-matrix", headers=self.headers, params={
-                    "origin": origin, "destination": dest, "month": m.isoformat(), "currency": "eur",
-                    "show_to_affiliates": "true"})
-                for row in data.get("data") or []:
-                    try:
-                        fares[date.fromisoformat(str(row["depart_date"])[:10])] = float(row["value"])
-                    except (KeyError, TypeError, ValueError):
-                        continue
-            if len(fares) < 5:
-                continue  # seyrek rota: oran güvenilmez
-            med = sorted(fares.values())[len(fares) // 2]
-            for d, v in fares.items():
-                if med > 0:
-                    ratios.setdefault(d, []).append(v / med)
-        out = {}
-        for d in dates:
-            r = ratios.get(d) or []
-            out[d] = round(max(5.0, min(95.0, 50 + 100 * (sum(r) / len(r) - 1))), 1) if len(r) >= self.MIN_ROUTES else 50.0
+        origin, dest = routes[0]
+        out: dict[date, float] = {}
+        ok = False
+        for ahead in self.SAMPLE_DAYS:
+            if not self._budget_left():
+                break
+            day = date.today() + timedelta(days=ahead)
+            try:
+                score = self._sample(origin, dest, day)
+                ok = True
+            except ProviderError:
+                continue
+            if score is not None:
+                out[day] = score
+        if ok:
+            self._cache[province] = {"at": date.today().isoformat(),
+                                     "samples": {d.isoformat(): v for d, v in out.items()}}
+        _save_json(self.cache_path, self._cache)
         return out
 
-    def events(self, province: str, start: date, end: date) -> list[EventInfo]:  # pragma: no cover
+    def flight_index(self, province: str, dates: list[date]) -> dict[date, float]:
+        samples = self._samples(province)
+        out = {}
+        for d in dates:
+            near = min(samples, key=lambda s: abs((s - d).days), default=None)
+            if near is not None and abs((near - d).days) <= self.NEAR_DAYS:
+                out[d] = samples[near]
+        return out
+
+
+class LiveDemand:
+    """Arama ilgisi (Trends) + uçuş fiyat baskısı (SerpApi). İkisi de yoksa nötr (50)."""
+
+    name = "live_demand"
+
+    def __init__(self, trends: GoogleTrendsClient | None = None, flights: SerpApiFlightsClient | None = None):
+        self.trends, self.flights = trends, flights
+
+    def flight_search_index(self, province: str, dates: list[date]) -> dict[date, float]:
+        search = self.trends.search_index(province) if self.trends else None
+        fares = self.flights.flight_index(province, dates) if self.flights else {}
+        out = {}
+        for d in dates:
+            parts = [v for v in (search, fares.get(d)) if v is not None]
+            out[d] = round(sum(parts) / len(parts), 1) if parts else 50.0
+        return out
+
+    def events(self, province: str, start: date, end: date) -> list[EventInfo]:
         return []
 
 
@@ -556,15 +541,15 @@ class EcbFxClient(_Base):
 
 # --------------------------------------------------------------------------- canlı modda eksik bileşenler
 class MissingRates:
-    """Canlı modda LiteAPI anahtarı yoksa sahte veri üretmek yerine açık hata verir."""
+    """Canlı modda DataForSEO hesabı yoksa sahte veri üretmek yerine açık hata verir."""
 
     name = "missing"
 
     def list_hotels(self, province):
-        raise ProviderError("LITEAPI_KEY tanımlı değil: canlı modda otel fiyat verisi çekilemez.")
+        raise ProviderError("DATAFORSEO_LOGIN / PASSWORD tanımlı değil: canlı modda otel fiyat verisi çekilemez.")
 
     def get_rates(self, hotel, stay_date, observed):
-        raise ProviderError("LITEAPI_KEY tanımlı değil: canlı modda otel fiyat verisi çekilemez.")
+        raise ProviderError("DATAFORSEO_LOGIN / PASSWORD tanımlı değil: canlı modda otel fiyat verisi çekilemez.")
 
 
 class NeutralDemand:

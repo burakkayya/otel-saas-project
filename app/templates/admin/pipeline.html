@@ -9,20 +9,20 @@
 {% if running %}<div class="alert info">{{ ui.icon('refresh') }}<span>{{ running|length }} iş çalışıyor. Durum birkaç saniyede bir kendiliğinden güncellenir.</span></div>{% endif %}
 <div class="panel"><ul class="list rows">
   {% for name, (label, fn) in jobs.items() %}{% set l = last.get(name) %}
-  <li><div class="grow"><h2 class="h3">{{ label }}</h2><span class="small ink-2">{% if l %}{{ l.started_at|ago }}{% else %}Henüz çalışmadı{% endif %}, plan: {{ schedule.get(name, 'elle') }}</span></div>
+  <li class="report"><div class="grow"><h2 class="h3">{{ label }}</h2><span class="small ink-2">{% if l %}{{ l.started_at|ago }}{% else %}Henüz çalışmadı{% endif %}, plan: {{ schedule.get(name, 'elle') }}</span></div>
     {% if l %}{{ ui.status_badge(l.status) }}{% else %}<span class="badge">Hiç çalışmadı</span>{% endif %}
     <form method="post" action="/admin/veri-hatti/calistir" class="inline">{{ ui.csrf() }}<input type="hidden" name="job" value="{{ name }}"><button class="btn sm {{ 'primary' if name == 'daily_pipeline' }}" type="submit" aria-label="{{ label }}, şimdi çalıştır">{{ ui.icon('play') }}Çalıştır</button></form></li>
   {% endfor %}
 </ul></div>
 <div class="more-group">
 {% call ui.more("Çalışma geçmişi", "Son " ~ (runs|length) ~ " çalışma", open=filt, id="gecmis", flush=True) %}
-  <div class="toolbar" style="padding:0 24px 12px"><form method="get"><select name="is" class="input-sm" data-autosubmit aria-label="İş"><option value="">Tüm işler</option>{% for n in jobs %}<option value="{{ n }}" {{ 'selected' if filt == n }}>{{ job_label[n] }}</option>{% endfor %}<option value="seed_demo" {{ 'selected' if filt == 'seed_demo' }}>Demo veri kurulumu</option></select></form></div>
+  <div class="toolbar pad"><form method="get"><select name="is" class="input-sm" data-autosubmit aria-label="İş"><option value="">Tüm işler</option>{% for n in jobs %}<option value="{{ n }}" {{ 'selected' if filt == n }}>{{ job_label[n] }}</option>{% endfor %}<option value="seed_demo" {{ 'selected' if filt == 'seed_demo' }}>Demo veri kurulumu</option></select></form></div>
   <div class="table-wrap"><table class="data">
     <thead><tr><th>İş</th><th>Tetikleyen</th><th>Başlangıç</th><th class="num">Süre</th><th class="num">Kayıt</th><th>Durum</th><th>Mesaj</th></tr></thead>
     <tbody>{% for r in runs %}
-      <tr><td>{{ job_label.get(r.job_name, r.job_name) }}</td><td>{{ {'schedule':'Zamanlayıcı','manual':'Elle','seed':'Kurulum'}.get(r.trigger, r.trigger) }}</td><td>{{ r.started_at|dt('datetime') }}</td>
+      <tr><td>{{ job_label.get(r.job_name, r.job_name) }}</td><td>{{ {'schedule':'Zamanlayıcı','manual':'Elle','seed':'Kurulum'}.get(r.trigger, r.trigger) }}</td><td class="nowrap">{{ r.started_at|dt('datetime') }}</td>
         <td class="num">{{ ((r.finished_at - r.started_at).total_seconds())|num(1) ~ ' sn' if r.finished_at else '—' }}</td><td class="num">{{ r.records|num }}</td><td>{{ ui.status_badge(r.status) }}</td>
-        <td class="small ink-2">{% if r.status == 'failed' %}<details><summary>{{ (r.message or '')|truncate(60) }}</summary><pre class="mono" style="white-space:pre-wrap;max-width:60ch">{{ r.message }}</pre></details>{% else %}{{ r.message }}{% endif %}</td></tr>
+        <td class="small ink-2 cell-note">{% if r.status == 'failed' %}<details><summary>{{ (r.message or '')|truncate(60) }}</summary><pre class="mono" style="white-space:pre-wrap;max-width:60ch">{{ r.message }}</pre></details>{% else %}{{ r.message }}{% endif %}</td></tr>
     {% else %}<tr><td colspan="7">{{ ui.empty("Henüz çalışma yok", "Yukarıdan 'Günlük veri hattı' işini çalıştırarak ilk kaydı oluşturun.") }}</td></tr>{% endfor %}</tbody></table></div>
 {% endcall %}
 </div>

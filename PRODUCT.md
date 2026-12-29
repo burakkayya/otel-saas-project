@@ -26,9 +26,9 @@ Ana iş: **"Bu gecenin fiyatı ne olmalı ve neden?"** sorusuna her sabah tek ba
 
 Otelin hiçbir iç sistemine (PMS, kanal yöneticisi) bağlanmadan ve otelden manuel veri istemeden, halka açık fiyat ve
 envanter verisiyle her oda tipi ve konaklama tarihi için **önerilen fiyat, taban, tavan ve gerekçe** üretmek. Fiyatı
-otel kendi sisteminde uygular; ürün uygulanıp uygulanmadığını (uyum) ve kontrol grubuna göre tahmini etkiyi ölçer.
+otel kendi sisteminde uygular; ürün uygulanıp uygulanmadığını (uyum) ve otelin kendi karşılaştırma gecelerine göre tahmini etkiyi ölçer.
 
-Başarı: otelin öneriyi anlaması, güvenmesi ve uygulaması; backtest ve kontrol grubu ölçümünün dürüstçe raporlanması.
+Başarı: otelin öneriyi anlaması, güvenmesi ve uygulaması; backtest ve etki ölçümünün dürüstçe raporlanması.
 
 ## Positioning
 

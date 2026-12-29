@@ -13,7 +13,7 @@
       </tbody></table></div></div></div>
 <div class="more-group">
 {% call ui.more("Senaryoyu değiştir", "Abone, rakip ve tarama sayısı") %}
-  <form class="filters" method="get">
+  <form class="filters even" method="get">
         <div class="field"><label for="c-abone">Abone sayısı</label><input id="c-abone" type="number" name="abone" min="1" value="{{ inp.subscribers }}"></div>
         <div class="field"><label for="c-rakip">Rakip seti</label><input id="c-rakip" type="number" name="rakip" min="1" max="20" value="{{ inp.compset_size }}"></div>
         <div class="field"><label for="c-ufuk">Ufuk (gün)</label><input id="c-ufuk" type="number" name="ufuk" min="7" value="{{ inp.horizon_days }}"></div>
@@ -29,15 +29,15 @@
 {% endcall %}
 {% call ui.more("Ölçülen istekler", (usage.errors ~ " hatalı istek") if usage.errors else "Hatalı istek yok") %}
   <p>{{ usage.start|dt }} sonrası, sağlayıcı bazında.</p>
-  {% set provs = usage.by_provider.keys()|list %}{% set vals = usage.by_provider.values()|list %}
+  {% set provs = [] %}{% for k in usage.by_provider %}{% set _ = provs.append(provider_labels.get(k, k)) %}{% endfor %}{% set vals = usage.by_provider.values()|list %}
         {{ ui.chart("bar", {"labels": provs, "unit": "score", "horizontal": true, "series": [{"label": "İstek", "data": vals, "color": "series-1"}]}, "usage-bar", "short", "Ölçülen istekler") }}
 {% endcall %}
 {% call ui.more("Sağlayıcı fiyatları", providers|length ~ " sağlayıcı", flush=True) %}
   <div class="table-wrap"><table class="data">
     <thead><tr><th>Sağlayıcı</th><th>Birim (€)</th><th>Aylık sabit (€)</th><th>Dahil istek</th><th>Not</th><th>Aktif</th><th></th></tr></thead>
     <tbody>{% for p in providers %}{% set fid = "pc-" ~ p.provider %}<tr>
-      <td><b>{{ p.label }}</b></td><td><input form="{{ fid }}" class="input-sm" name="unit_cost_eur" value="{{ p.unit_cost_eur|float }}" style="width:90px!important" aria-label="Birim"></td>
-      <td><input form="{{ fid }}" class="input-sm" name="monthly_fee_eur" value="{{ p.monthly_fee_eur|float }}" style="width:80px!important" aria-label="Sabit"></td>
+      <td><b>{{ p.label }}</b></td><td><input form="{{ fid }}" class="input-sm" name="unit_cost_eur" inputmode="decimal" value="{{ p.unit_cost_eur|inp }}" style="width:90px!important" aria-label="Birim"></td>
+      <td><input form="{{ fid }}" class="input-sm" name="monthly_fee_eur" inputmode="decimal" value="{{ p.monthly_fee_eur|inp }}" style="width:80px!important" aria-label="Sabit"></td>
       <td><input form="{{ fid }}" class="input-sm" name="included_requests" value="{{ p.included_requests }}" style="width:90px!important" aria-label="Dahil"></td>
       <td><input form="{{ fid }}" class="input-sm" name="notes" value="{{ p.notes or '' }}" style="width:260px!important" aria-label="Not"></td>
       <td><input form="{{ fid }}" type="checkbox" name="enabled" value="1" {{ 'checked' if p.enabled }} aria-label="Aktif"></td>

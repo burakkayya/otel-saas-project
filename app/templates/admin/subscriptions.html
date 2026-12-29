@@ -8,7 +8,7 @@
 <div class="panel"><div class="panel-body flush"><div class="table-wrap"><table class="data">
   <thead><tr><th>Otel</th><th>Başlangıç</th><th>Yenileme</th><th class="num">Ücret</th><th>Durum</th><th>Değiştir</th></tr></thead>
   <tbody>{% for s in subs %}
-    <tr><td><a href="/admin/oteller/{{ s.hotel.id }}">{{ s.hotel.name }}</a></td><td>{{ s.started_at|dt }}</td><td>{{ s.renews_at|dt }}</td>
+    <tr><td><a href="/admin/oteller/{{ s.hotel.id }}">{{ s.hotel.name }}</a></td><td class="nowrap">{{ s.started_at|dt }}</td><td class="nowrap">{{ s.renews_at|dt }}</td>
       <td class="num">{{ s.plan.monthly_price_eur|eur }}</td><td>{{ ui.status_badge(s.status) }}</td>
       <td><form method="post" action="/admin/aboneler/{{ s.id }}" class="row" style="gap:6px;flex-wrap:nowrap" data-confirm="{{ s.hotel.name }} aboneliği güncellensin mi? Durum 'İptal' olursa otel abone sayılmaz ve yeniden kontrol grubu havuzuna döner.">{{ ui.csrf() }}
         <select name="plan_id" class="input-sm" aria-label="Paket">{% for p in plans %}<option value="{{ p.id }}" {{ 'selected' if p.id == s.plan_id }}>{{ p.name }}</option>{% endfor %}</select>

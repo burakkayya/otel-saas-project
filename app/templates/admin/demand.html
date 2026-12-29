@@ -7,7 +7,7 @@
 {% set ds = dm.keys()|sort|list %}{% set dscore = [] %}{% set dflight = [] %}
 {% for d in ds %}{% set _ = dscore.append(dm[d].demand_score|float) %}{% set _ = dflight.append(dm[d].flight_score|float) %}{% endfor %}
 <div class="panel"><div class="panel-head"><h2>Etkinlikler</h2></div><div class="panel-body flush"><div class="table-wrap"><table class="data"><thead><tr><th>Etkinlik</th><th>Tarih</th><th>Kategori</th><th class="num">Etki</th><th>Kaynak</th><th></th></tr></thead><tbody>
-      {% for e in events %}<tr><td><b>{{ e.name }}</b><div class="small muted">{{ e.district or 'Tüm il' }}</div></td><td class="small">{{ e.start_date|dt }} – {{ e.end_date|dt }}</td><td>{{ EVENT_CATEGORY_LABELS.get(e.category, e.category) }}</td><td class="num">{{ e.impact }}</td><td>{{ e.source }}</td>
+      {% for e in events %}<tr><td><b>{{ e.name }}</b><div class="small muted">{{ e.district or 'Tüm il' }}</div></td><td class="small nowrap">{{ e.start_date|dt }} – {{ e.end_date|dt }}</td><td>{{ EVENT_CATEGORY_LABELS.get(e.category, e.category) }}</td><td class="num">{{ e.impact }}</td><td>{{ e.source }}</td>
         <td class="num"><form method="post" action="/admin/talep/etkinlik/{{ e.id }}/sil" class="inline" data-confirm="{{ e.name }} silinsin mi?">{{ ui.csrf() }}<button class="btn sm ghost" type="submit" aria-label="Sil">{{ ui.icon('trash') }}</button></form></td></tr>
       {% else %}<tr><td colspan="6" class="muted">Etkinlik yok.</td></tr>{% endfor %}</tbody></table></div></div></div>
 <div class="more-group">

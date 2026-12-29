@@ -87,8 +87,8 @@ def test_inventory_event_classification():
 def test_unit_economics_scaling():
     small = estimate_monthly_requests(EconomicsInput(subscribers=10))
     big = estimate_monthly_requests(EconomicsInput(subscribers=100))
-    assert big["dataforseo"] > small["dataforseo"] * 9
-    assert big["liteapi"] > small["liteapi"]  # 40'lık parçalar: doğrusal değil
+    assert big["dataforseo"] > small["dataforseo"] * 4  # ilçe aramaları ve Trends abone sayısına bağlı değil
+    assert big["serpapi"] == small["serpapi"]  # uçuş sorgusu abone sayısına bağlı değil
     assert "rapidapi" not in small and "amadeus" not in small and "fixer" not in small
 
 
@@ -122,14 +122,10 @@ def test_usage_tracker_counts_demo_calls():
     prov = _Counting(DemoProvider(scale=0.2), tracker)
     prov.list_hotels("Antalya")
     prov.rates(date(2026, 1, 1))
-    assert tracker.counts[("liteapi", "data/hotels")][0] == 1
+    assert tracker.counts[("dataforseo", "hotel_searches")][0] == 1
     assert tracker.counts[("ecb", "daily")][0] == 1
 
 
-def test_unit_economics_uses_liteapi_when_key_present(monkeypatch):
-    from app.config import settings
-
-    monkeypatch.setattr(settings, "liteapi_key", "sand_x")
-    r = estimate_monthly_requests(EconomicsInput(subscribers=10, horizon_days=60))
-    # 10 abone × 6 otel × %70 = 42 otel -> tarih başına 2 parça × (1 fiyat + ~2 merdiven); + ilçe listeleri
-    assert r["liteapi"] == 60 * 30 * 2 * 3 + 2 * 8 * 30
+def test_unit_economics_serpapi_stays_within_free_plan():
+    assert estimate_monthly_requests(EconomicsInput(provinces=2))["serpapi"] == 34
+    assert estimate_monthly_requests(EconomicsInput(provinces=81))["serpapi"] == 240

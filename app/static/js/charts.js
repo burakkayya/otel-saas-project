@@ -14,6 +14,7 @@
     return "rgba(" + ((n >> 16) & 255) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + a + ")";
   }
   var nf0 = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 });
+  var nf2 = new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   var nf1 = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 });
   var MONTHS = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
   var DAYS = ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"];
@@ -21,11 +22,11 @@
   function fmt(v, unit) {
     if (v === null || v === undefined || isNaN(v)) return "—";
     // Türkçe biçim: işaret başta ve gerçek eksi (U+2212) — sunucu süzgeçleriyle aynı (−€18, −%5)
-    var sign = v < 0 ? "−" : "", a = Math.abs(v);
+    var a = Math.abs(v), sign = v < 0 && a >= (unit === "pct" ? .05 : unit ? .5 : .005) ? "−" : "";
     if (unit === "eur") return sign + "€" + nf0.format(a);
     if (unit === "pct") return sign + "%" + nf1.format(a);
     if (unit === "score") return sign + nf0.format(a);
-    return sign + nf1.format(a);
+    return sign + nf2.format(a);
   }
   function dateLabel(iso, withDay) {
     if (!iso || iso.length < 10 || iso[4] !== "-") return iso;

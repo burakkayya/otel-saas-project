@@ -7,29 +7,29 @@ Yapılanlar için: [`YAPILANLAR.md`](YAPILANLAR.md).
 
 | # | Konu | Öncelik | Durum / ne yapılmalı |
 |---|---|---|---|
-| 1.1 | **Amadeus Self-Service kapandı** (17 Temmuz 2026). | — | **Kapandı (25 Kasım).** Amadeus kodu kaldırıldı. Uçuş bileşeni Travelpayouts (Aviasales) günlük bilet fiyatı matrisinden türetilen endeksle çalışıyor: bir günün bileti rotanın medyanından pahalıysa talep yüksek sayılır. Arama sayısı değil, dolaylı gösterge. Travelpayouts verisinin satış ortaklığı dışında kullanımı hukukçuyla teyit edilmeli. |
-| 1.2 | Makcorps / Caviar (RapidAPI). | — | **Kaldırıldı (25 Kasım).** Pahalı bulundu; rakip fiyatı LiteAPI + DataForSEO ile alınıyor. |
-| 1.2b | **LiteAPI: kalan oda bulundu (alt sınır).** | K | Aynı oda tipinden 2, 3, 5, 8 oda istenir; teklifin kesildiği yer o tipte satış kanalında açık oda sayısının alt sınırıdır (Dinc Pansiyon, 5 Ara: Economy ≥3, üç tipte 2, iki tipte 1). Açık konular: (1) anahtar hâlâ sandbox; canlı anahtarla aynı sonuç teyit edilmeli. (2) Ölçülen, LiteAPI tedarikçisinin kontenjanıdır, otelin tüm odaları değil; 8 üstü "8+" sayılır. (3) Kışın Bodrum merkezde çevredeki 25 otelin yalnızca 3'ünde LiteAPI teklifi var. (4) Arama/rezervasyon oranı 5000:1 ve kullanım koşulları hukukçuyla teyit edilmeli. (5) Bir tam tarama 25 otel × 21 gün için ~110 istek ve ~9 dk sürüyor; istekler paralelleştirilmeli. |
-| 1.2d | **SerpApi** anahtarı tanımlı, kodda kullanılmıyor. | O | Yoklamada OTA bazında ve oda bazında fiyat döndü (Booking, Expedia vb.); DataForSEO'ya yedek ya da çapraz doğrulama kaynağı olarak eklenebilir. |
-| 1.2c | **DataForSEO (Google Hotels) bağlandı.** | Y | Hesap doğrulandı. LiteAPI'de teklifi olmayan otele Google'ın en düşük gecelik fiyatı, iki kaynakta da fiyatı olan otellerden hesaplanan medyan oranla düzeltilerek eklenir; 3'ten az eşleşme varsa kullanılmaz. Otel başına tek istekte ~58 günlük takvim (~0,008 $). Kalan oda vermez; oda tipi ayrımı yok (tek "Standart oda (Google…)" kaydı). Oran yalnızca 3 otelden hesaplandığında oynak olabilir. |
+| 1.1 | **Amadeus Self-Service kapandı** (17 Temmuz 2026). | — | **Kapandı.** Uçuş sinyali SerpApi Google Flights'tan alınıyor (bkz. 1.2d). |
+| 1.2 | Makcorps / Caviar (RapidAPI), LiteAPI, Travelpayouts. | — | **Kaldırıldı.** Rakip fiyatı DataForSEO Google Hotels'tan alınıyor. |
+| 1.2b | **Canlıda kalan oda verisi yok.** | K | Google oda sayısı vermiyor. Rakip doluluğu yerine "fiyatı görünmeyen rakip payı" (pazar sıkışıklığı) kullanılıyor; bu satış kanıtı değildir. **Bright Data sonraya bırakıldı** (kodu yok): belgelerinde kalan oda alanı görünmüyor; bağlanırsa `HotelRateProvider` sözleşmesine uyan bir istemci yazmak yeterli. |
+| 1.2d | **SerpApi (uçuş) ve DataForSEO Google Trends bağlı, canlı denendi (28 Aralık).** | Y | Yazlık illerde SerpApi ilk rota iç hat (İstanbul). SerpApi ücretsiz plan ayda 250 istek (yaklaşık 14 il); ticari kullanım koşulları hukukçuyla teyit edilmeli. |
+| 1.2c | **DataForSEO (Google Hotels) tek fiyat kaynağı.** | Y | Otel başına günde bir takvim isteği (~0,008 $). Tek "Standart oda" fiyatı; oda tipi ayrımı yok. Kanal farkı düzeltmesi kaldırıldı (artık Google ile Google kıyaslanıyor). |
 | 1.3 | Veri kaynaklarının yasal durumu ve ticari kullanım koşulları (doküman 9.1, 11). | K | Yönetim paneli → **Yasal kontrol listesi** 7 madde, hiçbiri tamamlanmadı. Her madde için yazılı kanıt notu zorunlu tutuldu. |
-| 1.4 | PredictHQ Developer Plan'ın ticari kullanım kapsamı. | Y | Teyit edilmeli; uygun değilse ücretli plana geçiş maliyeti birim ekonomisine eklenmeli. |
+| 1.4 | **PredictHQ (etkinlikler) kapalı.** | O | Abonelik bitmiş (HTTP 402). İstemci hazır; açmak için geçerli anahtar ve `PREDICTHQ_ENABLED=true`. Kapalıyken etkinlikler yönetimden elle eklenebilir. Açmadan önce ticari kullanım kapsamı teyit edilmeli. |
 | 1.5 | Google Places önbellekleme/saklama kısıtları (konum bir kez çekilip saklanıyor). | Y | Google kullanım koşullarına göre `lat/lng` saklama süresi ve `place_id` dışı alanların saklanması kontrol edilmeli. |
 | 1.6 | KVKK: aydınlatma metni, gizlilik politikası, kullanım koşulları **taslak**. | K | Hukukçu onayı; VERBİS kaydı gerekip gerekmediği; veri işleme sözleşmesi (LLM ve barındırma sağlayıcıları için). |
 | 1.7 | LLM ile oda eşleme hangi servisle yapılacak (doküman açık soru #6). | O | Kod Anthropic Messages API'si için yazıldı (`LLM_API_KEY`, `LLM_MODEL`); yalnızca oda adı gönderiliyor. Maliyet ve gizlilik değerlendirmesi yapılmalı. Anahtar yoksa belirsiz adlar "Diğer" + inceleme kuyruğu. |
 | 1.8 | Booking.com ve aggregator verisinin ticari kullanımı. | K | Kaynak API'nin hangi OTA'lardan veri sağladığı ve yeniden kullanım hakkı yazılı olarak teyit edilmeli. |
-| 1.9 | **Google Trends API (alfa) — not alındı.** Kaynak pazarlarda (DE, UK, RU, PL, NL) "Antalya/Bodrum otel" arama ilgisi en güçlü erken talep sinyali. Resmi API başvuruyla (sınırlı pilot): https://developers.google.com/search/apis/trends | Y | Başvuru yapılacak. Onaylanana kadar başvurusuz yol: SerpApi veya DataForSEO üzerinden Google Trends (üçüncü taraf, hukuk teyidi gerekir). |
+| 1.9 | Google Trends resmi API (alfa). | O | DataForSEO üzerinden bağlandı (1.2d); resmi API onayı alınırsa geçilebilir. Üçüncü taraf kullanımı için hukuk teyidi gerekir. |
 
 ## 2. Ürün ve iş modeli
 
 | # | Konu | Öncelik | Durum |
 |---|---|---|---|
 | 2.1 | Abonelik fiyatları (€49 / €129 / €349) **yer tutucu**. | Y | Yönetim → API ve maliyet ekranındaki hesaplayıcı hazır; ama sağlayıcı birim fiyatları da yer tutucu. Gerçek fiyatlar girilince marjlar yeniden hesaplanmalı (doküman açık soru #3). |
-| 2.2 | Tam bölge taraması maliyeti. | Y | Kontrol grubu (DiD) için tüm pilot bölge taranıyor (`scan_scope = all`). Maliyet yüksekse Sistem ekranından `compset` moduna geçilebilir; o zaman etki ölçümü yapılamaz. |
+| 2.2 | Tarama kapsamı: yalnız aboneler ve rakipleri. | — | Varsayılan `compset`; maliyet abone sayısıyla büyür. Etki bu kapsamda da ölçülür: otelin kendi karşılaştırma geceleriyle (YAPILANLAR §23). Kontrol otelleriyle (DiD) ikinci bir ölçüm istenirse Sistem ekranından bütün il açılır. |
 | 2.3 | Pilot otellerin bulunması (açık soru #4) ve kontrol grubu seçimi (#5). | Y | Kod tarafı hazır (±1 yıldız, aynı il). Bölge başına 10-15 kontrol oteli şartı arayüzde gösteriliyor; seçim kriterleri pilotla birlikte netleşmeli. |
-| 2.4 | Öneri motorunun kalibrasyonu. | Y | Demo veride öneri bazı otellerde "bugünkü medyanı kopyala" kıyasını geçemiyor. Gerçek veriyle backtest yapılıp ağırlıklar (Yönetim → Öneri modeli → deneme backtest) ayarlanmalı. |
+| 2.4 | Öneri motorunun gerçek sonuçla kalibrasyonu. | Y | v5 motoru gerçek Bodrum kış fiyatlarıyla ve benzetimle sınandı (YAPILANLAR §22–23). Zarar etme ihtimali küçüldü ama sıfır değil. Benzetim gerçek gelir değildir; ilk pilot otellerin karşılaştırma geceleriyle doğrulanmalı. |
 | 2.5 | Ödeme altyapısı yok. | O | Faturalar ve abonelik durumları elle yönetiliyor. iyzico / Stripe vb. entegrasyonu, e-fatura/e-arşiv. |
-| 2.6 | E-posta gönderimi yok. | O | Parola sıfırlama talebi denetim kaydına düşüyor ama e-posta gitmiyor; "önemli öneri" ve haftalık özet e-postaları gönderilmiyor (panel bildirimi var). SMTP / transactional e-posta servisi seçilmeli. |
+| 2.6 | E-posta. | O | Parola sıfırlama bağlantısı SMTP ile gönderiliyor (`SMTP_*`, `PUBLIC_URL`); SMTP hesabı girilmeli. "Önemli öneri" ve haftalık özet e-postaları henüz yok. |
 | 2.7 | Oda kategorisi sınırı ve öneri ufku paket bazında. | O | Rakip sayısı ve ufuk paketle sınırlı; oda kategorisi sınırı (`max_room_types`) henüz uygulanmıyor. |
 | 2.8 | Ürün adı. | O | "OtelRadar" çalışma adıdır; marka tescil kontrolü yapılmadı. `APP_NAME` ile değişir. |
 
@@ -42,8 +42,10 @@ Yapılanlar için: [`YAPILANLAR.md`](YAPILANLAR.md).
 | 3.3 | Enflasyon kaynaklı kaymaların ayrıca izlenmesi. | O | Tüm fiyatlar EUR'a çevriliyor; TL bazlı ayrı enflasyon takibi yapılmıyor. |
 | 3.4 | Oda tipi başına tek fiyat. | O | Aynı kategoride birden çok oda tipi varsa en ucuz satılabilir fiyat kullanılıyor; iptal koşulu / pansiyon tipi (oda-kahvaltı, her şey dahil) ayrımı yok. Resortlar için **pansiyon tipi** önemli; kaynak API'de varsa eklenmeli. |
 | 3.5 | Gelişmiş zaman serisi modelleri. | O | Bilinçli olarak kapsam dışı (doküman 2.3); veri biriktikçe değerlendirilecek. |
-| 3.6 | Uçuş talebi endeksinin çözünürlüğü. | O | Travelpayouts günlük çözünürlük veriyor; ancak uzak aylarda rotalar seyrek (ör. LON→DLM Mayıs: 2 gün). Seyrek rota (<5 gün) hesaba katılmıyor, 2'den az rotada veri varsa nötr (50). |
-| 3.7 | Geçmiş veri. | O | Gerçek veriyle backtest ve mevsim katsayısı için en az birkaç aylık birikim gerekir; ilk haftalarda katsayılar bölgesel ön bilgiye dayanır. |
+| 3.6 | Uçuş ve arama sinyalinin çözünürlüğü. | O | Uçuş: 2/4/6/8 hafta örnekleri, ±7 güne yayılır; daha uzak tarihler nötr. Arama ilgisi il başına tek değer: son dört hafta, önceki iki yılın aynı haftalarına göre. |
+| 3.7 | Geçmiş veri. | O | Öneri ilk günden, rakiplerin önümüzdeki 60 gecelik fiyatından üretilir. "7 günde değişim" ikinci haftada, geçmiş test birkaç hafta sonra anlamlı olur. |
+| 3.8 | Otelin sezon boyu yanlış olan genel fiyat düzeyi. | — | **Oda takvimleri bağlı otelde çözüldü** (YAPILANLAR §23). Takvim yoksa motor hâlâ otelin rakiplere göre alışılmış konumunu korur: satışı görmeden düzeyin yanlış olduğu bilinemez. |
+| 3.9 | Canlıda otelin kendi satışı. | Y | Yalnız iCal takvimiyle bilinir. En az 4 oda ve odaların en az yarısı, oda başına ayrı takvimle bağlanmalı; kurulum adımlarına eklendi. Oda sayısı çok olan otelde tek tek takvim zahmetlidir: PMS ya da kanal yöneticisi bağlantısı gerekir. Kapatılan (satılmayan) oda ile satılan oda takvimde ayrılamaz; uzun kapanışlar elenir, kısa olanlar satış sayılır. |
 
 ## 4. Teknik
 

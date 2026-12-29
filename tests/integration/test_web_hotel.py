@@ -5,7 +5,8 @@ from datetime import date
 import pytest
 from sqlalchemy import select
 
-from app.models import CompetitorSet, Hotel, Notification, PriceSuggestion, RoomType, User
+from app.models import CompetitorSet, Hotel, IcalFeed, Notification, PriceSuggestion, RoiEstimate, RoomType, User
+from app.services import own_sales
 
 PAGES = [
     "/panel", "/panel/hos-geldiniz", "/panel/oneriler", "/panel/oneriler?gorunum=takvim", "/panel/oneriler?sadece=onemli&gun=60",
@@ -101,6 +102,21 @@ def test_settings_validation_and_save(hotel_browser, db, demo_hotel):
                                           "ceiling_margin_pct": "5"})
 
 
+def test_room_cost_is_saved_checked_and_cleared(hotel_browser, db, demo_hotel):
+    base = {"strategy": "balanced", "tolerance_pct": "5", "floor_below_p25_pct": "10", "ceiling_margin_pct": "5"}
+    for bad in ("0", "-3", "yirmi", "250"):
+        r = hotel_browser.post("/panel/ayarlar", {**base, "max_price_eur": "200", "room_cost_eur": bad})
+        assert r.status_code == 422 and 'id="room_cost_eur-err"' in r.text
+    assert own_sales.room_cost(db, demo_hotel.id) is None
+    assert hotel_browser.post("/panel/ayarlar", {**base, "room_cost_eur": "24,5"}).status_code == 303
+    db.expire_all()
+    assert own_sales.room_cost(db, demo_hotel.id) == 24.5
+    assert 'name="room_cost_eur" value="24.5"' in hotel_browser.get("/panel/ayarlar").text
+    hotel_browser.post("/panel/ayarlar", base)
+    db.expire_all()
+    assert own_sales.room_cost(db, demo_hotel.id) is None
+
+
 def test_csv_reports(hotel_browser):
     for url, header in [("/panel/raporlar/oneriler.csv", "tarih;oda_tipi"), ("/panel/raporlar/pazar.csv", "otel;"),
                         ("/panel/raporlar/uyum.csv", "gozlem_zamani")]:
@@ -189,3 +205,40 @@ def test_no_definitive_revenue_claims_anywhere(hotel_browser):
             assert phrase not in text, f"{f}: '{phrase}'"
     perf = hotel_browser.get("/panel/performans").text
     assert "tahmini" in perf.lower()
+
+
+def test_own_occupancy_is_read_from_connected_calendars(client, db):
+    """Takvimi bağlı otelde ekran, motorun kullandığı doluluğu gösterir; satış kanalından ayrı bir tahmin yazmaz."""
+    hotel_id = db.execute(select(IcalFeed.hotel_id).where(IcalFeed.url.like("demo:%"))).scalars().first()
+    from tests.conftest import login
+
+    user = db.execute(select(User).where(User.hotel_id == hotel_id)).scalars().first()
+    s = db.execute(select(PriceSuggestion).join(RoomType).where(RoomType.hotel_id == hotel_id, PriceSuggestion.stay_date >= date.today())
+                   .order_by(PriceSuggestion.created_at.desc(), PriceSuggestion.stay_date)).scalars().first()
+    login(client, user.email, "Demo1234!")
+    page = client.get(f"/panel/oneriler/{s.id}").text
+    assert "oda takvimlerinizden" in page and "Tahmini doluluğunuz" not in page
+    assert f"%{round(s.rationale['own_occ'] * 100)}" in page
+    assert "Sizinki oda takvimlerinizden okunur" in client.get("/panel").text
+
+
+def test_impact_screens_show_the_occupancy_difference(client, admin_browser, db):
+    """Ölçüm sonuçlanınca otel ve yönetici, gelir farkının yanında doluluk farkını da görür."""
+    from app.services import own_sales
+    from tests.conftest import login
+
+    hotel_id = db.execute(select(IcalFeed.hotel_id).where(IcalFeed.url.like("demo:%"))).scalars().first()
+    found = {"status": "ok", "effect_pct": 8.2, "low_pct": 3.1, "high_pct": 13.5, "significant": True, "n_control": 21, "n_suggested": 90, "need": 7,
+             "occ": {"points": 6.4, "low": 1.2, "high": 11.6, "significant": True, "suggested_pct": 61.0, "control_pct": 54.6}}
+    row = RoiEstimate(hotel_id=hotel_id, period_start=date(2027, 1, 1), period_end=date(2027, 4, 1), method=own_sales.METHOD,
+                      control_group_size=21, details=found, confidence="medium")
+    db.add(row)
+    db.commit()
+    try:
+        assert "+6,4 puan" in admin_browser.get("/admin/etki").text
+        login(client, db.execute(select(User).where(User.hotel_id == hotel_id)).scalars().first().email, "Demo1234!")
+        page = client.get("/panel/performans").text.replace("\u2060", "")
+        assert "%8 daha yüksek" in page and "<dt>Doluluk</dt><dd>%61</dd>" in page and "karşılaştırma gecelerinde %55" in page
+    finally:
+        db.delete(row)
+        db.commit()

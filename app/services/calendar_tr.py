@@ -58,23 +58,52 @@ def is_school_break(d: date) -> bool:
     return any(a <= d <= b for a, b in SCHOOL_BREAKS)
 
 
-def holiday_score(d: date) -> float:
-    """0-100 arası tatil skoru: resmi/dini tatil, köprü etkisi, okul tatili, hafta sonu."""
-    score = 0.0
-    name = holiday_name(d)
-    if name:
-        score += 70 if name in ("Ramazan Bayramı", "Kurban Bayramı") else 45
-    else:
-        # bayrama komşu günler (uzatılmış tatil etkisi)
-        for delta in (-2, -1, 1, 2):
-            n = holiday_name(d + timedelta(days=delta))
-            if n in ("Ramazan Bayramı", "Kurban Bayramı"):
-                score += 35 if abs(delta) == 1 else 20
+def _off(d: date) -> bool:
+    return d.weekday() >= 5 or holiday_name(d) is not None
+
+
+def _free_run(d: date) -> tuple[int, bool]:
+    """d gününü içeren kesintisiz tatil: (gün sayısı, resmi tatil içeriyor mu). İki tatilin arasında kalan tek iş günü
+    köprü sayılır ama gün olarak eklenmez."""
+    if not _off(d):
+        return 0, False
+    days = [d]
+    for step in (-1, 1):
+        x = d + timedelta(days=step)
+        while _off(x) or _off(x + timedelta(days=step)):
+            if _off(x):
+                days.append(x)
+            x += timedelta(days=step)
+            if len(days) > 20:
                 break
+    return len(days), any(holiday_name(x) for x in days)
+
+
+def holiday_score(d: date) -> float:
+    """0-100 arası tatil skoru, GECE bazında: ertesi sabah iş günüyse gecenin tatil değeri düşüktür.
+
+    Bayram geceleri, yılbaşı gecesi ve resmi tatille uzayan hafta sonları yüksek puan alır."""
+    nxt = d + timedelta(days=1)
+    religious = ("Ramazan Bayramı", "Kurban Bayramı")
+    if (d.month, d.day) == (12, 31):
+        score = 85.0
+    elif holiday_name(d) in religious and holiday_name(nxt) in religious:
+        score = 75.0
+    elif holiday_name(nxt) in religious:  # arife gecesi
+        score = 65.0
+    else:
+        length, official = _free_run(nxt)
+        if official:
+            score = 20.0 if length == 1 else 30.0 if length == 2 else 45.0 if length == 3 else 55.0
+        else:
+            score = 15.0 if length else 0.0  # sıradan hafta sonu
+        after = nxt + timedelta(days=1)
+        if not length and _off(d) and _off(after) and (_free_run(d)[1] or _free_run(after)[1]):
+            score = 35.0  # köprü: tek iş günü izinle birleşir
+        if (d.month, d.day) in ((12, 30), (1, 1)) or (holiday_name(d) in religious and not length):
+            score = max(score, 40.0)
     if is_school_break(d):
         score += 20
-    if d.weekday() in (4, 5):
-        score += 15
     return min(score, 100.0)
 
 

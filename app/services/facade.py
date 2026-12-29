@@ -10,6 +10,7 @@ DAYS = ("Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "P
 SHORT = ("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz")
 CONFIDENCE = {"high": "Yüksek güven", "medium": "Orta güven"}
 OUTCOME = {"applied": "Uygulandı", "partial": "Kısmen uygulandı", "not_applied": "Uygulanmadı"}
+OWN_SALES = "Kendi satışınıza göre"
 DO = {"raise": "fiyatınızı yükseltin", "lower": "fiyatınızı indirin", "hold": "fiyatınızı koruyun"}
 
 
@@ -32,11 +33,14 @@ def price_sum(rationale: dict | None, suggested: float) -> list[list[str]]:
     adj = r.get("adjustments_pct") or {}
     demand = anchor * sum(float(adj.get(k) or 0) for k in ("pace", "occupancy", "compression", "demand", "inventory")) / 100
     season = anchor * float(adj.get("season") or 0) / 100
-    if float(r.get("season_coef") or 1) < .8 and not r.get("clamped"):  # ölü sezonda fiyat tabana yaklaştırılır: bu da mevsim etkisi
+    target = r.get("target_price")
+    if target is None and float(r.get("season_coef") or 1) < .8 and not r.get("clamped"):  # v1 önerileri: ölü sezonda tabana yaklaşırdı
         season = float(suggested) - anchor - demand
-    last = {"floor": "En düşük fiyat sınırınız", "ceiling": "En yüksek fiyat sınırınız"}.get(r.get("clamped"), "Sınırlar ve yuvarlama")
+    last = settle_label(r)
     steps = (("Sizin alışılmış fiyat düzeyiniz", anchor), ("Talep ve doluluk", anchor + demand),
-             ("Mevsim", anchor + demand + season), (last, float(suggested)))
+             ("Mevsim", anchor + demand + season),
+             ("Fiyat aralığı", float(next((v for v in (r.get("market_target"), target) if v is not None), anchor + demand + season))),
+             (OWN_SALES, float(target if target is not None else anchor + demand + season)), (last, float(suggested)))
     rows, cur, carry = [["Rakiplerinizin ortası", eur(median)]], round(median), 0
     for label, value in steps:
         delta = round(value) - cur
@@ -49,6 +53,17 @@ def price_sum(rationale: dict | None, suggested: float) -> list[list[str]]:
     if carry and round(float(suggested)) != cur:
         rows.append([last, signed(round(float(suggested)) - cur)])
     return [*rows, total]
+
+
+def settle_label(r: dict) -> str:
+    """Hesaplanan fiyattan önerilen fiyata son adımın adı."""
+    if r.get("limited_by"):
+        return "En düşük fiyat sınırınız" if r["limited_by"] == "min_price" else "En yüksek fiyat sınırınız"
+    if r.get("guard"):
+        return {"control": "Karşılaştırma gecesi", "full": "Doluluğunuz yüksek", "empty": "Odalarınız boş, gece yakın", "special": "Özel gece", "step": "Tek adım sınırı"}[r["guard"]]
+    if r.get("target_price") is not None and r.get("own_price"):
+        return "Şu anki fiyatınıza yakınlık"
+    return {"floor": "En düşük fiyat sınırınız", "ceiling": "En yüksek fiyat sınırınız"}.get(r.get("clamped"), "Sınırlar ve yuvarlama")
 
 
 def heading(d: date, today: date, action: str, known: bool) -> str:
@@ -83,7 +98,7 @@ def night(row: dict, today: date) -> dict:
     return {
         "i": row["id"], "c": look, "d": f"{d.day} {SHORT[d.weekday()]}", "p": eur(price), "n": now,
         "h": heading(d, today, act, known),
-        "y": row["headline"] or "", "g": CONFIDENCE.get(row["confidence"], "Düşük güven"), "o": OUTCOME.get(status, "Henüz gözlenmedi"),
+        "y": row["headline"] or "", "g": CONFIDENCE.get(row["confidence"], "Düşük güven"), "o": "Karşılaştırma gecesi" if row.get("scenario") == "control" else OUTCOME.get(status, "Henüz gözlenmedi"),
         "l": f"{when}, {'önerilen ' if act != 'hold' or not known else ''}{eur(price)}. {now}",
         "m": price_sum(row["rationale"], row["suggested"]),
     }

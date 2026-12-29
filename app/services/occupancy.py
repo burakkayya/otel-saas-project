@@ -17,11 +17,11 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Hotel, RateSnapshot, RoomType
-from app.services.market import end_of_day, latest_observations
+from app.models import Hotel, RoomType
+from app.services.market import all_observations, latest_observations, peak_rooms
 
 HALF_WIDTH = {"high": 0.06, "medium": 0.12, "low": 0.20}
 SOLD_OUT_FLOOR = 0.97
@@ -90,35 +90,30 @@ def hotel_occupancy(db: Session, hotel_ids: list[int], start: date, end: date,
 
     # Kota için daha geniş bir konaklama penceresi: geçmiş 90 gün + ufuk
     lo, hi = min(start, as_of - timedelta(days=90)), max(end, as_of + timedelta(days=90))
-    q = select(RateSnapshot.room_type_id, RateSnapshot.stay_date, func.max(RateSnapshot.available_rooms),
-               func.count()).where(
-        RateSnapshot.room_type_id.in_(list(rt_hotel)), RateSnapshot.stay_date >= lo, RateSnapshot.stay_date <= hi,
-        RateSnapshot.observed_at <= end_of_day(as_of),
-    ).group_by(RateSnapshot.room_type_id, RateSnapshot.stay_date)
     peak: dict[int, dict[date, float]] = defaultdict(lambda: defaultdict(float))
     nobs: dict[int, dict[date, int]] = defaultdict(lambda: defaultdict(int))
-    for rt, stay, mx, cnt in db.execute(q):
+    for rt, stay, top, n in peak_rooms(db, list(rt_hotel), lo, hi, as_of):
         h = rt_hotel[rt]
-        peak[h][stay] += float(mx or 0)
-        nobs[h][stay] = max(nobs[h][stay], int(cnt))
+        peak[h][stay] += float(top)
+        nobs[h][stay] = max(nobs[h][stay], n)
 
-    # Ay bazında %90'lık dilim (yeterli tarih yoksa otel geneli)
-    allot_month: dict[int, dict[tuple[int, int], tuple[float, int]]] = defaultdict(dict)
-    allot_all: dict[int, tuple[float, int]] = {}
-    for h, days in peak.items():
-        vals = [v for v in days.values() if v > 0]
-        allot_all[h] = (_quantile(vals, 0.9), len(vals))
-        by_m: dict[tuple[int, int], list[float]] = defaultdict(list)
-        for d, v in days.items():
-            if v > 0:
-                by_m[(d.year, d.month)].append(v)
-        for m, vs in by_m.items():
-            if len(vs) >= 8:
-                allot_month[h][m] = (_quantile(vs, 0.9), len(vs))
+    # Kota: konaklama ayının %90'lık dilimi, o ayda yeterli tarih yoksa otelin geneli
+    quota: dict[tuple[int, int, int], tuple[float, int]] = {}
+
+    def allotment_base(h: int, stay: date) -> tuple[float, int]:
+        key = (h, stay.year, stay.month)
+        if key not in quota:
+            vals = [v for d, v in peak[h].items() if v > 0 and d.month == stay.month and d.year == stay.year]
+            if len(vals) < 8:
+                vals = [v for v in peak[h].values() if v > 0]
+            quota[key] = (_quantile(vals, 0.9), len(vals))
+        return quota[key]
 
     latest = latest_observations(db, list(rt_hotel), start, end, as_of)
     vis: dict[int, dict[date, list[int]]] = defaultdict(lambda: defaultdict(lambda: [0, 0, 0]))  # açık, tip, kapalı
     for (rt, stay), o in latest.items():
+        if o.available is None:  # kaynak oda sayısı vermiyor (Google): kota tahmini yapılmaz
+            continue
         h = rt_hotel[rt]
         cell = vis[h][stay]
         cell[1] += 1
@@ -130,7 +125,7 @@ def hotel_occupancy(db: Session, hotel_ids: list[int], start: date, end: date,
     out: dict[int, dict[date, OccEstimate]] = defaultdict(dict)
     for h, days in vis.items():
         for stay, (open_rooms, n_types, n_closed) in days.items():
-            base, n_dates = allot_month[h].get((stay.year, stay.month)) or allot_all.get(h, (0.0, 0))
+            base, n_dates = allotment_base(h, stay)
             allotment = max(base, peak[h].get(stay, 0.0))
             est = estimate(open_rooms, allotment, n_types > 0 and n_closed == n_types,
                            nobs[h].get(stay, 0), n_dates, room_counts.get(h))
@@ -173,6 +168,25 @@ def compset_occupancy(db: Session, hotel_id: int, comp_ids: list[int], start: da
 # --------------------------------------------------------------------------- rezervasyon hızı (pace)
 LEAD_BUCKETS = ((0, 1), (2, 4), (5, 10), (11, 20), (21, 45), (46, 400))
 MIN_CURVE_POINTS = 12
+HALF_LIFE_DAYS = 21  # üç hafta önceki gece yarı ağırlıkla sayılır: ekimin doluluğu aralıkta beklenmez
+TRIM = 0.2
+
+
+def recency_weights(days: list[date]) -> dict[date, float]:
+    """Konaklama tarihi → ağırlık; en yeni gece 1."""
+    newest = max(days, default=None)
+    return {d: 0.5 ** ((newest - d).days / HALF_LIFE_DAYS) for d in days}
+
+
+def trimmed_mean(pairs: list[tuple[float, float]], cut: float = TRIM) -> float:
+    """(değer, ağırlık) çiftlerinin ortalaması; iki uçtan ağırlığın cut kadarı atılır. Ortanca küçük otelde işe
+    yaramaz: 8 odada doluluk %12,5'lik basamaklarla değişir ve her kalan gün aynı basamağa düşer."""
+    total = sum(w for _, w in pairs)
+    low, high, seen, acc = cut * total, (1 - cut) * total, 0.0, 0.0
+    for value, w in sorted(pairs):
+        acc += value * max(0.0, min(seen + w, high) - max(seen, low))
+        seen += w
+    return acc / (high - low)
 
 
 def occupancy_history(db: Session, hotel_id: int, start: date, end: date, as_of: date) -> list[tuple[date, int, float]]:
@@ -180,16 +194,13 @@ def occupancy_history(db: Session, hotel_id: int, start: date, end: date, as_of:
     rt_ids = list(db.execute(select(RoomType.id).where(RoomType.hotel_id == hotel_id)).scalars())
     if not rt_ids:
         return []
-    q = select(RateSnapshot.room_type_id, RateSnapshot.stay_date, RateSnapshot.observed_at, RateSnapshot.price_eur,
-               RateSnapshot.available_rooms).where(
-        RateSnapshot.room_type_id.in_(rt_ids), RateSnapshot.stay_date >= start, RateSnapshot.stay_date <= end,
-        RateSnapshot.observed_at <= end_of_day(as_of))
     cells: dict[tuple[date, date], dict[int, int]] = defaultdict(dict)  # (konaklama, gözlem günü) -> oda tipi -> açık oda
     peak: dict[date, dict[int, int]] = defaultdict(dict)
-    for rt, stay, obs_at, price, avail in db.execute(q):
-        a = int(avail or 0) if price is not None else 0
-        cells[(stay, obs_at.date())][rt] = a
-        peak[stay][rt] = max(peak[stay].get(rt, 0), a)
+    for (rt, stay), obs in all_observations(db, rt_ids, start, end, as_of).items():
+        for o in obs:
+            a = int(o.available or 0) if o.price_eur is not None else 0
+            cells[(stay, o.observed_at.date())][rt] = a
+            peak[stay][rt] = max(peak[stay].get(rt, 0), a)
     sums = [sum(v.values()) for v in peak.values() if sum(v.values()) > 0]
     if not sums:
         return []
@@ -204,18 +215,19 @@ def occupancy_history(db: Session, hotel_id: int, start: date, end: date, as_of:
 
 
 def build_pace_curve(points: list[tuple[date, int, float]]) -> dict[str, list[tuple[float, float]]]:
-    """Kalan güne göre beklenen doluluk eğrisi (hafta içi ve hafta sonu ayrı, kova medyanları)."""
+    """Kalan güne göre beklenen doluluk eğrisi (hafta içi ve hafta sonu ayrı; yakın geceler daha ağır basar)."""
+    weight = recency_weights([stay for stay, _, _ in points])
     curves: dict[str, list[tuple[float, float]]] = {}
     for key, pred in (("weekend", lambda d: d.weekday() in (4, 5)), ("weekday", lambda d: d.weekday() not in (4, 5)),
                       ("all", lambda d: True)):
-        pts = [(lead, occ) for stay, lead, occ in points if pred(stay)]
+        pts = [(lead, occ, weight[stay]) for stay, lead, occ in points if pred(stay)]
         if len(pts) < MIN_CURVE_POINTS:
             continue
         curve = []
         for lo, hi in LEAD_BUCKETS:
-            vals = [o for lead, o in pts if lo <= lead <= hi]
-            if len(vals) >= 3:
-                curve.append((statistics.fmean(lead for lead, _ in pts if lo <= lead <= hi), statistics.median(vals)))
+            bucket = [p for p in pts if lo <= p[0] <= hi]
+            if len(bucket) >= 3:
+                curve.append((statistics.fmean(lead for lead, _, _ in bucket), trimmed_mean([(o, w) for _, o, w in bucket])))
         if len(curve) >= 2:
             curves[key] = sorted(curve)
     return curves
@@ -240,7 +252,7 @@ def expected_occupancy(curves: dict[str, list[tuple[float, float]]], stay: date,
     return round(max(0.0, min(1.0, val * max(0.5, min(1.6, season_ratio)))), 3)
 
 
-def pace_curve(db: Session, hotel_id: int, as_of: date, lookback: int = 90) -> tuple[dict, list[date]]:
-    """(eğriler, eğrinin dayandığı konaklama tarihleri). Yalnızca as_of öncesi sonuçlanmış günler kullanılır."""
+def pace_curve(db: Session, hotel_id: int, as_of: date, lookback: int = 90) -> tuple[dict, dict[date, float]]:
+    """(eğriler, eğrinin dayandığı konaklama tarihleri ve ağırlıkları). Yalnızca as_of öncesi sonuçlanmış günler kullanılır."""
     pts = occupancy_history(db, hotel_id, as_of - timedelta(days=lookback), as_of - timedelta(days=1), as_of)
-    return build_pace_curve(pts), sorted({p[0] for p in pts})
+    return build_pace_curve(pts), recency_weights(sorted({p[0] for p in pts}))

@@ -1,4 +1,7 @@
-"""Talep sinyali: uçuş talebi (Travelpayouts fiyat endeksi; demo modda sentetik) + etkinlik (PredictHQ) + tatil takvimi."""
+"""Talep sinyali: uçuş ve arama ilgisi (SerpApi + Google Trends; demo modda sentetik) + etkinlik + tatil takvimi.
+
+50 = yılın bu zamanı için normal. Uçuş ve arama ilgisi temel puanı verir; etkinlik ve tatil yalnız üstüne ekler.
+Etkinlik ya da tatil olmaması talebin düşük olduğu anlamına gelmez, bu yüzden puanı aşağı çekmez."""
 from __future__ import annotations
 
 from datetime import date, timedelta
@@ -9,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.models import DemandSignal, Event, utcnow
 from app.services.calendar_tr import holiday_name, holiday_score
 
-WEIGHTS = {"flight": 0.45, "event": 0.35, "holiday": 0.20}
+WEIGHTS = {"event": 0.50, "holiday": 0.40}  # 100 puanlık etkinlik/tatil, 100'e kalan yolun ne kadarını kapatır
 
 
 def demand_level(score: float) -> str:
@@ -25,7 +28,14 @@ def demand_level(score: float) -> str:
 
 
 def combine(flight: float, event: float, holiday: float) -> float:
-    return round(max(0.0, min(100.0, WEIGHTS["flight"] * flight + WEIGHTS["event"] * event + WEIGHTS["holiday"] * holiday)), 1)
+    return round(sum(parts(flight, event, holiday)), 1)
+
+
+def parts(flight: float, event: float, holiday: float) -> tuple[float, float, float]:
+    """Skorun (uçuş ve arama, etkinlik, tatil) payları; toplamları skordur."""
+    base, event, holiday = (max(0.0, min(100.0, float(v or 0))) for v in (flight, event, holiday))
+    ev = (100 - base) * WEIGHTS["event"] * event / 100
+    return base, ev, (100 - base - ev) * WEIGHTS["holiday"] * holiday / 100
 
 
 def refresh_events(db: Session, provider, province: str, start: date, end: date) -> int:

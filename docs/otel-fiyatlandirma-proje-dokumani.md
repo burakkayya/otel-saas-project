@@ -130,7 +130,7 @@ Her otel için günlük birkaç istek, 100 otelde aylık istek sayısını hızl
 
 - MVP: geçmiş fiyat verisinden ay veya haftalık ortalama ve yüzdelik yaklaşımı
 - Bölge bazlı: Bodrum (yaz yoğun), Kapadokya (dönemsel), Antalya (uzun sezon)
-- Ölü sezonda taban fiyata yaklaşım, yüksek sezonda marj çarpanı artışı
+- Yüksek sezonda marj çarpanı artışı. (Ölü sezonda tabana yaklaşım v2'de kaldırıldı: rakip fiyatı mevsimi zaten yansıtıyor, bkz. YAPILANLAR §22)
 - Veri birikince daha gelişmiş modeller değerlendirilir
 
 ### 5.4 Fiyat önerisi

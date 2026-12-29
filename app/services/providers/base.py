@@ -20,6 +20,9 @@ class HotelInfo:
     address: str | None = None
     currency: str = "EUR"
     room_names: list[str] = field(default_factory=list)
+    # Listede bir gecelik fiyat da geldiyse (Google): takvimi çekilmeyen otelin fiyat bandı bundan bilinir
+    hint_price: float | None = None
+    hint_date: date | None = None
 
 
 @dataclass

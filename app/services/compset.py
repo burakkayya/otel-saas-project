@@ -1,6 +1,6 @@
 """Compset (rakip seti) belirleme. Doküman 5.1.
 
-Puan = 0.40·mesafe + 0.25·yıldız + 0.15·oda tipi benzerliği + 0.20·fiyat bandı yakınlığı
+Puan = 0.35·mesafe + 0.25·yıldız + 0.10·oda tipi benzerliği + 0.30·fiyat bandı yakınlığı
 Yakın rakip yoksa (izole otel) yarıçap kademeli olarak genişletilir.
 """
 from __future__ import annotations
@@ -13,10 +13,12 @@ from datetime import date, timedelta
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.models import CompetitorSet, CompsetFeedback, Hotel, utcnow
+from app.config import settings
+from app.models import CompetitorSet, CompsetFeedback, Hotel, Plan, Subscription, utcnow
 from app.services.market import category_price_by_hotel, room_types_by_category
 
-WEIGHTS = {"distance": 0.40, "star": 0.25, "room_types": 0.15, "price_band": 0.20}
+WEIGHTS = {"distance": 0.35, "star": 0.25, "room_types": 0.10, "price_band": 0.30}
+HISTORY_BONUS = 0.05  # geçmişi olan otel eşit benzerlikte öne geçer (geçmiş test yapılabilir)
 RADII_KM = (5.0, 12.0, 30.0, 80.0)
 
 
@@ -46,7 +48,8 @@ def _score(base: Hotel, cand: Hotel, dist: float, radius: float, base_cats: set,
     union = base_cats | cand_cats
     r_score = len(base_cats & cand_cats) / len(union) if union else 0.5
     if base_price and cand_price:
-        p_score = max(0.0, 1 - abs(base_price - cand_price) / base_price)
+        # Oran üzerinden: iki kat pahalı ile yarı fiyatlı aynı uzaklıktadır; 2,5 kat farkta benzerlik sıfırdır
+        p_score = max(0.0, 1 - abs(math.log(cand_price / base_price)) / math.log(2.5))
     else:
         p_score = 0.5
     comps = {"distance": round(d_score, 3), "star": round(s_score, 3),
@@ -87,17 +90,26 @@ def rank_candidates(db: Session, hotel: Hotel, today: date | None = None, limit:
         score, comps = _score(hotel, o, dists[o.id], radius, base_cats, set(cats.get(o.id, {}).keys()),
                               base_price, _median_price(prices.get(o.id, {})))
         cands.append(Candidate(o, round(dists[o.id], 2), score, comps))
-    # Satış kanalında hiç fiyatı gözlenmemiş otel (ör. kışın kapalı) kıyas veremez: veri olanlar önce gelir;
-    # aralarında en az 5 geçmiş gecesi gözlenmiş olanlar (kararlı kıyas, geçmiş test yapılabilir) öne alınır.
+    # Satış kanalında hiç fiyatı gözlenmemiş otel (ör. kışın kapalı) kıyas veremez: veri olanlar önce gelir. Geçmişi
+    # olan otel yalnız küçük bir artı alır: yoksa başka abone için taranan alakasız oteller yeni abonenin rakibi olurdu.
     def history(hid: int) -> bool:
         return sum(1 for d in prices.get(hid, {}) if d < today) >= 5
 
-    cands.sort(key=lambda c: (bool(cats.get(c.hotel.id)), history(c.hotel.id), c.score), reverse=True)
+    cands.sort(key=lambda c: (bool(cats.get(c.hotel.id)), c.score + HISTORY_BONUS * history(c.hotel.id)), reverse=True)
     return cands[:limit], radius
 
 
-def build_compset(db: Session, hotel: Hotel, size: int = 5, today: date | None = None, keep_manual: bool = True) -> list[CompetitorSet]:
+def target_size(db: Session, hotel: Hotel) -> int:
+    """Otomatik rakip sayısı: paketin rakip sınırı, en çok settings.compset_size."""
+    limit = db.execute(select(Plan.max_competitors).join(Subscription, Subscription.plan_id == Plan.id).where(
+        Subscription.hotel_id == hotel.id, Subscription.status.in_(("trial", "active", "past_due")))
+        .order_by(Subscription.started_at.desc())).scalars().first()
+    return min(limit or settings.compset_size, settings.compset_size)
+
+
+def build_compset(db: Session, hotel: Hotel, size: int | None = None, today: date | None = None, keep_manual: bool = True) -> list[CompetitorSet]:
     """Rakip setini (yeniden) oluşturur. Otelin elle eklediği rakipler korunur."""
+    size = size or target_size(db, hotel)
     existing = list(db.execute(select(CompetitorSet).where(CompetitorSet.hotel_id == hotel.id)).scalars())
     manual = [c for c in existing if c.is_manual and keep_manual]
     rejected = set(db.execute(

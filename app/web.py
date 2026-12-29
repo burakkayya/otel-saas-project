@@ -52,7 +52,8 @@ def fmt_pct(value: Any, digits: int = 1, sign: bool = False) -> str:
     if value is None:
         return "—"
     v = float(value)
-    prefix = "+" if sign and v > 0 else ("−" if v < 0 else "")
+    zero = round(abs(v), digits) == 0  # yuvarlanınca sıfır olan değer işaretsiz yazılır
+    prefix = "" if zero else "+" if sign and v > 0 else "−" if v < 0 else ""
     return f"{prefix}\u2060%\u2060{fmt_number(abs(v), digits)}"
 
 
@@ -64,6 +65,22 @@ def fmt_signed(value: Any, digits: int = 1) -> str:
     if round(abs(v), digits) == 0:
         return fmt_number(0, digits)
     return ("+" if v > 0 else "−") + fmt_number(abs(v), digits)
+
+
+def fmt_input(value: Any) -> str:
+    """Form alanına yazılan ondalık sayı: 0,0074; tam sayıda virgül yok. Kullanıcının kendi yazdığı metin olduğu gibi kalır."""
+    if value is None or isinstance(value, str):
+        return value or ""
+    s = f"{float(value):.6f}".rstrip("0").rstrip(".")
+    return s.replace(".", ",")
+
+
+_TR_ORDER = {c: i for i, c in enumerate("abcçdefgğhıijklmnoöpqrsştuüvwxyz")}
+
+
+def tr_key(text: str) -> list[int]:
+    """Türk alfabesine göre sıralama anahtarı (Python İ ve Ç'yi Z'den sonraya koyar)."""
+    return [_TR_ORDER.get(c, -1) for c in text.replace("I", "ı").replace("İ", "i").lower()]
 
 
 AUDIT_LABELS = {
@@ -80,7 +97,11 @@ AUDIT_LABELS = {
     "suggestion_applied": "Öneri uygulandı", "suggestion_ignored": "Öneri yok sayıldı", "suggestion_reset": "Öneri işareti kaldırıldı",
     "weights_tuned": "Motor ağırlıkları sonuçlara göre ayarlandı",
     "suggestions_regenerated": "Öneriler yeniden hesaplandı", "system_settings": "Sistem ayarları değişti",
-    "user_created": "Kullanıcı oluşturuldu", "user_toggled": "Kullanıcı durumu değişti",
+    "user_created": "Kullanıcı oluşturuldu", "user_toggled": "Kullanıcı durumu değişti", "seed_demo": "Demo veri kurulumu",
+}
+AUDIT_ENTITY_LABELS = {
+    "user": "Kullanıcı", "hotel": "Otel", "plan": "Paket", "subscription": "Abonelik", "invoice": "Fatura", "event": "Etkinlik",
+    "provider_cost": "Sağlayıcı", "model": "Model", "system": "Sistem", "room_type": "Oda tipi", "compliance": "Yasal kontrol", "job": "İş",
 }
 EVENT_CATEGORY_LABELS = {"festivals": "Festival", "concerts": "Konser", "conferences": "Konferans", "expos": "Fuar",
                          "sports": "Spor", "community": "Yerel etkinlik", "public-holidays": "Resmi tatil",
@@ -101,6 +122,22 @@ def rationale_drivers(r: dict | None, limit: int = 3, brief: bool = False) -> li
         pct = round(float(pi) * 100)
         out.append((abs(float(pi) - 1) * 100, {"dir": "down" if pi < 1 else "up",
                     "text": f"Fiyat konumunuz: geçmişte rakip medyanının %{pct} düzeyinde"}))
+    level, fill = float(r.get("level_factor") or 1), float(r.get("scarcity") or 1)
+    if fill >= 1.03 and r.get("demand_rooms"):
+        out.append(((fill - 1) * 100 + 1, {"dir": "up", "text": f"Satılanla birlikte beklenen talep {float(r['demand_rooms']):.0f} oda, {r.get('rooms')} odanız var"}))
+    elif fill <= 0.97 and r.get("demand_rooms"):
+        out.append(((1 - fill) * 100 + 1, {"dir": "down", "text": f"Satılanla birlikte beklenen talep {float(r['demand_rooms']):.0f} oda, {r.get('rooms')} odanız var"}))
+    trial = float(r.get("trial_pct") or 0)
+    if abs(trial) >= 3:
+        out.append((abs(trial) + 0.9, {"dir": "up" if trial > 0 else "down",
+                    "text": f"Fiyat denemesi: öneri %{abs(trial):.0f} {'yukarıda' if trial > 0 else 'aşağıda'} tutuluyor, misafirin tepkisi ölçülüyor"}))
+    if abs(level - 1) >= 0.03:
+        out.append((abs(level - 1) * 100 + 0.8, {"dir": "up" if level > 1 else "down",
+                    "text": f"Kendi satışınıza göre fiyat düzeyiniz %{abs(level - 1) * 100:.0f} {'düşük' if level > 1 else 'yüksek'}"}))
+    mm = r.get("market_move_pct")
+    if mm is not None and abs(float(mm)) >= 3:
+        out.append((abs(float(mm)) + 0.6, {"dir": "up" if mm > 0 else "down",
+                    "text": f"Rakipler bu gece alışılmış fiyatlarının %{abs(float(mm)):.0f} {'üzerinde' if mm > 0 else 'altında'}"}))
     mc = r.get("comp_median_change_7d_pct")
     if mc is not None and abs(float(mc)) >= 1:
         out.append((abs(float(mc)), {"dir": "up" if mc > 0 else "down",
@@ -143,7 +180,8 @@ def rationale_drivers(r: dict | None, limit: int = 3, brief: bool = False) -> li
         # her satırda aynı olan fiyat konumunu tekrar etme.
         said = {"high_demand": "Talep ", "low_demand": "Talep ", "ahead": "Rezervasyon hızı", "behind": "Rezervasyon hızı",
                 "ahead_market": "Tahmini doluluk", "behind_market": "Tahmini doluluk", "compression": "Tahmini doluluk",
-                "market_up": "Rakip fiyatları", "market_down": "Rakip fiyatları"}.get(r.get("scenario") or "")
+                "night_up": "Rakipler bu gece", "night_down": "Rakipler bu gece",
+                "level_low": "Kendi satışınıza", "level_high": "Kendi satışınıza", "filling": "Satılanla birlikte", "quiet": "Satılanla birlikte", "trial": "Fiyat denemesi", "market_up": "Rakip fiyatları", "market_down": "Rakip fiyatları"}.get(r.get("scenario") or "")
         out = [(w, d) for w, d in out if d["dir"] != "flat" and not d["text"].startswith("Fiyat konumunuz")
                and not (said and d["text"].startswith(said))]
     return [d for _, d in out[:limit]]
@@ -233,10 +271,10 @@ def hue_for(name: str | None) -> int:
 
 
 templates.env.filters.update(combine=lambda a, b: {**(a or {}), **(b or {})}, spark=spark_path, initials=initials, hue=hue_for,
-    num=fmt_number, eur=fmt_eur, pct=fmt_pct, signed=fmt_signed, dt=fmt_date, ago=ago, json=to_json,
+    num=fmt_number, eur=fmt_eur, pct=fmt_pct, signed=fmt_signed, inp=fmt_input, dt=fmt_date, ago=ago, json=to_json,
 )
 templates.env.globals.update(settings=settings, today=date.today, rationale_drivers=rationale_drivers,
-                             AUDIT_LABELS=AUDIT_LABELS, EVENT_CATEGORY_LABELS=EVENT_CATEGORY_LABELS,
+                             AUDIT_LABELS=AUDIT_LABELS, AUDIT_ENTITY_LABELS=AUDIT_ENTITY_LABELS, EVENT_CATEGORY_LABELS=EVENT_CATEGORY_LABELS,
                              map_covers=turkey_map.covers)
 
 

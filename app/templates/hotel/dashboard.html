@@ -76,7 +76,7 @@
 {% set ex = t.expected_occ if t else none %}
 {% call ui.more("Doluluk: siz ve rakipleriniz", "Bu gece siz " ~ occ_pct(occ.tonight.own) ~ ", rakipler " ~ occ_pct(occ.tonight.comp)) %}
   {{ ui.facts([
-      ("Siz, bu gece", occ_pct(occ.tonight.own), ("%" ~ (oe.low * 100)|round|int ~ " ile %" ~ (oe.high * 100)|round|int ~ " arası" ~ (", satışa kapalı" if oe.closed else "")) if oe else none),
+      ("Siz, bu gece", occ_pct(occ.tonight.own), ("%" ~ (oe.low * 100)|round|int ~ " ile %" ~ (oe.high * 100)|round|int ~ " arası" ~ (", satışa kapalı" if oe.closed else "")) if oe else ("oda takvimlerinizden" if occ.tonight.calendar else none)),
       ("Rakipler, bu gece", occ_pct(occ.tonight.comp), (occ.tonight.comp_n ~ " rakibin ortası") if occ.tonight.comp_n else none),
       ("Normalde beklenen", occ_pct(ex), "geçmişinize göre" if ex is not none else "geçmişiniz biriktikçe hesaplanır"),
   ]) }}
@@ -85,7 +85,7 @@
       {"label": "Siz", "data": occ.own, "color": "series-1"},
       {"label": "Rakipler", "data": occ.comp, "color": "series-3"},
       {"label": "Normalde beklenen", "data": occ.expected, "color": "series-2", "dash": true}]}, "dash-occ", "short", "Tahmini doluluk, siz ve rakipler", true) }}
-  <p class="note">Satış kanalındaki açık oda sayısından tahmin edilir; kesin değer değildir.</p>
+  <p class="note">{% if occ.tonight.calendar %}Sizinki oda takvimlerinizden okunur; rakiplerinki satış kanalındaki açık oda sayısından tahmin edilir.{% else %}Satış kanalındaki açık oda sayısından tahmin edilir; kesin değer değildir.{% endif %}</p>
 {% endcall %}
 
 {% call ui.more("Önümüzdeki 60 günün fiyatları", "Ortalama öneri " ~ k.sug_avg|eur ~ ", rakipler " ~ k.median_avg|eur) %}
@@ -100,7 +100,7 @@
   <details class="table-view"><summary>Tablo olarak göster</summary>
     <div class="table-wrap" style="max-height:320px"><table class="data">
       <thead><tr><th>Tarih</th><th class="num">Öneri</th><th class="num">Şu an</th><th class="num">Rakipler</th><th class="num">Talep</th></tr></thead>
-      <tbody>{% for i in range(data.chart.labels|length) %}<tr><td>{{ data.chart.labels[i]|dt('day') }}</td><td class="num">{{ data.chart.suggested[i]|eur }}</td><td class="num">{{ data.chart.own[i]|eur }}</td><td class="num">{{ data.chart.median[i]|eur }}</td><td class="num">{{ data.chart.demand[i]|num }}</td></tr>{% endfor %}</tbody>
+      <tbody>{% for i in range(data.chart.labels|length) %}<tr><td class="nowrap">{{ data.chart.labels[i]|dt('day') }}</td><td class="num">{{ data.chart.suggested[i]|eur }}</td><td class="num">{{ data.chart.own[i]|eur }}</td><td class="num">{{ data.chart.median[i]|eur }}</td><td class="num">{{ data.chart.demand[i]|num }}</td></tr>{% endfor %}</tbody>
     </table></div>
   </details>
 {% endcall %}

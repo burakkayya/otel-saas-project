@@ -166,7 +166,7 @@
 
 {% macro status_badge(s) -%}
 {% set m = {"active": ("good", "Aktif"), "trial": ("info", "Deneme"), "past_due": ("warn", "Ödeme gecikti"),
-            "canceled": ("", "İptal"), "paid": ("good", "Ödendi"), "open": ("info", "Açık"), "failed": ("bad", "Başarısız"),
+            "canceled": ("", "İptal"), "disabled": ("", "Devre dışı"), "paid": ("good", "Ödendi"), "open": ("info", "Açık"), "failed": ("bad", "Başarısız"),
             "void": ("", "Geçersiz"), "success": ("good", "Başarılı"), "running": ("info", "Çalışıyor")} %}
 {% set v = m.get(s, ("", s)) %}<span class="badge {{ v[0] }}"><span class="dot"></span>{{ v[1] }}</span>
 {%- endmacro %}
@@ -203,7 +203,7 @@
     <tbody>{% for i in range(data.labels|length) %}{% set lb = data.labels[i] %}
       <tr><td class="nowrap">{{ lb|dt('day') if (lb is string and lb|length == 10 and lb[4] == '-') else lb }}</td>
       {% for s in data.series %}{% set v = s.data[i] if i < s.data|length else none %}
-        <td class="num">{{ '—' if v is none else (v|eur if data.unit == 'eur' else (v|pct(1) if data.unit == 'pct' else v|num(1 if data.unit == '' else 0))) }}</td>
+        <td class="num">{{ '—' if v is none else (v|eur if data.unit == 'eur' else (v|pct(0) if data.unit == 'pct' else v|num(2 if data.unit == '' else 0))) }}</td>
       {% endfor %}</tr>
     {% endfor %}</tbody>
   </table></div>

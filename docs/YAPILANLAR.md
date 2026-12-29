@@ -350,3 +350,186 @@ Bütün ekranların görünümü yenilendi; kurallar `DESIGN.md` içinde.
 - **Diğer ekranlar:** başlıkta otelin kendi çevresi, Rakiplerim'de gerçek harita, yönetim özetinde ülke haritası. Gökyüzü
   geçişleri, gölgeler ve büyük yuvarlak köşeler kaldırıldı.
 - **Demo veri:** 98 otel, 11 abone; İstanbul, Kapadokya ve Uludağ eklendi.
+
+## 20. Kusur düzeltmeleri (26 Aralık 2026)
+
+- **Beklenen doluluk:** kova medyanı yerine son gecelere ağırlık veren (yarı ömür 21 gün) kırpılmış ortalama. Az odalı otelde
+  eğri düz çıkmıyor, sezon biterken beklenti gerçeğe daha çabuk iniyor. 11 demo otelde ortalama hata 10,0 puandan 7,2 puana,
+  sapma 6,3 puandan 2,9 puana düştü. Model `v1.3-pace`; yönetimden kaydedilmiş sürüm etiketi kendiliğinden değişmez.
+- **Geçmiş test:** fiyat gözlemleri bir kez okunup bellekten kullanılıyor (`market.preloaded_rates`); 45 günlük ekran 16–20
+  saniye yerine yaklaşık 5 saniyede açılıyor. Sonuç, her gün veritabanına giden hesapla birebir aynı (test: `test_services.py`).
+- **Ekranlar:** masaüstü ve telefonda hizalar, bölünen tarihler, kesilen otel adları, yarım görünen sekmeler, küçük dokunma
+  alanları, üst üste binen etiketler. Sayılar her yerde Türkçe yazılıyor (0,05); sıfıra yuvarlanan değişim işaretsiz ("aynı").
+
+Testler: 378 birim/entegrasyon ve 13 tarayıcı senaryosu geçti; 42 ekran masaüstü ve telefonda yeniden tarandı.
+
+## 21. Veri kaynakları yenilendi (27 Aralık 2026)
+
+LiteAPI ve Travelpayouts kaldırıldı.
+
+| Kaynak | Ne için | Durum |
+|---|---|---|
+| DataForSEO Google Hotels | Rakip fiyatı (gecelik en düşük) ve pazar sıkışıklığı | 28 Aralık: liste ve takvim canlı çalıştı |
+| DataForSEO Google Trends | Kaynak pazarlardan arama ilgisi, haftalık | 28 Aralık: canlı çalıştı (TR, DE) |
+| SerpApi Google Flights | Uçuş fiyat baskısı, haftalık, ayda en çok 240 istek | 28 Aralık: canlı çalıştı |
+| Google Places / ECB | Konum / kur | Çalışıyor |
+| PredictHQ | Etkinlik | Kapalı (`PREDICTHQ_ENABLED=false`); aboneliği bitmiş |
+| Otelin iCal takvimi | Kendi doluluğu, takvimdeki karşılık (tahmini), saatlik | Anahtar gerekmez |
+| SMTP | Parola sıfırlama e-postası | SMTP hesabı girilmeli |
+
+Bilinen sınırlar:
+- Canlı modda rakiplerin kalan oda sayısı ve doluluk tahmini yoktur; yerine "fiyatı görünmeyen rakip payı" kullanılır.
+  Demo verisi hâlâ oda sayısı ürettiği için demo ekranlarında rakip doluluğu görünür.
+- Google tek fiyat verir: canlıda yalnız standart oda kıyaslanır.
+
+
+## 22. Öneri motoru v2 (28 Aralık 2026)
+
+Model `v2.0-market`. Gerçek Bodrum fiyatlarıyla (Google Hotels, 13 otel, 61 gece) ölçülünce eski motorun gecelerin
+%88'inde "indir" dediği görüldü. Nedenleri ve düzeltmeleri:
+
+| Kusur | Düzeltme |
+|---|---|
+| Rakip ortancası, o gece kimin fiyatı göründüğüne göre zıplıyordu | `market_level.py`: her rakip kendi alışılmış fiyatıyla kıyaslanır |
+| Mevsim iki kez sayılıyordu (rakip fiyatı + ayrıca indirim) | Mevsim ayarı ve ölü sezonda tabana çekme kaldırıldı |
+| Etkinlik ve tatil yokken talep "çok düşük" çıkıyordu | 50 = normal; etkinlik ve tatil yalnız ekler |
+| Arama ilgisi mevsimle düşüyordu | Önceki iki yılın aynı haftalarıyla kıyas |
+| Yılbaşı gecesi tatil sayılmıyordu, bayramın son akşamı sayılıyordu | Tatil puanı gece bazında |
+| Kışın kapanan otel "dolu" sayılıyordu | Üst üste 10 gece fiyatsız otel hesaptan çıkar |
+| Rakipler boş diye her yakın geceye indirim | Kaldırıldı |
+| Küçük farklar da öneri oluyordu | Fark olağan oynamadan küçükse mevcut fiyat korunur |
+
+**Korumalar:** dolu otele (%85+) ve özel geceye indirim yok; son 3 günde doluluğu %60 altındaki otele zam yok; uzak gecede indirimin bir bölümü
+ertelenir; tek öneride en çok %25 artış, %15 indirim.
+
+**Ölçüm** (aynı veri, eski → yeni):
+
+| | Eski | Yeni |
+|---|---|---|
+| Gerçek fiyatlar: "indir" denen gece | %88 | %5 |
+| Gerçek fiyatlar: %15 ucuza konan gecede "artır" | 45 / 82 | 76 / 82 |
+| Gerçek fiyatlar: aynı gecelerde ters yön ("indir") | 18 / 82 | 0 / 82 |
+| Gerçek fiyatlar: %15 pahalı gecede "indir" | 86 / 91 | 71 / 91 |
+| Demo, 7 gün kala: doğru fiyata dokunmama | %15 | %70 |
+| Demo, 7 gün kala: %15'lik yanlıştan geriye kalan | %9,6 | %3,4 |
+
+Pahalı gecelerde yeni motorun daha az "indir" demesi bilinçlidir: yılbaşı gibi özel geceler ve uzak geceler korunur.
+Bu ölçüm motorun yanlış fiyatı bulduğunu gösterir; geliri artırdığını göstermez (bkz. ACIK_KONULAR 2.4).
+
+**Diğer:**
+- Tarama varsayılanı yalnız aboneler ve rakipleri. Yeni abonenin rakipleri taramadan önce kurulur; ilk gün öneri çıkar.
+- Rakip sayısı 5 yerine en çok 8 (paketin sınırı içinde). Fiyat bandı rakip seçiminde daha ağır; liste aramasıyla gelen tek
+  gecelik fiyat da kullanılır. Otel listesi haftada bir çekilir.
+- PredictHQ `PREDICTHQ_ENABLED` ile kapalı. DataForSEO isteklerinde 90 saniyelik süre gerçekten uygulanıyor.
+- Gerçek veriyle uçtan uca deneme: bir otel, 8 rakip, 61 öneri; geçici veritabanında, yaklaşık 0,02 $ ve 4 SerpApi isteği.
+- Gerileme testi: `tests/unit/test_market_decisions.py`, adları çıkarılmış gerçek fiyatlarla.
+
+
+## 23. Öneri motoru v5: kendi satışından öğrenme ve etki ölçümü (29 Aralık 2026)
+
+Model `v5.0-talep`. Oda takvimleri (iCal) bağlı otelde motor otelin kendi satışından öğrenir; takvim yoksa v2 kuralları geçerlidir.
+Hiç yayınlanmayan v3 ve v4 sürümlerinin yerini aldı. Öncelik sırası: önce kâr, sonra doluluk; önerileri uygulayan otel zarar etmesin.
+
+- **Gecenin talebi.** Kaç oda isteneceği mevsim, hafta sonu ve rakiplerin o geceki fiyatından tahmin edilir; gecenin kendi
+  rezervasyonları geldikçe düzelir. Otelin ya da komşu gecenin dolu geçtiği günler "talep yok" sayılmaz.
+- **Pazarın düzeyi.** Az rakip fiyatı okunan gecede tek rakibin oynaması pazar hareketi sayılmaz; gecenin düzeyi yakın gecelere çekilir.
+- **İptaller.** Yeniden açılan oda `ical_releases` tablosuna yazılır; iptal edilip yeniden satılan oda "geç dolmuş" sayılmaz.
+- **Fiyat duyarlılığı (v5).** Her fiyat değişikliğinden öğrenilir: aynı gecenin rezervasyonu yeni fiyatla hızlandı mı, yavaşladı mı?
+  Gece kendisiyle kıyaslandığı için yoğun gecenin hem pahalı hem dolu olması yanıltmaz. v4 yalnız kurayla verilen fiyat
+  farklarından öğreniyordu. Bir günde olağanın çok üstünde gelen toplu satış tek karar sayılır. Altıncı ayda duyarlılık hatası 0,35'ten 0,17'ye, ikinci ayda 0,32'den 0,19'a indi (log ölçeği; ayar için kullanılan oteller).
+- **Fiyat.** Kalan odadan beklenen kazancı (gelir − oda gideri) en yüksek yapan fiyat doğrudan önerilir. Otelin kendi fiyatından az
+  kazandırma ihtimali, kazançtan dört kat fazla sayılır; az bilinirken otelin fiyatından uzaklaşılmaz. Denenmiş aralığın en çok %40
+  dışına, toplamda otelin kendi düzeyinin 0,55–2 katı içinde. Tek öneride en çok %35 artış, %22 indirim (takvimsiz otelde %25 ve %15).
+- **Oda gideri (v5).** Otel, dolu bir odanın gecelik giderini Ayarlar'da girebilir (`app_settings`, `room_cost:{otel}`); %15 komisyon
+  varsayımıyla büyütülür. Girilmezse alışılmış fiyatın %20'si sayılır.
+- **Karşılaştırma geceleri.** İlk iki ay sekiz haftada bir, sonra on altı haftada bir; hafta içi ve hafta sonu ayrı kura.
+  O gecelerde değişiklik önerilmez. Artık yalnız etkiyi ölçmeye yaradıkları için v4'tekinin yaklaşık yarısı kadar.
+- **Deneme geceleri.** Diğer gecelerde öneri kurayla en çok %8 yukarıda ya da aşağıda tutulur; öğrendikçe pay küçülür. Öneride
+  açıkça yazar. Bayram, yılbaşı ve büyük etkinlik geceleri kuraya girmez. Otel ikisini birlikte Ayarlar'dan kapatabilir.
+- **Etki ölçümü.** Öneri verilen gecelerin oda başına geliri ve doluluğu karşılaştırma geceleriyle kıyaslanır; başka otel taramak
+  gerekmez. Hata payı kuranın yeniden çekilmesiyle bulunur. En az 7 karşılaştırma gecesi gerekir (yaklaşık iki ay).
+
+### Benzetim sonuçları
+
+Gerçek otel verisi yok. Ölçüm `tests/sim/otel_sim.py` ile yapıldı: misafirler tek tek üretilir, otel önerileri uygular,
+takvim iCal'daki gibi yalnız kapanan geceleri gösterir. **Bunlar benzetim sonuçlarıdır, gerçek gelir değildir.**
+Ölçü: 182 günde katkının (gelir − oda başı gider) ve doluluğun, aynı misafirlerle otelin kendi fiyatlarına göre değişimi. Öneriler altı
+günde bir uygulanır. Motor her misafir akışında baştan çalıştırılır; v4 raporundaki yöntem bulunan fiyatları başka akışta tekrar
+oynattığı için kazancı olduğundan düşük gösteriyordu, o yüzden aşağıdaki v4.1 rakamları eski tablolarla aynı değildir.
+
+Motor kesinleştikten sonra seçilen, ayar için kullanılmamış 96 otel (tohum 3000–3095, ikişer misafir akışı; zarar: %1'den fazla kayıp):
+
+| Otelin başlangıçtaki hatası | Kâr v4.1 | Kâr v5 | Doluluk v4.1 | Doluluk v5 | Zarar eden v5 |
+|---|---|---|---|---|---|
+| %25 ucuz | +%9,9 | +%13,3 | −0,5 puan | −1,0 puan | 0 / 20 |
+| %15 ucuz | +%8,0 | +%9,9 | +2,1 puan | +2,0 puan | 0 / 19 |
+| Doğru | +%3,8 | +%4,9 | +7,4 puan | +8,0 puan | 0 / 19 |
+| %15 pahalı | +%12,1 | +%14,2 | +15,6 puan | +18,3 puan | 0 / 19 |
+| %25 pahalı | +%12,9 | +%13,9 | +15,9 puan | +17,2 puan | 1 / 19 |
+| **Hepsi** | **+%9,3** | **+%11,3** | **+8,0 puan** | **+8,8 puan** | **1 / 96** (v4.1: 2) |
+
+| Otelin büyüklüğü | Kâr v4.1 | Kâr v5 | Doluluk v5 | Zarar eden v5 |
+|---|---|---|---|---|
+| 8 oda ve altı | +%7,4 | +%9,4 | +8,2 puan | 0 / 15 |
+| 9–16 oda | +%7,4 | +%8,9 | +6,7 puan | 0 / 24 |
+| 17–30 oda | +%9,6 | +%11,7 | +7,4 puan | 1 / 41 (−%1,2) |
+| 31 oda ve üstü | +%13,3 | +%15,4 | +16,1 puan | 0 / 16 |
+
+v5'in v4.1'e göre farkı: kâr +1,9 ± 0,3 puan, doluluk +0,8 ± 0,5 puan. 192 otel-sezonun 3'ü ekside kapandı (v4.1'de 11), en kötüsü −%2,4.
+Doluluğu 2 puandan fazla düşen 6 otelin hepsi olması gerekenden ucuzdu ve %78'den fazla doluydu; daha az odayla %8–17 daha çok kazandılar.
+
+Zorlu koşullar (her biri ayar için kullanılmamış 20 otel, tohum 3120–3139, tek misafir akışı):
+
+| Koşul | Kâr | Doluluk (puan) | Zarar eden | En kötü otel |
+|---|---|---|---|---|
+| Olağan | +%11,3 | +10,8 | 0 | +%0,1 |
+| Talep sezon ortasında %40 düşer | +%12,8 | +12,2 | 2 | −%2,1 |
+| Talep sezon ortasında %60 artar | +%11,3 | +7,4 | 0 | −%0,5 |
+| Rakipler fiyat kırar | +%17,3 | +15,3 | 0 | +%0,6 |
+| Haftada bir toplu grup satışı | +%8,3 | +7,2 | 0 | −%0,3 |
+| Rakip fiyatlarının yarısı okunamaz | +%9,8 | +7,2 | 0 | −%0,1 |
+| Odaların bir bölümü bakımda | +%11,3 | +9,5 | 0 | +%1,0 |
+| Misafir bir fiyattan sonra birden vazgeçer | +%20,7 | +15,1 | 0 | +%0,5 |
+| 5 odalı otel | +%8,1 | +7,6 | 1 | −%1,3 |
+| 8 odalı otel | +%9,0 | +7,8 | 0 | −%0,6 |
+| 120 odalı otel | +%14,7 | +9,7 | 0 | −%0,7 |
+| Fiyata neredeyse duyarsız misafir | +%3,5 | +3,0 | 1 | −%1,9 |
+| Fiyata çok duyarlı misafir | +%26,0 | +15,7 | 0 | +%5,3 |
+| Takvim yeni bağlandı, geçmiş yok | +%10,0 | +10,5 | 1 | −%3,8 |
+| Önerilerin %60'ı uygulanır | +%7,0 | +6,2 | 1 | −%1,3 |
+| Oda gideri %35, otel girmemiş | +%10,9 | +13,2 | 1 | −%2,3 |
+| Oda gideri %35, otel girmiş | +%11,3 | +12,0 | 0 | +%0,1 |
+| Takvim bağlı değil (yalnız pazar) | +%0,6 | −0,1 | 2 | −%1,3 |
+
+360 denemenin 9'unda %1'den fazla zarar var, en kötüsü −%3,8. İlk sınavda (tohum 3100–3119) bu sayı 13, en kötüsü −%6,5 idi ve toplu grup satışları öne
+çıkıyordu: on odayı birden kapatan grup, on misafirin fiyatı uygun bulması gibi okunuyordu. Artık tek karar sayılıyor (ayar otellerinde o koşulda
+kâr +2,2 ± 0,6 puan, zarar eden 3'ten 1'e). Düzeltmeden sonra yukarıdaki iki tablo son sürümle yeniden ölçüldü.
+
+**Neden sıfır zarar sözü verilemez?** Ayar için kullanılan 60 otelde birkaç misafir akışında üst üste zarar eden tek otel, 8 odalı ve gecede üç oda satan bir
+oteldi (−%2 ile −%5). Bu kadar az satışla altı ayda fiyatın doğru olup olmadığı anlaşılamıyor. Kaybı sıfıra
+indirmenin tek yolu fiyatı hiç değiştirmemektir. Gerçek hayatta benzetimde olmayan şeyler de vardır.
+
+**Kalan kazanç nerede?** Her gecenin talebini ve misafirin duyarlılığını baştan bilen, fiyatı her gün değiştiren motor aynı ölçüyle
+yaklaşık +%18–19 kazanıyor (ayar için kullanılan 30 otel). Hiçbir motor bunları baştan bilemez; duyarlılık baştan bilinse kazanç en çok 0,7 puan artıyor.
+Kalanı gecenin talebini önceden bilememekten geliyor.
+
+Denenip alınanlar (ayar için kullanılan otellerde, kâr puanı): en iyi fiyatı doğrudan önermek (+0,6), her fiyat değişikliğinden öğrenmek
+(yaklaşık +0,6), karşılaştırma gecelerini seyreltmek (+0,5), adım sınırını genişletmek (+0,5 ± 0,2), temkini doluluktan bağımsız yapmak (kâr −0,4;
+en büyük zarar −%4,9'dan −%1,4'e). Gider varsayımını %15'ten %20'ye çıkarmak kârı değiştirmedi, en büyük zararı küçülttü.
+
+Denenip alınmayanlar: eşit kazançta ucuz fiyatı seçmek (doluluk +0,5 ile +1,5 puan, kâr −0,2 ile −0,3), temkini iki katına çıkarmak
+(kâr −0,8, zarar azalmadı), ani talep değişimini daha gevşek izlemek (kâr −0,1 ile −0,8), denemeleri kaldırmak (+0,2 ± 0,2, en büyük zarar arttı), deneme payını büyütmek (fark yok).
+
+Etki ölçümünün kendisi: 60 otelin kendi satışına bilinen bir etki eklendi, her otelde altı ayrı kura denendi. Bir aydan altı aya kadar
+gelir aralığı %90–92, doluluk aralığı %86–92 oranında gerçeği kapsadı; hiç etki yokken yanlış alarm %8–12. %8'lik gerçek gelir etkisi altı ay sonunda tek
+otelde beşte birinde tesadüften ayırt edilebildi; gerisinde ekran "ayırt edilemiyor" der. Motorun uygulandığı otellerde ölçüm gerçek etkinin altında
+kalır: çok gecelik konaklamalar kazancın bir bölümünü karşılaştırma gecelerine de taşır (v4.0 ile 40 otelde ölçülen +%7,2, gerçek +%10,8).
+
+### Sınırlar
+
+- En az 4 oda ve odaların yarısı, oda başına ayrı takvimle bağlı olmalı.
+- Az satan otel yavaş öğrenir ve yanlış öğrenebilir. Düzey az veriyle öğrenildiyse öneri "orta güven" ile gösterilir.
+- Gideri fiyatının %20'sinden çok yüksek olan otel bunu Ayarlar'a girmeli; girmezse motor fazla indirim önerebilir (yukarıdaki tablo).
+- iCal'da kapatılan oda ile satılan oda ayrılmaz; uzun kapanışlar elenir, kısa olanlar satış sayılır.
+- Gelir, gecenin takvimde kapandığı günkü fiyattan tahmin edilir; gerçek satış fiyatı ve indirimler görünmez.
+- Takvimsiz otelde gerçek Bodrum fiyatlarıyla sonuç v2 ile birebir aynıdır (698 gece).

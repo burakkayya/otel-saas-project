@@ -30,7 +30,7 @@
       {% if own_price and action != 'hold' %}<span class="pband-m low" style="left:{{ ((own_price|float - mn) * k)|round(1) }}%"><b>şu an {{ own_price|eur }}</b></span>{% endif %}
       <span class="pband-m sug" style="left:{{ ((sp - mn) * k)|round(1) }}%"><b>öneri {{ sp|eur }}</b></span>
     </div></div>
-  {{ ui.facts([("Tahmini doluluğunuz", occ_pct(occ.own), none)] + ([("Bu tarihte beklenen", occ_pct(r.expected_occ), none)] if r.expected_occ is not none else []) + [("Rakiplerin doluluğu", occ_pct(occ.comp), none)]) }}
+  {{ ui.facts([("Doluluğunuz" if occ.calendar else "Tahmini doluluğunuz", occ_pct(occ.own), "oda takvimlerinizden" if occ.calendar else none)] + ([("Bu tarihte beklenen", occ_pct(r.expected_occ), none)] if r.expected_occ is not none else []) + [("Rakiplerin doluluğu", occ_pct(occ.comp), none)]) }}
 </div></div>
 {% set named = comp_prices|selectattr('price')|list %}
 <div class="more-group">
@@ -46,16 +46,16 @@
 {% endcall %}
 
 {% call ui.more("Bu tarihte rakip fiyatları", (named|length ~ " rakip, ortası " ~ r.comp_median|eur) if named else "Fiyat gözlenmedi", flush=True) %}
-  <table class="data"><thead><tr><th>Otel</th><th class="num">Fiyat</th><th class="num">Kalan oda</th></tr></thead><tbody>
+  <table class="data comps"><thead><tr><th>Otel</th><th class="num">Fiyat</th><th class="num">Kalan oda</th></tr></thead><tbody>
     {% for c in named|sort(attribute='price', reverse=True) %}<tr><td>{{ c.name }}</td><td class="num cell-strong">{{ c.price|eur }}</td><td class="num">{{ c.available if c.available is not none else '—' }}</td></tr>{% endfor %}
     <tr class="self"><td>Önerilen fiyatınız</td><td class="num">{{ s.suggested_price|eur }}</td><td></td></tr>
-    {% for c in comp_prices if not c.price %}<tr><td>{{ c.name }}</td><td class="num muted">{{ 'Kapalı' if c.closed else 'Bu kategoride oda yok' }}</td><td class="num">{{ c.available if c.available is not none else '—' }}</td></tr>{% endfor %}
+    {% for c in comp_prices if not c.price %}<tr><td>{{ c.name }}</td><td class="num muted wrap">{{ 'Kapalı' if c.closed else 'Bu tipte oda yok' }}</td><td class="num">{{ c.available if c.available is not none else '—' }}</td></tr>{% endfor %}
   </tbody></table>
 {% endcall %}
 
 {% call ui.more("Hesaplamada kullanılan veriler", r.season_label) %}
   <p>{{ r.text }}</p>
-  <dl class="kv">
+  <dl class="kv long">
     <dt>Rakip sayısı</dt><dd>{{ r.comp_count }}{% if r.comp_closed %} ({{ r.comp_closed }} rakipte oda kapalı){% endif %}</dd>
     <dt>Rakip fiyatlarının dağılımı</dt><dd>en ucuz çeyrek {{ r.comp_p25|eur }}, orta {{ r.comp_median|eur }}, en pahalı çeyrek {{ r.comp_p75|eur }}, en pahalı onda bir {{ r.comp_p90|eur }}</dd>
     <dt>Rakip fiyatı, son 7 gün</dt><dd>{{ r.comp_median_change_7d_pct|pct(1, true) }}</dd>
@@ -66,6 +66,9 @@
     <dt>Rakiplerin tahmini doluluğu</dt><dd>{{ occ_pct(occ.comp) }}</dd>
     {% if r.demand_components and r.demand_components.events %}<dt>Etkinlikler</dt><dd>{{ r.demand_components.events|join(', ') }}</dd>{% endif %}
     {% if r.demand_components and r.demand_components.holiday %}<dt>Tatil</dt><dd>{{ r.demand_components.holiday }}</dd>{% endif %}
+    {% if r.demand_rooms %}<dt>Beklenen talep</dt><dd>{{ r.demand_rooms|num(0) }} oda <span class="muted small">(satılanlar dahil, bugünkü fiyat düzeyinizde; takvimde {{ r.rooms }} oda bağlı)</span></dd>{% endif %}
+    {% if r.level_factor %}<dt>Satışınızdan öğrenilen düzey</dt><dd>{{ r.level_factor|num(2) }} <span class="muted small">(1,00 düzeyiniz doğru)</span></dd>{% endif %}
+    {% if r.trial_pct %}<dt>Fiyat denemesi</dt><dd>{{ r.trial_pct|pct(1, true) }} <span class="muted small">(kurayla; misafirin tepkisi ölçülüyor)</span></dd>{% endif %}
     <dt>Toplam ayarlama</dt><dd>{{ r.adjustments_pct.total|pct(1, true) if r.adjustments_pct else '—' }}</dd>
     <dt>Tahmini üst sınır</dt><dd>{{ r.wtp_upper_estimate|eur }} <span class="muted small">{{ r.wtp_note }}</span></dd>
     {% if outcome and outcome.revpar_index is not none %}<dt>Rakiplere göre gelir (RevPAR endeksi)</dt><dd>{{ outcome.revpar_index|num(2) }}</dd>{% endif %}
@@ -77,7 +80,7 @@
 {% call ui.more("Önerinin geçmişi", history|length ~ " hesaplama") %}
   {{ ui.chart("line", {"labels": history|map(attribute='created_at')|map('string')|map('truncate', 10, True, '')|list, "unit": "eur", "series": [{"label": "Öneri", "data": history|map(attribute='suggested_price')|map('float')|list, "color": "series-1", "points": true}]}, "hist-line", "short", "Önerinin geçmişi") }}
   <div class="table-wrap"><table class="data"><thead><tr><th>Hesaplama</th><th class="num">Öneri</th><th class="num">En düşük</th><th class="num">En yüksek</th></tr></thead><tbody>
-    {% for h in history|reverse %}<tr><td>{{ h.created_at|dt('datetime') }}</td><td class="num">{{ h.suggested_price|eur }}</td><td class="num">{{ h.price_floor|eur }}</td><td class="num">{{ h.price_ceiling|eur }}</td></tr>{% endfor %}
+    {% for h in history|reverse %}<tr><td class="nowrap">{{ h.created_at|dt('datetime') }}</td><td class="num">{{ h.suggested_price|eur }}</td><td class="num">{{ h.price_floor|eur }}</td><td class="num">{{ h.price_ceiling|eur }}</td></tr>{% endfor %}
   </tbody></table></div>
 {% endcall %}
 {% endif %}

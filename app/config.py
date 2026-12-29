@@ -49,33 +49,38 @@ class Settings:
     secure_cookies: bool = field(default_factory=lambda: _bool("SECURE_COOKIES", False))
 
     # Abonesi olmasa da taranan iller; abonesi olan iller kendiliğinden eklenir (bkz. services/regions.py).
-    # Boşsa demo modunda demo illeri, canlı modda LITEAPI_CITIES illeri (o da boşsa Muğla ve Antalya) taranır.
+    # Boşsa demo modunda demo illeri, canlı modda HOTEL_CITIES illeri (o da boşsa Muğla ve Antalya) taranır.
     scan_provinces_raw: str = field(default_factory=lambda: os.getenv("SCAN_PROVINCES", ""))
 
     # Tarama ufku (kaç gün ileriye fiyat çekilecek)
     horizon_days: int = field(default_factory=lambda: int(os.getenv("HORIZON_DAYS", "60")))
-    compset_size: int = 5
+    compset_size: int = 8  # otomatik kurulan rakip seti; paketin rakip sınırı daha küçükse o geçerli
 
     # Harici API anahtarları
-    # LiteAPI (Nuitee): rakip fiyatı ve kalan oda
-    liteapi_key: str = field(default_factory=lambda: os.getenv("LITEAPI_KEY", ""))
-    # İl -> taranacak ilçe/şehir adları ("Muğla:Bodrum,Marmaris;Antalya:Kemer"); boşsa varsayılan liste
-    liteapi_cities: str = field(default_factory=lambda: os.getenv("LITEAPI_CITIES", ""))
-    liteapi_max_hotels_per_city: int = field(default_factory=lambda: int(os.getenv("LITEAPI_MAX_HOTELS_PER_CITY", "40")))
-    # Kalan oda merdiveni ("2,3,5,8"); boş bırakılırsa kalan oda sorgulanmaz
-    liteapi_room_ladder: str = field(default_factory=lambda: os.getenv("LITEAPI_ROOM_LADDER", "2,3,5,8"))
-    # Boş değilse yalnızca bu LiteAPI otel kimlikleri taranır (virgülle)
-    liteapi_hotel_ids: str = field(default_factory=lambda: os.getenv("LITEAPI_HOTEL_IDS", ""))
+    # DataForSEO: Google Hotels (rakip fiyatı) ve Google Trends (arama ilgisi)
     dataforseo_login: str = field(default_factory=lambda: os.getenv("DATAFORSEO_LOGIN", ""))
     dataforseo_password: str = field(default_factory=lambda: os.getenv("DATAFORSEO_PASSWORD", ""))
-    # Uçuş talebi vekili (Aviasales fiyat önbelleği)
-    travelpayouts_token: str = field(default_factory=lambda: os.getenv("TRAVELPAYOUTS_TOKEN", ""))
-    # SerpApi (Google Hotels): şimdilik yalnızca doğrulama yoklamalarında kullanılıyor
+    # İl -> taranacak ilçe/şehir adları ("Muğla:Bodrum,Marmaris;Antalya:Kemer"); boşsa varsayılan liste
+    hotel_cities: str = field(default_factory=lambda: os.getenv("HOTEL_CITIES", ""))
+    hotel_max_per_city: int = field(default_factory=lambda: int(os.getenv("HOTEL_MAX_PER_CITY", "40")))
+    # SerpApi (Google Flights); ücretsiz plan ayda 250 istek
     serpapi_key: str = field(default_factory=lambda: os.getenv("SERPAPI_KEY", ""))
+    serpapi_monthly_limit: int = field(default_factory=lambda: int(os.getenv("SERPAPI_MONTHLY_LIMIT", "240")))
+    # PredictHQ (etkinlikler) şimdilik kapalı: abonelik bitti. Açmak için PREDICTHQ_ENABLED=true ve geçerli anahtar
+    predicthq_enabled: bool = field(default_factory=lambda: _bool("PREDICTHQ_ENABLED", False))
     predicthq_token: str = field(default_factory=lambda: os.getenv("PREDICTHQ_TOKEN", ""))
     google_maps_key: str = field(default_factory=lambda: os.getenv("GOOGLE_MAPS_KEY", ""))
     llm_api_key: str = field(default_factory=lambda: os.getenv("LLM_API_KEY", ""))
     llm_model: str = field(default_factory=lambda: os.getenv("LLM_MODEL", "claude-haiku-5-5"))
+
+    # E-posta (herhangi bir SMTP hesabı; boşsa e-posta gönderilmez)
+    smtp_host: str = field(default_factory=lambda: os.getenv("SMTP_HOST", ""))
+    smtp_port: int = field(default_factory=lambda: int(os.getenv("SMTP_PORT", "587")))
+    smtp_user: str = field(default_factory=lambda: os.getenv("SMTP_USER", ""))
+    smtp_password: str = field(default_factory=lambda: os.getenv("SMTP_PASSWORD", ""))
+    smtp_from: str = field(default_factory=lambda: os.getenv("SMTP_FROM", ""))
+    # E-postalardaki bağlantıların kökü (istek başlığına güvenilmez)
+    public_url: str = field(default_factory=lambda: os.getenv("PUBLIC_URL", "http://localhost:8000"))
 
     # İlk kurulum yöneticisi
     admin_email: str = field(default_factory=lambda: os.getenv("ADMIN_EMAIL", "admin@otelradar.local"))
@@ -90,14 +95,16 @@ class Settings:
         return self.database_url.startswith("sqlite")
 
     def configured_keys(self) -> dict[str, bool]:
-        return {
-            "LiteAPI (rakip fiyatı)": bool(self.liteapi_key),
-            "DataForSEO (Google Hotels)": bool(self.dataforseo_login and self.dataforseo_password),
-            "Travelpayouts (uçuş)": bool(self.travelpayouts_token),
-            "PredictHQ": bool(self.predicthq_token),
+        keys = {
+            "DataForSEO (Google Hotels, Trends)": bool(self.dataforseo_login and self.dataforseo_password),
+            "SerpApi (uçuş fiyatı)": bool(self.serpapi_key),
             "Google Places": bool(self.google_maps_key),
             "LLM (oda eşleme)": bool(self.llm_api_key),
+            "E-posta (SMTP)": bool(self.smtp_host and self.smtp_from),
         }
+        if self.predicthq_enabled:
+            keys["PredictHQ (etkinlikler)"] = bool(self.predicthq_token)
+        return keys
 
 
 settings = Settings()

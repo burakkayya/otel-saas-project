@@ -377,6 +377,34 @@ class HotelSettings(Base):
     hotel: Mapped[Hotel] = relationship(back_populates="settings")
 
 
+class IcalFeed(Base):
+    """Otelin kendi satış kanalı takvimi (.ics). Dolu geceler `busy` içinde: {"2026-07-01": "ilk görüldüğü gün"}."""
+
+    __tablename__ = "ical_feeds"
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    hotel_id: Mapped[int] = mapped_column(ForeignKey("hotels.id", ondelete="CASCADE"), nullable=False, index=True)
+    label: Mapped[str] = mapped_column(Text, nullable=False)
+    url: Mapped[str] = mapped_column(Text, nullable=False)
+    units: Mapped[int] = mapped_column(Integer, nullable=False, default=1)  # bu takvimin temsil ettiği oda sayısı
+    busy: Mapped[dict | None] = mapped_column(JSONType)
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class IcalRelease(Base):
+    """Takvimde kapanıp yeniden açılan gece (iptal). Dolu bir gecenin ne kadar süre satışa kapalı kaldığı bundan bilinir."""
+
+    __tablename__ = "ical_releases"
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    feed_id: Mapped[int] = mapped_column(ForeignKey("ical_feeds.id", ondelete="CASCADE"), nullable=False, index=True)
+    night: Mapped[date] = mapped_column(Date, nullable=False)
+    closed_on: Mapped[date | None] = mapped_column(Date)  # boş: takvim bağlandığında zaten kapalıydı
+    opened_on: Mapped[date] = mapped_column(Date, nullable=False)
+
+
 class Notification(Base):
     __tablename__ = "notifications"
 

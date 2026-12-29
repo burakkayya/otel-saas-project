@@ -1,0 +1,17 @@
+{% extends "partials/auth_layout.html" %}
+{% block title %}Yeni parola{% endblock %}
+{% block content %}
+<h1>Yeni parola belirleyin</h1>
+{% if not valid %}
+<div class="alert info" style="margin:16px 0">{{ ui.icon('info') }}<span>Bu bağlantı geçersiz ya da süresi dolmuş.</span></div>
+<a class="btn" href="/sifremi-unuttum">Yeni bağlantı iste</a>
+{% else %}
+{{ ui.errors_box(errors) }}
+<form class="form" method="post" action="/sifre-sifirla">
+  {{ ui.csrf() }}
+  <input type="hidden" name="t" value="{{ token }}">
+  <div class="field"><label for="password">Yeni parola</label><input id="password" type="password" name="password" minlength="8" autocomplete="new-password" required><div class="hint">En az 8 karakter, harf ve rakam.</div></div>
+  <button class="btn primary lg" type="submit">Parolayı kaydet</button>
+</form>
+{% endif %}
+{% endblock %}

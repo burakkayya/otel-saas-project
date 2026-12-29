@@ -18,6 +18,7 @@ from app.models import (
     CompetitorSet,
     Event,
     Hotel,
+    IcalFeed,
     JobRun,
     Notification,
     Plan,
@@ -28,11 +29,12 @@ from app.models import (
 )
 from app.routers.public import map_response
 from app.security import hash_password, password_problems, verify_password
-from app.services import analytics, facade, turkey_map
+from app.services import analytics, facade, ical, impact, own_sales, turkey_map
 from app.services.backtest import run_backtest
 from app.services.calendar_tr import holidays_between
 from app.services.compset import add_manual_competitor, build_compset, rank_candidates, remove_competitor, set_feedback
 from app.services.demand import demand_map
+from app.services.demand import parts as score_parts
 from app.services.market import category_price_by_hotel, compset_ids, latest_observations
 from app.services.occupancy import compset_occupancy
 from app.services.outcomes import STATUS_LABELS, outcome_summary, status_map
@@ -76,6 +78,14 @@ def own_map(hc: HotelContext = Depends(require_hotel), tur: str = "cizgi", olcek
     return map_response(turkey_map.picture(float(h.lat), float(h.lng), round(olcek), w, hgt, tur), private=True)
 
 
+def occupancy_days(db: Session, hotel: Hotel, comp_ids: list[int], start: date, end: date) -> dict[date, dict]:
+    """Doluluk, motorun gördüğü kaynaktan: oda takvimleri bağlıysa otelin kendi doluluğu oradan okunur, tahmin edilmez."""
+    out = compset_occupancy(db, hotel.id, comp_ids, start, end)
+    for d, v in ical.own_occupancy(db, hotel, start, end).items():
+        out[d].update(own=v, own_est=None, calendar=True)
+    return out
+
+
 # --------------------------------------------------------------------------- panel
 @router.get("")
 def dashboard(request: Request, hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
@@ -83,7 +93,7 @@ def dashboard(request: Request, hc: HotelContext = Depends(require_hotel), db: S
     comps = compset_ids(db, hc.hotel.id)
     today = date.today()
     rooms = facade.build(analytics.suggestion_rows(db, hc.hotel, today, today + timedelta(days=59)), data["today_row"])
-    occ_days = compset_occupancy(db, hc.hotel.id, comps, today, today + timedelta(days=29))
+    occ_days = occupancy_days(db, hc.hotel, comps, today, today + timedelta(days=29))
     occ = {
         "tonight": occ_days.get(today) or {},
         "labels": [d.isoformat() for d in occ_days],
@@ -98,14 +108,16 @@ def dashboard(request: Request, hc: HotelContext = Depends(require_hotel), db: S
 def welcome(request: Request, hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
     comps = list(db.execute(select(CompetitorSet).where(CompetitorSet.hotel_id == hc.hotel.id).order_by(CompetitorSet.rank)).scalars())
     hs = ensure_hotel_settings(db, hc.hotel)
+    ready = own_sales.readiness(db, hc.hotel)
     # Adımlar kullanıcının gerçek işaretlerine bağlıdır (rakip onayı/elle ekleme, oda tipi düzeltme, fiyat sınırı)
     steps = {
         "profile": True,
         "competitors": any(c.feedback == "confirmed" or c.is_manual for c in comps),
         "room_types": any(rt.reviewed or rt.mapped_by == "manual" for rt in hc.hotel.room_types),
         "limits": hs.min_price_eur is not None or hs.max_price_eur is not None,
+        "calendars": ready["on"],
     }
-    return render(request, "hotel/welcome.html", **ctx(request, hc, db, "dashboard", comps=comps, steps=steps))
+    return render(request, "hotel/welcome.html", **ctx(request, hc, db, "dashboard", comps=comps, steps=steps, ready=ready))
 
 
 @router.post("/hos-geldiniz", dependencies=[Depends(csrf_protect)])
@@ -158,7 +170,7 @@ def suggestion_detail(suggestion_id: int, request: Request, hc: HotelContext = D
         PriceSuggestion.room_type_id == s.room_type_id, PriceSuggestion.stay_date == s.stay_date)
         .order_by(PriceSuggestion.created_at)).scalars())
     outcome = status_map(db, [s.room_type_id], s.stay_date, s.stay_date).get((s.room_type_id, s.stay_date))
-    occ = compset_occupancy(db, hc.hotel.id, comp_ids, s.stay_date, s.stay_date).get(s.stay_date) or {}
+    occ = occupancy_days(db, hc.hotel, comp_ids, s.stay_date, s.stay_date).get(s.stay_date) or {}
     own_price = own.price_eur if own else None
     action = analytics.row_action(float(s.suggested_price), own_price)
     change = round((float(s.suggested_price) / own_price - 1) * 100, 1) if own_price else None
@@ -184,18 +196,23 @@ def waterfall_steps(s: PriceSuggestion) -> list[dict]:
                        ("inventory", "Kalan oda hızı"), ("season", "Sezon etkisi")):
         delta = anchor * float(adj.get(key) or 0) / 100
         if abs(delta) >= 0.5:
-            steps.append({"label": label, "start": cur, "end": cur + delta, "kind": "delta"})
+            if round(cur + delta) != round(cur):
+                steps.append({"label": label, "start": cur, "end": cur + delta, "kind": "delta"})
             cur += delta
     final = float(s.suggested_price)
+    target = r.get("target_price")
+    for label, value in (("Fiyat aralığı", r.get("market_target", target)), (facade.OWN_SALES, target)):
+        if value is not None and round(float(value)) != round(cur):
+            steps.append({"label": label, "start": cur, "end": float(value), "kind": "delta"})
+            cur = float(value)
     if abs(final - cur) >= 0.5:
-        label = {"floor": "Taban sınırı", "ceiling": "Tavan sınırı"}.get(r.get("clamped"), "Ölü sezon / yuvarlama")
-        steps.append({"label": label, "start": cur, "end": final, "kind": "delta"})
+        steps.append({"label": facade.settle_label(r), "start": cur, "end": final, "kind": "delta"})
     steps.append({"label": "Önerilen fiyat", "start": 0, "end": final, "kind": "total"})
     top = max(max(st["start"], st["end"]) for st in steps) * 1.08 or 1
     for st in steps:
         lo, hi = sorted((st["start"], st["end"]))
         st["left"], st["width"] = lo / top * 100, max(0.8, (hi - lo) / top * 100)
-        st["delta"] = st["end"] - st["start"]
+        st["delta"] = round(st["end"]) - round(st["start"])  # üstteki toplama tablosuyla aynı yuvarlama; satırlar tam tutar
     return steps
 
 
@@ -268,8 +285,7 @@ def competitor_remove(competitor_id: int, request: Request, hc: HotelContext = D
 
 @router.post("/rakipler/yeniden-hesapla", dependencies=[Depends(csrf_protect)])
 def competitor_rebuild(request: Request, hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
-    limit = hc.hotel.active_subscription.plan.max_competitors if hc.hotel.active_subscription else 5
-    build_compset(db, hc.hotel, size=min(limit, settings.compset_size))
+    build_compset(db, hc.hotel)
     db.commit()
     return redirect("/panel/rakipler", request, "Rakip seti yeniden hesaplandı. Elle eklediğiniz rakipler korundu.")
 
@@ -297,10 +313,11 @@ def demand(request: Request, hc: HotelContext = Depends(require_hotel), db: Sess
                                                   Event.start_date <= today + timedelta(days=120))
                              .order_by(Event.start_date)).scalars())
     season = monthly_coefficients(db, hc.hotel.province, hc.hotel.district)
-    upcoming = [(d, dm[d]) for d in days if d >= today and d in dm]
+    # yalnız normal ve üstü talep "hareketli" sayılır; düşük sezonda liste boş kalabilir
+    upcoming = [(d, dm[d]) for d in days if d >= today and d in dm and float(dm[d].demand_score) >= 55]
     peaks = sorted(upcoming, key=lambda x: float(x[1].demand_score), reverse=True)[:6]
     return render(request, "hotel/demand.html", **ctx(
-        request, hc, db, "demand", days=days, dm=dm, events=events, holidays=holidays_between(today, today + timedelta(days=180)),
+        request, hc, db, "demand", days=days, dm=dm, score_parts=score_parts, events=events, holidays=holidays_between(today, today + timedelta(days=180)),
         season=season, months=MONTHS_TR, peaks=sorted(peaks, key=lambda x: x[0]), today_=today,
         timedelta_7=timedelta(days=7)))
 
@@ -342,6 +359,7 @@ def performance(request: Request, hc: HotelContext = Depends(require_hotel), db:
     outcome = outcome_summary(db, hc.hotel.id)
     return render(request, "hotel/performance.html", **ctx(
         request, hc, db, "performance", uptake=up, recent=recent, sugg_prices=sugg_prices, roi=roi, outcome=outcome,
+        calendar_impact=ical.impact(db, hc.hotel.id), measured=own_sales.latest(db, hc.hotel.id), need_nights=impact.MIN_CONTROL_NIGHTS, ready=own_sales.readiness(db, hc.hotel),
         tolerance=float(hc.hotel.settings.tolerance_pct) if hc.hotel.settings else 5.0))
 
 
@@ -424,7 +442,58 @@ def settings_page(request: Request, hc: HotelContext = Depends(require_hotel), d
     hs = ensure_hotel_settings(db, hc.hotel)
     db.commit()
     return render(request, "hotel/settings.html", **ctx(request, hc, db, "settings", hs=hs, strategies=STRATEGY_LABEL,
-                                                           errors=[]))
+                                                           errors=[], feeds=ical.feeds_for(db, hc.hotel.id),
+                                                           ready=own_sales.readiness(db, hc.hotel), room_cost=own_sales.room_cost(db, hc.hotel.id)))
+
+
+@router.post("/ayarlar/takvim", dependencies=[Depends(csrf_protect)])
+def calendar_add(request: Request, label: str = Form(""), url: str = Form(""), units: int = Form(1, ge=1, le=500),
+                 hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
+    """Her satır bir takvim: oda oda bağlayan otel bağlantıları tek seferde yapıştırır."""
+    known = {f.url for f in ical.feeds_for(db, hc.hotel.id)}
+    urls = [u for u in dict.fromkeys(x.strip()[:1000] for x in url.splitlines()) if u and u not in known]
+    if not urls:
+        return redirect("/panel/ayarlar#takvimler", request, "Eklenmemiş bir takvim bağlantısı girin.", "error")
+    if len(known) + len(urls) > ical.MAX_FEEDS:
+        return redirect("/panel/ayarlar#takvimler", request, f"En fazla {ical.MAX_FEEDS} takvim eklenebilir.", "error")
+    name, added, nights, errors = label.strip()[:50], 0, 0, []
+    for i, u in enumerate(urls, start=len(known) + 1):
+        feed = IcalFeed(hotel_id=hc.hotel.id, label=(f"{name} {i}" if len(urls) > 1 else name) if name else f"Oda {i}" if units == 1 else f"Takvim {i}",
+                        url=u, units=units)
+        if ical.sync_feed(feed):
+            db.add(feed)
+            added, nights = added + 1, nights + len(feed.busy)
+        else:
+            errors.append(feed.error)
+    if added:
+        db.flush()
+        audit(db, request, hc.user, "calendar_added", "hotel", hc.hotel.id, {"count": added})
+        db.commit()
+    if errors:
+        return redirect("/panel/ayarlar#takvimler", request, (f"{added} takvim eklendi, {len(errors)} bağlantı okunamadı: " if added else "") + errors[0],
+                        "warning" if added else "error")
+    return redirect("/panel/ayarlar#takvimler", request,
+                    f"Takvim eklendi: {nights} dolu gece okundu." if added == 1 else f"{added} takvim eklendi: {nights} dolu gece okundu.")
+
+
+@router.post("/ayarlar/olcum", dependencies=[Depends(csrf_protect)])
+def measuring_toggle(request: Request, on: str = Form(""), hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
+    own_sales.set_measuring(db, hc.hotel.id, bool(on))
+    audit(db, request, hc.user, "measuring_on" if on else "measuring_off", "hotel", hc.hotel.id)
+    db.commit()
+    return redirect("/panel/ayarlar#takvimler", request, "Karşılaştırma ve deneme geceleri açıldı." if on else
+                    "Karşılaştırma ve deneme geceleri kapatıldı. Bundan sonra etki ölçülmez, fiyat duyarlılığınız yeni gecelerden öğrenilmez.")
+
+
+@router.post("/ayarlar/takvim/{feed_id}/sil", dependencies=[Depends(csrf_protect)])
+def calendar_remove(feed_id: int, request: Request, hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
+    feed = db.get(IcalFeed, feed_id)
+    if feed is None or feed.hotel_id != hc.hotel.id:
+        raise HTTPException(404)
+    db.delete(feed)
+    audit(db, request, hc.user, "calendar_removed", "hotel", hc.hotel.id)
+    db.commit()
+    return redirect("/panel/ayarlar#takvimler", request, "Takvim kaldırıldı.")
 
 
 def _opt_float(v: str) -> float | None:
@@ -434,7 +503,7 @@ def _opt_float(v: str) -> float | None:
 
 @router.post("/ayarlar", dependencies=[Depends(csrf_protect)])
 def settings_save(request: Request, strategy: str = Form("balanced"), tolerance_pct: str = Form("5"),
-                  min_price_eur: str = Form(""), max_price_eur: str = Form(""), floor_below_p25_pct: str = Form("10"),
+                  min_price_eur: str = Form(""), max_price_eur: str = Form(""), room_cost_eur: str = Form(""), floor_below_p25_pct: str = Form("10"),
                   ceiling_margin_pct: str = Form("5"), room_count: str = Form(""), star_rating: str = Form(""),
                   notify_email: str = Form(""), hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
     hs = ensure_hotel_settings(db, hc.hotel)
@@ -449,6 +518,9 @@ def settings_save(request: Request, strategy: str = Form("balanced"), tolerance_
 
     tol, mn, mx = num("tolerance_pct", tolerance_pct), num("min_price_eur", min_price_eur), num("max_price_eur", max_price_eur)
     fl, cm = num("floor_below_p25_pct", floor_below_p25_pct), num("ceiling_margin_pct", ceiling_margin_pct)
+    spent = num("room_cost_eur", room_cost_eur)
+    if "room_cost_eur" not in fe and spent is not None and (spent <= 0 or mx is not None and spent >= mx):
+        fe["room_cost_eur"] = "Sıfırdan büyük, en yüksek fiyatınızdan küçük bir tutar girin; bilmiyorsanız boş bırakın."
     if strategy not in STRATEGY_LABEL:
         fe["strategy"] = "Listeden bir strateji seçin."
     if "tolerance_pct" not in fe and (tol is None or not 1 <= tol <= 25):
@@ -466,13 +538,15 @@ def settings_save(request: Request, strategy: str = Form("balanced"), tolerance_
     rc = int(room_count) if room_count.strip().isdigit() else None
     sr = int(star_rating) if star_rating.strip().isdigit() and 1 <= int(star_rating) <= 5 else None
     if errors:
-        form = {"strategy": strategy, "tolerance_pct": tolerance_pct, "min_price_eur": min_price_eur, "max_price_eur": max_price_eur,
+        form = {"strategy": strategy, "tolerance_pct": tolerance_pct, "min_price_eur": min_price_eur, "max_price_eur": max_price_eur, "room_cost_eur": room_cost_eur,
                 "floor_below_p25_pct": floor_below_p25_pct, "ceiling_margin_pct": ceiling_margin_pct,
                 "room_count": room_count, "star_rating": star_rating, "notify_email": bool(notify_email)}
         return render(request, "hotel/settings.html", status_code=422,
-                      **ctx(request, hc, db, "settings", hs=hs, strategies=STRATEGY_LABEL, errors=errors, fe=fe, form=form))
+                      **ctx(request, hc, db, "settings", hs=hs, strategies=STRATEGY_LABEL, errors=errors, fe=fe, form=form,
+                             feeds=ical.feeds_for(db, hc.hotel.id), ready=own_sales.readiness(db, hc.hotel), room_cost=own_sales.room_cost(db, hc.hotel.id)))
     hs.strategy, hs.tolerance_pct, hs.min_price_eur, hs.max_price_eur = strategy, tol, mn, mx
     hs.floor_below_p25_pct, hs.ceiling_margin_pct, hs.notify_email = fl, cm, bool(notify_email)
+    own_sales.set_room_cost(db, hc.hotel.id, spent)
     if rc:
         hc.hotel.room_count = rc
     if sr:
@@ -513,8 +587,8 @@ def cancel(request: Request, confirm: str = Form(""), hc: HotelContext = Depends
     sub = hc.hotel.active_subscription
     if sub is None:
         raise HTTPException(400)
-    if confirm != "IPTAL":
-        return redirect("/panel/abonelik", request, "İptal için onay kutusuna IPTAL yazın.", "warning")
+    if confirm.strip().upper() not in ("İPTAL", "IPTAL"):  # telefon klavyesi "iptal" ya da "İptal" yazabilir
+        return redirect("/panel/abonelik", request, "İptal için onay kutusuna İPTAL yazın.", "warning")
     sub.status, sub.canceled_at = "canceled", date.today()
     hc.hotel.is_subscriber = False
     audit(db, request, hc.user, "subscription_canceled", "subscription", sub.id)
