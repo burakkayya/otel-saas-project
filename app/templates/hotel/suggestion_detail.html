@@ -13,7 +13,7 @@
     <h2>{{ heading }}</h2>
     {% if r.headline %}<p class="why">{{ r.headline }}.</p>{% endif %}
     <ul class="drivers">{% for d in rationale_drivers(r, 3, r.headline is defined and r.headline) %}<li class="{{ d.dir }}">{{ ui.icon({'up': 'up', 'down': 'down'}.get(d.dir, 'activity')) }}<span>{{ d.text }}</span></li>{% endfor %}</ul>
-    <div class="hero-act">{{ ui.conf_badge(r.confidence) if r.confidence }}{{ ui.outcome_badge(outcome, true) }}</div>
+    <div class="hero-act">{{ ui.conf_badge(r.confidence, r.busy) if r.confidence }}{{ ui.outcome_badge(outcome, true) }}</div>
   </div>
   <table class="sum"><caption class="sr-only">Fiyat nasıl oluştu</caption><tbody>{% for a, b in sums %}<tr><td>{{ a }}</td><td>{{ b }}</td></tr>{% endfor %}</tbody></table>
 </section>

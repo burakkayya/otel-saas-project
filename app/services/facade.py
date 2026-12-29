@@ -99,7 +99,7 @@ def night(row: dict, today: date) -> dict:
     return {
         "i": row["id"], "c": look, "d": f"{d.day} {SHORT[d.weekday()]}", "p": eur(price), "n": now,
         "h": heading(d, today, act, known),
-        "y": row["headline"] or "", "g": CONFIDENCE.get(row["confidence"], "Düşük güven"), "o": "Karşılaştırma gecesi" if row.get("scenario") == "control" else OUTCOME.get(status, "Henüz gözlenmedi"),
+        "y": row["headline"] or "", "g": "Yoğun gece" if (row["rationale"] or {}).get("busy") else CONFIDENCE.get(row["confidence"], "Düşük güven"), "o": "Karşılaştırma gecesi" if row.get("scenario") == "control" else OUTCOME.get(status, "Henüz gözlenmedi"),
         "l": f"{when}, {'önerilen ' if act != 'hold' or not known else ''}{eur(price)}. {now}",
         "m": price_sum(row["rationale"], row["suggested"]),
     }

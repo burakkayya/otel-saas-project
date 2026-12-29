@@ -642,8 +642,44 @@ Bulunan ve düzeltilen kusurlar:
 - **Rakipler fiyat düzeyine bakılmadan seçiliyordu:** önbellekten okunan listenin fiyatı atılıyordu. Düzeltmeden sonra rakiplerin ortalaması 40-81 €, otelin 55 €.
 - **Ölçülen kahvaltı farkına üst sınır:** bir otel 38 €'luk odaya 39 € kahvaltı ekliyor; fark en çok %60 yansıtılır. Ölçülen diğer farklar %10-24.
 - **Yanıltıcı yazı ve güven:** fiyatı görünmeyen gece "Fiyat gözlenmedi" yerine "Satışta görünmüyor" der (dolu, kapalı ya da en az kalış şartı olabilir);
-  üçten az rakip fiyatına dayanan öneri "düşük güven" sayılır.
+  üçten az rakibin durumu bilinen gecede öneri "düşük güven" sayılır (dolan rakip bilinen sayılır, §31).
 - Konumu bulunamayan otele ilçenin ortası verilir ve bildirilir. Şehirdeki Rixos tatil oteli sayılmaz. Oda adı ekranda "En ucuz oda" diye görünür.
 
 **Gerçek gider:** ilçe listesi 0,012 $ (haftada bir; 0,004 $ sanılıyordu), otel başına takvim 0,008 $, il başına Trends 0,055 $ (haftada bir).
 Bir abone ve 8 rakibi günde 0,072 $, ayda yaklaşık 2,2 $.
+
+## 31. Ani yoğunluk: sınırlar pazara göre açılır (29 Aralık 2026)
+
+**Sorun (gerçek veri).** 30 Aralık için motor 115 € hesapladı, "tek adımda en çok %25" sınırı öneriyi 82 €'da bıraktı; geceye bir gün kaldığı için kalan zammı
+yapacak gün yoktu. Yılbaşı gecesi rakiplerin çoğu dolunca öneri "düşük güven" sayıldı, kıyaslanacak fiyat azaldığı için zam küçüldü.
+
+**Kural** (`pricing.compute`, `market_level`). Hangi gün olduğuna, takvimde etkinlik bulunup bulunmadığına bakılmaz; yalnız rakiplerin davranışına bakılır.
+
+- En az üç rakip pazarın oynadığını gösteriyorsa zam sınırı pazarın hareketi kadar (en çok %150), indirim sınırı hareketin yarısı kadar (en çok %50) açılır.
+  Pazar oynamadıysa eski sınırlar (+%25 / −%15) durur: otel yalnız ucuz kalmışsa fiyat adım adım taşınır.
+- Dolan rakip veri eksiği değil, zam yönünde kanıttır. Üst üste 10 gece kapalı olan (mevsimlik) otel sayılmaz. İndirimi doğrulamaz.
+- Rakiplerin hepsi dolduysa alışılmış fiyatın %35 üstü önerilir (eskiden neredeyse aynı fiyat kalıyordu).
+- Son üç günde yarı boş otele konan zam yasağı yoğun gecede uygulanmaz.
+- **"Bu para verilir mi" sınırı.** Yoğun gecede fiyat, misafirin elinde kalan seçeneklerin en uygununa göre tutulur: kalan her rakibin fiyatı × otelin o rakibe göre
+  alışılmış farkı, alttan %10. Gerçek 31 Aralık'ta bu sınır olmadan 306 €'luk tek otel 270 € dedirtiyordu; oysa yanda 5 yıldızlı otel 180 €'ydu.
+- Ekranda güven etiketi yerine **"Yoğun gece"** ve nedeni yazar: "7 rakibin 5 tanesi satışta görünmüyor, piyasa sizin gibi bir otel için alışılmışın yaklaşık %162 üzerinde".
+
+**Benzetim** (olaydan 1-6 gün önce hiçbir iz yok, sonra rakip fiyatları sıçrar; 80 gün). Takvimsiz satırlar, kural seçilirken hiç bakılmamış 10 otelin üç fiyat düzeyidir:
+
+| Motor | | Eski | Yeni |
+|---|---|---|---|
+| Takvim bağlı değil (30 deneme) | toplam kâr artışı | %1,7 | %2,1 |
+| | yoğun gecelerde | %7,4 | %9,8 |
+| | %1'den çok kaybeden, en kötüsü | 2, %2,9 | 1, %1,2 |
+| Takvim bağlı (12 deneme) | toplam kâr artışı | %10,0 | %9,9 |
+| | yoğun gecelerde | %11,8 | %13,9 |
+| | %1'den çok kaybeden otel | 0 | 0 |
+
+"Bu para verilir mi" sınırı (alttan %10) başka 7 otelde seçildi: sınırsız hâlde ortalama kâr aynıydı, en kötü otelin kaybı %5,2 çıkıyordu.
+Yoğun gecede doluluk 2 puan kadar düşer: daha az oda daha yüksek fiyata satılır. Olaysız günlerde sonuç değişmedi (%1,55 → %1,53).
+Kaybeden otel, zaten değerinin %15 üstünde fiyatlanmış oteldir: takvim bağlı değilse motor bunu göremez.
+
+Gerçek yılbaşı verisinde (Beyoğlu, 8 rakip) 30 Aralık önerisi 82 €'dan 97 €'ya çıktı (kalan rakipler 78-180 €), 31 Aralık 195 €'dan 156 €'ya indi (kalanlar 180 ve 306 €);
+olağan 56 gecenin önerisi değişmedi.
+
+**Sınır.** Fiyatlar günde bir okunur; gün içinde başlayan yoğunluk ertesi sabah görülür. Rakip fiyatı yanlışlıkla yükseltilirse tek otel yetmez, en az üç rakip gerekir.

@@ -180,7 +180,7 @@ def rationale_drivers(r: dict | None, limit: int = 3, brief: bool = False) -> li
         # her satırda aynı olan fiyat konumunu tekrar etme.
         said = {"high_demand": "Talep ", "low_demand": "Talep ", "ahead": "Rezervasyon hızı", "behind": "Rezervasyon hızı",
                 "ahead_market": "Tahmini doluluk", "behind_market": "Tahmini doluluk", "compression": "Tahmini doluluk",
-                "night_up": "Rakipler bu gece", "night_down": "Rakipler bu gece",
+                "night_up": "Rakipler bu gece", "busy": "Rakipler bu gece", "night_down": "Rakipler bu gece",
                 "level_low": "Kendi satışınıza", "level_high": "Kendi satışınıza", "filling": "Satılanla birlikte", "quiet": "Satılanla birlikte", "trial": "Fiyat denemesi", "market_up": "Rakip fiyatları", "market_down": "Rakip fiyatları"}.get(r.get("scenario") or "")
         out = [(w, d) for w, d in out if d["dir"] != "flat" and not d["text"].startswith("Fiyat konumunuz")
                and not (said and d["text"].startswith(said))]

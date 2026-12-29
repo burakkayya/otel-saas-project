@@ -211,7 +211,9 @@ def test_season_helpers():
     assert seasonality.season_label(1.4) == "Yüksek sezon"
 
 
-def test_two_rivals_are_never_more_than_low_confidence():
-    """Canlı deneme, yılbaşı gecesi: yalnız iki rakibin fiyatı vardı ama öneri "orta güven" diyordu."""
-    assert compute(_inp(comp_prices=[217, 306])).rationale["confidence"] == "low"
+def test_sold_out_rivals_are_evidence_not_missing_data():
+    """Yılbaşı gecesi rakiplerin dolması olağandır: "düşük güven" denmez, "yoğun gece" denir."""
+    assert compute(_inp(comp_prices=[217, 306])).rationale["confidence"] == "low"  # diğer rakiplerin durumu bilinmiyor
+    r = compute(_inp(comp_prices=[217, 306], comp_gone=5, market_noise=0.3)).rationale
+    assert r["confidence"] == "medium" and r["busy"] == {"gone": 5, "of": 7} and r["headline"].startswith("Yoğun gece: 7 rakibin 5 tanesi satışta görünmüyor")
     assert compute(_inp(comp_prices=[180, 217, 306])).rationale["confidence"] == "medium"

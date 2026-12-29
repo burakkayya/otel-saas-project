@@ -290,6 +290,9 @@ class View:
         return {d: {k: n for k, n in v.items() if n and (self.connected is None or d - timedelta(days=k) > self.connected)}
                 for d, v in self._arrivals.items()}
 
+    def gone(self, d: date) -> int:
+        return sum(1 for v in self.quotes.values() if d in v and v[d] is None)
+
     def squeeze(self, d: date) -> float:
         q = [v[d] for v in self.quotes.values() if d in v]
         return sum(1 for p in q if p is None) / len(q) if q else 0.0
@@ -315,7 +318,7 @@ def engine_inputs(v: View, d: date, level, occ_near: float | None, occ: float, *
     return PricingInputs(comp_prices=prices if len(prices) >= 2 else [], own_price=v.price[d], lead_days=(d - v.today).days,
                          market_price=level.price if level else None, market_noise=level.noise if level else None,
                          own_level=level.own_level if level else None, special_night=d in v.special, own_occ=occ,
-                         compression=v.squeeze(d), expected_occ=occ_near, **extra)
+                         compression=v.squeeze(d), comp_gone=v.gone(d), expected_occ=occ_near, **extra)
 
 
 def old_engine(world: World):
@@ -329,7 +332,7 @@ def old_engine(world: World):
         for k in range(HORIZON + 1):
             d = v.today + timedelta(days=k)
             near = [v.sold(d + timedelta(days=j)) / v.rooms for j in range(-10, 11) if j]
-            res = compute(engine_inputs(v, d, market_level(own, v.rivals, d), statistics.median(near), v.sold(d) / v.rooms))
+            res = compute(engine_inputs(v, d, market_level(own, v.rivals, d, gone=v.gone(d)), statistics.median(near), v.sold(d) / v.rooms))
             if res.rationale["action"] != "hold":
                 out[d] = res.price
         return out
@@ -362,7 +365,7 @@ def new_engine(world: World, log: list | None = None, knows_cost: bool = False):
         for d in nights:
             p = plans.get(d)
             near = [v.sold(d + timedelta(days=j)) / v.rooms for j in range(-10, 11) if j]
-            res = compute(engine_inputs(v, d, market_level(own, v.rivals, d), statistics.median(near), v.sold(d) / v.rooms,
+            res = compute(engine_inputs(v, d, market_level(own, v.rivals, d, gone=v.gone(d)), statistics.median(near), v.sold(d) / v.rooms,
                                         level_factor=p.level if p else None, scarcity=p.scarcity if p else 1.0, trial=p.trial if p else 0.0, sales_change=p.change if p else None,
                                         control=arms[d] == 0))
             if res.rationale["action"] != "hold":
