@@ -1,0 +1,12 @@
+node_modules/
+.expo/
+android/
+ios/
+dist/
+expo-env.d.ts
+test/cikti/
+*.keystore
+*.jks
+*.p8
+*.p12
+*.mobileprovision

@@ -11,7 +11,21 @@ from sqlalchemy import func, select, update
 
 from app.config import settings
 from app.main import app
-from app.models import AppSession, AuditLog, Hotel, IcalFeed, Notification, PriceSuggestion, RoomType, User, utcnow
+from app.models import (
+    AppSession,
+    AppSetting,
+    AuditLog,
+    CompetitorSet,
+    Hotel,
+    HotelSettings,
+    IcalFeed,
+    Notification,
+    PriceSuggestion,
+    RoomType,
+    StayOutcome,
+    User,
+    utcnow,
+)
 from app.security import hash_password, login_limiter
 from tests.conftest import ADMIN_EMAIL, ADMIN_PASSWORD, HOTEL_EMAIL, HOTEL_PASSWORD, csrf_from, login
 
@@ -133,7 +147,7 @@ def test_account_can_be_deleted_in_the_app(spare, db, demo_hotel):
     assert db.get(Hotel, demo_hotel.id).active_subscription and db.execute(select(func.count()).select_from(IcalFeed)).scalar() == feeds
 
 
-def test_deleting_the_last_account_ends_the_subscription_and_calendars(db, demo_hotel):
+def test_deleting_the_last_account_deletes_the_hotels_own_data(db, demo_hotel):
     from app.services import panel
 
     user = db.execute(select(User).where(User.email == HOTEL_EMAIL)).scalar_one()
@@ -144,7 +158,11 @@ def test_deleting_the_last_account_ends_the_subscription_and_calendars(db, demo_
         db.flush()
         db.refresh(demo_hotel)
         assert demo_hotel.active_subscription is None
-        assert not db.execute(select(IcalFeed).where(IcalFeed.hotel_id == demo_hotel.id)).first()
+        for table in (IcalFeed, HotelSettings, StayOutcome, Notification, CompetitorSet):
+            assert not db.execute(select(table).where(table.hotel_id == demo_hotel.id)).first(), table
+        rooms = [r.id for r in demo_hotel.room_types]
+        assert rooms and not db.execute(select(PriceSuggestion).where(PriceSuggestion.room_type_id.in_(rooms))).first()
+        assert not db.get(AppSetting, f"average_rooms:{demo_hotel.id}")
     finally:
         db.rollback()
 

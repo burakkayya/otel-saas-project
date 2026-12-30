@@ -1,0 +1,65 @@
+import * as Notifications from "expo-notifications";
+import { router, Stack } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
+import { StatusBar } from "expo-status-bar";
+import { useEffect } from "react";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+
+import { useHeader } from "@/lib/screens";
+import { SessionProvider, useSession } from "@/lib/session";
+import { NoticeProvider } from "@/ui/Notice";
+
+void SplashScreen.preventAutoHideAsync();
+
+export default function Root() {
+  return (
+    <SafeAreaProvider>
+      <SessionProvider>
+        <NoticeProvider>
+          <StatusBar style="auto" />
+          <Screens />
+        </NoticeProvider>
+      </SessionProvider>
+    </SafeAreaProvider>
+  );
+}
+
+function Screens() {
+  const { phase } = useSession();
+  const header = useHeader();
+  useEffect(() => {
+    if (phase !== "loading") void SplashScreen.hideAsync();
+  }, [phase]);
+  useEffect(() => {
+    // Günlük hatırlatmaya dokunan kullanıcı Bugün ekranına gelir
+    const sub = Notifications.addNotificationResponseReceivedListener(() => router.navigate("/"));
+    return () => sub.remove();
+  }, []);
+  if (phase === "loading") return null;
+  return (
+    <Stack screenOptions={header}>
+      <Stack.Protected guard={phase === "in"}>
+        <Stack.Screen name="(tabs)" options={{ headerShown: false, title: "Bugün" }} />
+        <Stack.Screen name="suggestion/[id]" options={{ title: "Öneri" }} />
+        <Stack.Screen name="notifications" options={{ title: "Bildirimler" }} />
+        <Stack.Screen name="setup" options={{ title: "Kurulum" }} />
+        <Stack.Screen name="rivals" options={{ title: "Rakipler" }} />
+        <Stack.Screen name="demand" options={{ title: "Talep takvimi" }} />
+        <Stack.Screen name="backtest" options={{ title: "Geçmiş testi" }} />
+        <Stack.Screen name="reports" options={{ title: "Raporlar" }} />
+        <Stack.Screen name="price-rules" options={{ title: "Fiyat kuralları" }} />
+        <Stack.Screen name="calendars" options={{ title: "Doluluk takvimleri" }} />
+        <Stack.Screen name="room-types" options={{ title: "Oda tipleri" }} />
+        <Stack.Screen name="reminder" options={{ title: "Günlük hatırlatma" }} />
+        <Stack.Screen name="subscription" options={{ title: "Abonelik" }} />
+        <Stack.Screen name="account" options={{ title: "Hesabım" }} />
+        <Stack.Screen name="delete-account" options={{ title: "Hesabı sil" }} />
+      </Stack.Protected>
+      <Stack.Protected guard={phase === "out"}>
+        <Stack.Screen name="sign-in" options={{ headerShown: false, title: "Giriş" }} />
+        <Stack.Screen name="forgot" options={{ title: "Parola sıfırlama" }} />
+      </Stack.Protected>
+      <Stack.Screen name="legal" options={{ title: "Yasal metinler" }} />
+    </Stack>
+  );
+}

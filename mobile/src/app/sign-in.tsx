@@ -1,0 +1,66 @@
+import { router } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { useRef, useState, type ComponentRef } from "react";
+import { Image, Platform, StyleSheet, View, type TextInput } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { ApiError, messageOf } from "@/lib/api";
+import { useSession } from "@/lib/session";
+import { NIGHT } from "@/lib/theme";
+import { Button } from "@/ui/Button";
+import { Field } from "@/ui/Field";
+import { Frame, Strip } from "@/ui/Screen";
+import { T } from "@/ui/Type";
+
+export default function SignIn() {
+  const { signIn, notice } = useSession();
+  const insets = useSafeAreaInsets();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<{ text: string; offline: boolean } | null>(null);
+  const second = useRef<ComponentRef<typeof TextInput>>(null);
+
+  const submit = async () => {
+    if (!email.trim() || !password) return setError({ text: "E-posta adresinizi ve parolanızı yazın.", offline: false });
+    setBusy(true);
+    setError(null);
+    try {
+      await signIn(email.trim(), password);
+    } catch (e) {
+      setError({ text: messageOf(e), offline: e instanceof ApiError && e.kind !== "refused" });
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Frame testID="giris">
+      <StatusBar style="light" />
+      <View style={[styles.sky, { paddingTop: insets.top + 28, marginTop: Platform.OS === "ios" ? -insets.top - 12 : -12 }]}>
+        <Image source={require("../../assets/acilis.png")} style={styles.mark} accessible={false} />
+        <T variant="title" style={styles.name}>OtelRadar</T>
+        <T style={styles.line}>Her gece için doğru oda fiyatı</T>
+      </View>
+      <View style={styles.form}>
+        <T variant="title">Giriş yapın</T>
+        {error ? <Strip icon="alert" warn text={error.text} /> : notice ? <Strip icon="info" text={notice} /> : null}
+        <Field label="E-posta" testID="eposta" value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} autoComplete="email" textContentType="username" keyboardType="email-address"
+          returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => second.current?.focus()} />
+        <Field ref={second} label="Parola" testID="parola" secret value={password} onChangeText={setPassword} autoCapitalize="none" autoCorrect={false} autoComplete="current-password" textContentType="password"
+          returnKeyType="go" onSubmitEditing={() => void submit()} />
+        <Button kind="primary" label="Giriş yap" testID="giris-yap" busy={busy} onPress={() => void submit()} />
+        <Button kind="quiet" label="Parolamı unuttum" onPress={() => router.push("/forgot")} />
+        <T variant="small" tone="muted" center>Uygulama, OtelRadar hesabı olan oteller içindir.</T>
+        <Button kind="quiet" label="Gizlilik ve kullanım koşulları" onPress={() => router.push("/legal")} />
+      </View>
+    </Frame>
+  );
+}
+
+const styles = StyleSheet.create({
+  sky: { backgroundColor: NIGHT, marginHorizontal: -48, paddingHorizontal: 64, paddingBottom: 28, alignItems: "center", gap: 6 },
+  mark: { width: 84, height: 84, marginBottom: 6 },
+  name: { color: "#fff" },
+  line: { color: "#c3cfec" },
+  form: { width: "100%", maxWidth: 440, alignSelf: "center", gap: 14, paddingTop: 12 },
+});

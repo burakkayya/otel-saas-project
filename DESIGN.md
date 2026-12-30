@@ -174,6 +174,10 @@ Rakiplerin ortasından önerilen fiyata birkaç satır. Yuvarlanmış satırlar 
 - Diğer ekranlarda kısa ve anlamlı: çubuklar ve fiyat hareketleri bir kez dolar; ayrıntı bölümleri yumuşak açılır.
 - Eğri `--ease` (üstel yavaşlama); zıplama yok. `prefers-reduced-motion` tercihinde hepsi kapalıdır.
 
+## Phone App
+
+The iOS and Android app (`mobile/`) uses the same colours, type and hotel-front motif, drawn with native parts: system tab bar, navigation bar, alerts, switches and share sheet. Tokens live in `mobile/src/lib/theme.ts`. Targets are at least 44 pt / 48 dp, text follows the phone's size setting, and colour never carries meaning alone. The app shows no prices for our own plans and no way to buy or sign up.
+
 ## Do's and Don'ts
 
 - **Do** her ekranı tek cevapla aç; gerisini `ui.more` içine koy ve ipucuna özetini yaz.

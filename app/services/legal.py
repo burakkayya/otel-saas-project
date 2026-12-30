@@ -20,7 +20,7 @@ _PARTS = {
         ("Çerezler", "Yalnızca oturum açık kalsın diye zorunlu bir oturum çerezi kullanılır. Reklam veya izleme çerezi kullanılmaz."),
         ("Telefon uygulaması", "Uygulama, oturum anahtarınızı telefonunuzun güvenli alanında, son açtığınız ekranların verisini de uygulamanın kendi alanında saklar; çıkış yaptığınızda ikisi de silinir. "
                                "Bildirim izni yalnızca sizin kurduğunuz günlük hatırlatma içindir. Uygulamada reklam ve izleme aracı yoktur."),
-        ("Saklama süresi", "Abonelik iptalinden sonra hesap verileri 30 gün saklanır, ardından silinir veya anonimleştirilir. Hesabınızı uygulamadaki Hesabım ekranından silerseniz ad, e-posta ve oturum bilgileriniz hemen silinir."),
+        ("Saklama süresi", "Abonelik iptalinden sonra hesap verileri 30 gün saklanır, ardından silinir veya anonimleştirilir. Hesabınızı uygulamadaki Hesabım ekranından silerseniz ad, e-posta ve oturum bilgileriniz hemen silinir; otelin başka kullanıcısı yoksa takvimleriniz, kurallarınız, önerileriniz ve bildirimleriniz de silinir. Fatura kayıtları yasal süreleri boyunca saklanır."),
     ],
     "kullanim-kosullari": [
         ("Hizmetin kapsamı", "{app}, fiyat önerisi sunan bir karar destek aracıdır. Fiyatların uygulanması ve sonuçları tamamen tesisin sorumluluğundadır."),

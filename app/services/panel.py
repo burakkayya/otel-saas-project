@@ -16,16 +16,20 @@ from app.models import (
     CATEGORY_LABELS,
     AppliedObservation,
     AppSession,
+    AppSetting,
     AuditLog,
     CompetitorSet,
+    CompsetFeedback,
     Event,
     Hotel,
+    HotelSettings,
     IcalFeed,
     JobRun,
     Notification,
     PriceSuggestion,
     RoiEstimate,
     RoomType,
+    StayOutcome,
     User,
 )
 from app.security import hash_password, password_problems, verify_password
@@ -456,13 +460,21 @@ def save_account(user: User, full_name: str, current_password: str, new_password
 
 
 def delete_account(db: Session, user: User, hotel: Hotel) -> None:
-    """Kişisel bilgileri hemen siler. Otelin başka yetkilisi kalmıyorsa abonelik biter, otelin kendi takvimleri de silinir."""
+    """Kişisel bilgileri hemen siler. Otelin başka yetkilisi kalmıyorsa abonelik biter, otelin girdiği ve onun için üretilen her şey de silinir.
+
+    Kalanlar: faturalar (yasal saklama) ve herkese açık bilgiler (otelin adı, yeri, gözlenen fiyatları)."""
     others = db.execute(select(func.count()).select_from(User).where(User.hotel_id == hotel.id, User.id != user.id, User.is_active.is_(True))).scalar()
     if not others:
         if hotel.active_subscription:
             cancel_subscription(hotel)
         for feed in ical.feeds_for(db, hotel.id):
             db.delete(feed)
+        rooms = select(RoomType.id).where(RoomType.hotel_id == hotel.id)
+        for table in (StayOutcome, RoiEstimate, Notification, CompetitorSet, CompsetFeedback, HotelSettings):
+            db.execute(delete(table).where(table.hotel_id == hotel.id))
+        for table in (AppliedObservation, PriceSuggestion):
+            db.execute(delete(table).where(table.room_type_id.in_(rooms)))
+        db.execute(delete(AppSetting).where(AppSetting.key.in_([f"{k}:{hotel.id}" for k in ("room_cost", "average_rooms", "board", "measure_off", "backtest")])))
     db.execute(delete(AppSession).where(AppSession.user_id == user.id))
     db.execute(update(AuditLog).where(AuditLog.user_id == user.id).values(ip=None))
     user.email, user.full_name = f"silindi-{user.id}@silindi.invalid", "Silinen hesap"

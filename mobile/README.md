@@ -1,0 +1,39 @@
+# OtelRadar telefon uygulaması
+
+iOS ve Android için React Native (Expo 58, TypeScript). Ekranlar yereldir, veriler sunucunun `/api/app/v1` servisinden gelir. `android/` ve `ios/` klasörleri `app.config.js`'ten üretilir, elle düzenlenmez ve depoya girmez.
+
+| Klasör | İçerik |
+|---|---|
+| `src/app` | Ekranlar; dosya adı adrestir |
+| `src/ui` | Ortak bileşenler |
+| `src/lib` | Sunucu bağlantısı, oturum, önbellek, hatırlatma, renkler |
+| `test` | Birim testleri, Android ve iPhone denemeleri, demo sunucu |
+
+## Derleme
+
+Gerekenler: Node 22, JDK 17, Android SDK 36; iPhone için macOS ve Xcode 26.4.
+
+```bash
+cd mobile
+npm ci
+npm run typecheck && npm test
+export OTELRADAR_SUNUCU=https://alan-adiniz      # verilmezse öykünücünün gördüğü http://10.0.2.2:8020
+npx expo prebuild --platform android --no-install
+cd android && ./gradlew assembleRelease          # mağaza paketi: bundleRelease
+```
+
+`http://` ile başlayan adres yalnız deneme içindir; `https://` verilince şifresiz bağlantı izni pakete girmez.
+
+## Baştan sona deneme
+
+- **Android:** 8020'de demo sunucu ve açık bir öykünücüyle `node test/android.mjs`. `SUNUCU=<docker kabı>` verilirse sunucu arızası, biten oturum ve hesap silme de denenir. Ekran görüntüleri `test/cikti/`.
+- **iPhone:** `.github/workflows/mobil.yml` her PR'da benzeticide çalışır; görüntüler `ios-sonuc` ekindedir.
+
+## Mağazaya çıkmadan önce
+
+1. Sunucu https ile yayında olmalı, `OTELRADAR_SUNUCU` onu göstermeli.
+2. Yasal metinler onaylanmalı (`app/services/legal.py`, `DRAFT = False`) ve gizlilik metninin site adresi mağaza sayfasına yazılmalı.
+3. Apple Developer ve Google Play hesapları, imza anahtarları (depoya konmaz).
+4. İnceleme için, verisi dolu bir otelin deneme hesabı ve "hesaplar site üzerinden açılır, uygulamada satış yoktur" notu.
+5. Google Play veri güvenliği formu ve Apple gizlilik etiketi: ad ve e-posta, yalnız uygulamanın çalışması için, izleme yok; hesap uygulamadan silinir.
+6. Her yeni sürümde `app.config.js` içinde `version`, `buildNumber` ve `versionCode` artırılmalı.
