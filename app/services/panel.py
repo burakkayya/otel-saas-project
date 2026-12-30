@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import secrets
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import date, timedelta
 
 from sqlalchemy import delete, func, select, update
@@ -322,29 +323,52 @@ def settings_state(db: Session, hotel: Hotel) -> dict:
             "ready": own_sales.readiness(db, hotel), "room_cost": own_sales.room_cost(db, hotel.id), **board_state(db, hotel)}
 
 
-def add_calendars(db: Session, hotel: Hotel, label: str, url: str, units: int) -> tuple[int, str, str]:
-    """Her satır bir takvim: oda oda bağlayan otel bağlantıları tek seferde yapıştırır. (eklenen sayısı, sonuç metni, düzeyi)"""
+READ_SECONDS = 18  # telefon yanıtı 25 saniye bekler
+
+
+def _read(feeds: list[IcalFeed]) -> tuple[list[IcalFeed], dict[str, str]]:
+    """Takvimleri aynı anda okur: (okunanlar, okunamayan adres → neden). Süresi içinde yanıt vermeyen adres beklenmez."""
+    pool = ThreadPoolExecutor(max_workers=12)
+    jobs = [(pool.submit(ical.sync_feed, f), f) for f in feeds]
+    done, _ = wait([j for j, _ in jobs], timeout=READ_SECONDS)
+    pool.shutdown(wait=False, cancel_futures=True)
+    ok, errors = [], {}
+    for job, feed in jobs:
+        if job not in done:
+            errors[feed.url] = "Takvim adresi zamanında yanıt vermedi."
+        elif job.result():
+            ok.append(feed)
+        else:
+            errors[feed.url] = feed.error
+    return ok, errors
+
+
+def add_calendars(db: Session, hotel: Hotel, label: str, url: str, units: int) -> tuple[int, str, str, list[str]]:
+    """Her satır bir takvim: oda oda bağlayan otel bağlantıları tek seferde yapıştırır. (eklenen sayısı, sonuç metni, düzeyi, okunamayan adresler)"""
     known = {f.url for f in ical.feeds_for(db, hotel.id)}
     urls = [u for u in dict.fromkeys(x.strip()[:1000] for x in url.splitlines()) if u and u not in known]
     if not urls:
         raise Refused("Eklenmemiş bir takvim bağlantısı girin.")
     if len(known) + len(urls) > ical.MAX_FEEDS:
         raise Refused(f"En fazla {ical.MAX_FEEDS} takvim eklenebilir.")
-    name, added, nights, errors = label.strip()[:50], 0, 0, []
-    for i, u in enumerate(urls, start=len(known) + 1):
-        feed = IcalFeed(hotel_id=hotel.id, label=(f"{name} {i}" if len(urls) > 1 else name) if name else f"Oda {i}" if units == 1 else f"Takvim {i}",
-                        url=u, units=units)
-        if ical.sync_feed(feed):
-            db.add(feed)
-            added, nights = added + 1, nights + len(feed.busy)
-        else:
-            errors.append(feed.error)
+    name = label.strip()[:50]
+    feeds, errors = _read([
+        IcalFeed(hotel_id=hotel.id, label=(f"{name} {i}" if len(urls) > 1 else name) if name else f"Oda {i}" if units == 1 else f"Takvim {i}", url=u, units=units)
+        for i, u in enumerate(urls, start=len(known) + 1)])
+    # Aynı istek iki kez gelmiş olabilir: otel satırı kilitlenir, bu arada eklenen bağlantı ikinci kez yazılmaz
+    db.execute(select(Hotel.id).where(Hotel.id == hotel.id).with_for_update(key_share=True))
+    known = {f.url for f in ical.feeds_for(db, hotel.id)}
+    fresh = [f for f in feeds if f.url not in known][:max(ical.MAX_FEEDS - len(known), 0)]
+    if feeds and not fresh:
+        raise Refused("Bu takvimler zaten bağlı.")
+    db.add_all(fresh)
+    added, nights = len(fresh), sum(len(f.busy) for f in fresh)
     if added:
         db.flush()
         billing.check_rooms(db, hotel)
     if errors:
-        return added, (f"{added} takvim eklendi, {len(errors)} bağlantı okunamadı: " if added else "") + errors[0], "warning" if added else "error"
-    return added, f"Takvim eklendi: {nights} dolu gece okundu." if added == 1 else f"{added} takvim eklendi: {nights} dolu gece okundu.", "success"
+        return added, (f"{added} takvim eklendi, {len(errors)} bağlantı okunamadı: " if added else "") + next(iter(errors.values())), "warning" if added else "error", list(errors)
+    return added, f"Takvim eklendi: {nights} dolu gece okundu." if added == 1 else f"{added} takvim eklendi: {nights} dolu gece okundu.", "success", []
 
 
 def set_measuring(db: Session, hotel: Hotel, on: bool) -> str:
@@ -419,7 +443,8 @@ def save_settings(db: Session, hotel: Hotel, form: dict[str, str], notify_email:
 
     before = identity()
     offers.choose(db, hotel.id, f["board"])
-    hotel.star_rating = int(star) if star.isdigit() and 1 <= int(star) <= 5 else hotel.star_rating
+    if star in ("0", "1", "2", "3", "4", "5"):  # 0: yıldızı yok; boş: dokunulmaz
+        hotel.star_rating = int(star) or None
     hotel.hotel_type = hotel_types.chosen(hotel, f["hotel_type"])
     changed = identity() != before
     if changed:
@@ -477,5 +502,6 @@ def delete_account(db: Session, user: User, hotel: Hotel) -> None:
         db.execute(delete(AppSetting).where(AppSetting.key.in_([f"{k}:{hotel.id}" for k in ("room_cost", "average_rooms", "board", "measure_off", "backtest")])))
     db.execute(delete(AppSession).where(AppSession.user_id == user.id))
     db.execute(update(AuditLog).where(AuditLog.user_id == user.id).values(ip=None))
+    db.execute(update(AuditLog).where(AuditLog.entity == "user", AuditLog.entity_id == user.email).values(entity_id=str(user.id)))  # eski kayıtlar e-postayla yazılmıştı
     user.email, user.full_name = f"silindi-{user.id}@silindi.invalid", "Silinen hesap"
     user.password_hash, user.is_active = hash_password(secrets.token_urlsafe(32)), False

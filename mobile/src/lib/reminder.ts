@@ -45,6 +45,9 @@ export async function turnOn(hour: number, minute: number): Promise<boolean> {
   return true;
 }
 
+/** Yeniden kurulan iPhone uygulaması: eski ayar anahtarlıkta kalmıştır, kurulu bildirim yoktur. */
+export const forget = () => SecureStore.deleteItemAsync(KEY);
+
 export async function turnOff(): Promise<void> {
   const { hour, minute } = await read();
   await Notifications.cancelAllScheduledNotificationsAsync();

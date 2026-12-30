@@ -16,7 +16,8 @@ Gerekenler: Node 22, JDK 17, Android SDK 36; iPhone için macOS ve Xcode 26.4.
 ```bash
 cd mobile
 npm ci
-npm run typecheck && npm test
+npm run typecheck
+npm test
 export OTELRADAR_SUNUCU=https://alan-adiniz      # verilmezse öykünücünün gördüğü http://10.0.2.2:8020
 npx expo prebuild --platform android --no-install
 cd android && ./gradlew assembleRelease          # mağaza paketi: bundleRelease
@@ -35,5 +36,5 @@ cd android && ./gradlew assembleRelease          # mağaza paketi: bundleRelease
 2. Yasal metinler onaylanmalı (`app/services/legal.py`, `DRAFT = False`) ve gizlilik metninin site adresi mağaza sayfasına yazılmalı.
 3. Apple Developer ve Google Play hesapları, imza anahtarları (depoya konmaz).
 4. İnceleme için, verisi dolu bir otelin deneme hesabı ve "hesaplar site üzerinden açılır, uygulamada satış yoktur" notu.
-5. Google Play veri güvenliği formu ve Apple gizlilik etiketi: ad ve e-posta, yalnız uygulamanın çalışması için, izleme yok; hesap uygulamadan silinir.
+5. Google Play veri güvenliği formu ve Apple gizlilik etiketi: ad, e-posta, kullanıcı kimliği, uygulama içi işlemler ve otelin girdiği bilgiler; yalnız uygulamanın çalışması için, izleme yok; hesap uygulamadan silinir.
 6. Her yeni sürümde `app.config.js` içinde `version`, `buildNumber` ve `versionCode` artırılmalı.

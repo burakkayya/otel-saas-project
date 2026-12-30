@@ -20,9 +20,9 @@ export default function ReminderScreen() {
   const [blocked, setBlocked] = useState(false);
   useEffect(() => {
     const look = async () => {
-      const saved = await reminder.read();
+      const [saved, allowed] = await Promise.all([reminder.read(), reminder.allowed()]);
       setNow(saved);
-      setBlocked(saved.on && !(await reminder.allowed()));
+      setBlocked((was) => !allowed && (was || saved.on));
     };
     void look();
     const sub = AppState.addEventListener("change", (s) => { if (s === "active") void look(); }); // telefon ayarlarından dönünce

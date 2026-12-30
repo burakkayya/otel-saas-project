@@ -267,6 +267,8 @@ class SettingsForm(BaseModel):
 
 @api.post("/ayarlar")
 def settings_save(body: SettingsForm, request: Request, c: AppContext = Depends(signed_in), db: Session = Depends(get_db)):
+    if c.hotel.room_count and not body.values.get("room_count", "1").strip():
+        raise panel.Refused("Toplam oda sayınızı yazın.", fields={"room_count": "Toplam oda sayınızı yazın."})
     message = panel.save_settings(db, c.hotel, {k: v[:50] for k, v in body.values.items() if k in panel.SETTINGS_FIELDS})
     audit(db, request, c.user, "settings_updated", "hotel", c.hotel.id)
     db.commit()
@@ -281,12 +283,12 @@ class Calendars(BaseModel):
 
 @api.post("/takvimler")
 def calendars_add(body: Calendars, request: Request, c: AppContext = Depends(signed_in), db: Session = Depends(get_db)):
-    added, message, _ = panel.add_calendars(db, c.hotel, body.label, body.url, body.units)
+    added, message, _, failed = panel.add_calendars(db, c.hotel, body.label, body.url, body.units)
     if not added:
         raise panel.Refused(message)
     audit(db, request, c.user, "calendar_added", "hotel", c.hotel.id, {"count": added})
     db.commit()
-    return {"message": message}
+    return {"message": message, "failed": failed}
 
 
 @api.delete("/takvimler/{feed_id}")

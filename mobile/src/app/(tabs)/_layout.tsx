@@ -8,7 +8,7 @@ export default function Tabs() {
   const theme = useTheme();
   const { state } = useSession();
   return (
-    <NativeTabs backgroundColor={theme.surface} indicatorColor={theme.surface3} tintColor={theme.brand}
+    <NativeTabs labelVisibilityMode="labeled" backgroundColor={theme.surface} indicatorColor={theme.surface3} tintColor={theme.brand}
       iconColor={{ default: theme.ink2, selected: theme.brand }}
       labelStyle={{ default: { fontFamily: FONT.semi, fontSize: 11, color: theme.ink2 }, selected: { fontFamily: FONT.semi, fontSize: 11, color: theme.brand } }}>
       <NativeTabs.Trigger name="(today)">

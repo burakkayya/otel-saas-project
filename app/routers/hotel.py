@@ -278,7 +278,7 @@ def settings_page(request: Request, hc: HotelContext = Depends(require_hotel), d
 def calendar_add(request: Request, label: str = Form(""), url: str = Form(""), units: int = Form(1, ge=1, le=500),
                  hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
     try:
-        added, message, level = panel.add_calendars(db, hc.hotel, label, url, units)
+        added, message, level, _ = panel.add_calendars(db, hc.hotel, label, url, units)
     except panel.Refused as exc:
         return redirect("/panel/ayarlar#takvimler", request, str(exc), exc.level)
     if added:

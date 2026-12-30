@@ -17,13 +17,13 @@ export default function Setup() {
   const theme = useTheme();
   const setup = useData<SetupData>("/kurulum");
   const { act, busy } = useAct();
-  const { refresh } = setup;
+  const { reload } = setup;
   const preparing = setup.data?.preparing;
   useEffect(() => {
     if (!preparing) return;
-    const timer = setInterval(() => void refresh(), 10_000); // rakip fiyatları toplanırken
+    const timer = setInterval(() => void reload(), 10_000); // rakip fiyatları toplanırken
     return () => clearInterval(timer);
-  }, [preparing, refresh]);
+  }, [preparing, reload]);
   return (
     <Screen from={setup}>
       {(d) => {
@@ -39,8 +39,7 @@ export default function Setup() {
               <T variant="small" tone="muted">{done} / {d.steps.length} adım tamam</T>
             </View>
             <Menu items={d.steps.map((s) => ({
-              title: s.title, sub: s.text, icon: s.done ? "check" : "arrow-right", to: screenFor(s.to) ?? undefined,
-              right: s.done ? <T variant="smallStrong" tone="good">Tamam</T> : undefined,
+              title: s.title, sub: s.text, icon: s.done ? "check" : "arrow-right", to: screenFor(s.to) ?? undefined, done: s.done,
             }))} />
             <T variant="small" tone="muted">Bu adımları sonra da tamamlayabilirsiniz.</T>
             <Button kind="primary" label="Kurulumu bitir" busy={!!busy} onPress={() => void act({ path: "/kurulum", after: () => router.back() })} />

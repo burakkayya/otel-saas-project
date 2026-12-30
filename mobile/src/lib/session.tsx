@@ -14,7 +14,7 @@ type Session = {
   notice: string | null; // giriş ekranında gösterilecek neden: "oturumunuz sona erdi" gibi
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
-  close: (notice: string | null) => Promise<void>;
+  close: (notice: string | null) => Promise<void>; // çıkış ya da hesap silme: hatırlatma da kapanır
   setState: (state: State) => void;
 };
 
@@ -31,19 +31,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     cache.save("durum", next);
   }, []);
 
-  const close = useCallback(async (why: string | null) => {
+  const end = useCallback(async (why: string | null) => {
     setToken(null);
     cache.clear();
     setStateNow(null);
     setNotice(why);
     setPhase("out");
-    await Promise.allSettled([SecureStore.deleteItemAsync(KEY), reminder.turnOff()]);
+    await SecureStore.deleteItemAsync(KEY).catch(() => {});
   }, []);
+  const close = useCallback(async (why: string | null) => {
+    await Promise.allSettled([end(why), reminder.turnOff()]);
+  }, [end]);
 
   useEffect(() => {
-    whenSessionEnds(() => void close("Oturumunuz sona erdi. Lütfen yeniden giriş yapın."));
+    whenSessionEnds(() => void end("Oturumunuz sona erdi. Lütfen yeniden giriş yapın."));
     // iPhone, silinen uygulamanın anahtarını saklar: yeniden kurulan uygulama eski oturumla açılmaz
-    const fresh = cache.firstRun() ? SecureStore.deleteItemAsync(KEY) : Promise.resolve();
+    const fresh = cache.firstRun() ? Promise.allSettled([SecureStore.deleteItemAsync(KEY), reminder.forget()]) : Promise.resolve();
     fresh.then(() => SecureStore.getItemAsync(KEY))
       .catch(() => null) // yedekten dönen telefonda anahtar okunamayabilir: yeniden giriş istenir
       .then((saved) => {
@@ -53,7 +56,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         }
         setPhase(saved ? "in" : "out");
       });
-  }, [close]);
+  }, [end]);
 
   const signIn = useCallback(async (email: string, password: string) => {
     const { token, ...next } = await request<SignedIn>("/giris", { body: { email, password } });

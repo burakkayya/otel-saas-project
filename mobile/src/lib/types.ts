@@ -25,7 +25,7 @@ export type SectionData = { id: string; title: string; hint: string | null; bloc
 export type State = {
   user: { name: string; email: string };
   hotel: { name: string; place: string; rooms: number | null };
-  demo: boolean; unread: number; scan: string | null;
+  demo: boolean; unread: number; scan: string | null; support: string | null; // destek e-postası
 };
 export type Night = {
   id: number; look: "" | "raise" | "hot" | "lower" | "shut"; day: string; price: string; now: string; head: string; why: string | null;
@@ -78,4 +78,4 @@ export type Subscription = { name: string; badge: BadgeData | null; lines: strin
 export type Setup = { hotel: string; preparing: boolean; text: string; steps: { title: string; text: string; done: boolean; to: string }[] };
 export type Notes = { notes: { id: number; title: string; body: string; level: string; read: boolean; when: string; to: string | null }[] };
 export type Legal = { draft: string | null; pages: { slug: string; title: string; parts: { title: string; text: string }[] }[] };
-export type Done = { message: string };
+export type Done = { message: string; failed?: string[] }; // failed: eklenemeyen takvim adresleri

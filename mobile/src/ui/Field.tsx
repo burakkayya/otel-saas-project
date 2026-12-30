@@ -1,6 +1,7 @@
-import { useState, type ComponentRef, type Ref } from "react";
-import { Pressable, StyleSheet, TextInput, View, type TextInputProps } from "react-native";
+import { useEffect, useRef, useState, type ComponentRef, type Ref } from "react";
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, TextInput, View, type TextInputProps } from "react-native";
 
+import { useReveal } from "@/lib/reveal";
 import { FONT, RADIUS, useTheme } from "@/lib/theme";
 import { Icon } from "./Icon";
 import { T } from "./Type";
@@ -11,8 +12,15 @@ export function Field({ label, help, error, secret, multiline, style, ref, ...in
   const theme = useTheme();
   const [focus, setFocus] = useState(false);
   const [shown, setShown] = useState(false);
+  const box = useRef<ComponentRef<typeof View>>(null);
+  const reveal = useReveal();
+  useEffect(() => {
+    if (!error) return;
+    if (box.current) reveal(box.current);
+    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(`${label}: ${error}`); // Android canlı bölgeyi kendisi okur
+  }, [error, label, reveal]);
   return (
-    <View style={styles.field}>
+    <View ref={box} collapsable={false} style={styles.field}>
       <T variant="smallStrong">{label}</T>
       <View style={[styles.box, { backgroundColor: theme.surface, borderColor: error ? theme.bad : focus ? theme.brand : theme.muted, borderWidth: error || focus ? 2 : 1, padding: error || focus ? 0 : 1 }]}>
         <TextInput

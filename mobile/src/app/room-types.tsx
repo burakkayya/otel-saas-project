@@ -24,7 +24,7 @@ export default function RoomTypes() {
                 <T variant="small" tone="muted">{r.diff}</T>
                 {r.check ? <Badge tone="warn" icon="alert" text="Kontrol edin" /> : null}
               </View>
-              <Picker label="Basamağı" title={r.name} options={d.options} value={r.category} onChange={(category) => { if (category !== r.category) void act({ path: `/oda-tipleri/${r.id}`, body: { category }, after: types.refresh }); }} />
+              <Picker label="Basamağı" title={r.name} options={d.options} value={r.category} onChange={(category) => { if (category !== r.category) void act({ path: `/oda-tipleri/${r.id}`, body: { category } }); }} />
             </Panel>
           ))}
           {d.rooms.length ? (

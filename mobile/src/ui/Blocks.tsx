@@ -1,6 +1,6 @@
-import { router } from "expo-router";
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 
+import { go } from "@/lib/go";
 import { screenFor } from "@/lib/routes";
 import { useTheme } from "@/lib/theme";
 import type { BandData, Block, Fact, RowData, Step } from "@/lib/types";
@@ -24,7 +24,7 @@ function One({ block: b }: { block: Block }) {
   if (b.t === "band") return <Band data={b} />;
   if (b.t === "link") {
     const to = screenFor(b.to);
-    return to ? <Button label={b.label} onPress={() => router.navigate(to as never)} style={styles.start} /> : null;
+    return to ? <Button label={b.label} onPress={() => go(to)} style={styles.start} /> : null;
   }
   return null; // uygulamadan yeni bir sunucu parçası: atlanır
 }
@@ -66,7 +66,7 @@ function Rows({ items }: { items: RowData[] }) {
         );
         const style = [styles.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.line }];
         return to ? (
-          <Pressable key={i} accessibilityRole="button" style={style} onPress={() => router.navigate(to as never)}>{inner}</Pressable>
+          <Pressable key={i} accessibilityRole="button" style={style} onPress={() => go(to)}>{inner}</Pressable>
         ) : (
           <View key={i} accessible style={style}>{inner}</View>
         );
@@ -82,7 +82,7 @@ function Table({ head, rows }: { head: string[]; rows: string[][] }) {
   const height = 48 * scale;
   const line = { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.line };
   const cell = (text: string, i: number, first: boolean, header: boolean) => (
-    <View key={i} style={[styles.cell, line, { height }, first ? styles.first : { minWidth: 92 * scale }]}>
+    <View key={i} style={[styles.cell, line, { height }, first ? styles.first : { width: 92 * scale }]}>
       <T variant={header || first ? "smallStrong" : "small"} tone={header ? "muted" : "ink"} numeric={!first} numberOfLines={2} style={!first && styles.right}>{text}</T>
     </View>
   );
@@ -126,11 +126,12 @@ function Steps({ items }: { items: Step[] }) {
 /** Bir aralık ve üstündeki işaretler: asıl işaretin yazısı altta, ötekinin üstte. */
 export function Band({ data }: { data: BandData }) {
   const theme = useTheme();
+  const room = 6 + 20 * Math.max(1, useWindowDimensions().fontScale); // işaret yazıları büyüyünce çubuğa binmez
   const points = [data.low, data.high, ...data.marks.map((m) => m.at)];
   const lo = Math.min(...points), hi = Math.max(...points), span = hi - lo || 1;
   const at = (v: number) => ((v - lo) / span) * 100;
   return (
-    <View accessible accessibilityRole="image" accessibilityLabel={data.alt} style={styles.band}>
+    <View accessible accessibilityRole="image" accessibilityLabel={data.alt} style={{ paddingVertical: room }}>
       <View style={[styles.bandTrack, { backgroundColor: theme.surface3 }]}>
         <View style={{ position: "absolute", left: `${at(data.low)}%`, right: `${100 - at(data.high)}%`, top: 0, bottom: 0, borderRadius: 5, backgroundColor: theme.infoBg, borderWidth: 1, borderColor: theme.brand }} />
         {data.marks.map((m) => (
@@ -169,7 +170,6 @@ const styles = StyleSheet.create({
   step: { gap: 5 },
   between: { flexDirection: "row", justifyContent: "space-between", gap: 12 },
   track: { height: 10, borderRadius: 3, overflow: "hidden" },
-  band: { paddingVertical: 26 },
   bandTrack: { height: 14, borderRadius: 5, marginHorizontal: 8 },
   mark: { position: "absolute", top: -4, marginLeft: -11, width: 22, height: 22, borderRadius: 11, borderWidth: 3 },
   markText: { position: "absolute" },

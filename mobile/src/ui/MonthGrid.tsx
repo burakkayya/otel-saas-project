@@ -27,7 +27,7 @@ export function MonthGrid<X extends { date: string }>({ items, children }: { ite
         while (cells.length % 7) cells.push(null);
         return (
           <View key={key} style={styles.month}>
-            <T variant="heading">{date(`${key}-01`, "month")}</T>
+            <T variant="heading" style={styles.name}>{date(`${key}-01`, "month")}</T>
             <View style={styles.week} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
               {WEEK.map((w) => <T key={w} variant="small" tone="muted" center style={styles.cell} maxFontSizeMultiplier={1.3}>{w}</T>)}
             </View>
@@ -45,7 +45,8 @@ export function MonthGrid<X extends { date: string }>({ items, children }: { ite
 
 const styles = StyleSheet.create({
   months: { gap: 22 },
-  month: { gap: 4 },
-  week: { flexDirection: "row", gap: 4 },
+  month: { gap: 3 },
+  name: { paddingHorizontal: 10 },
+  week: { flexDirection: "row", gap: 2 },
   cell: { flex: 1 },
 });

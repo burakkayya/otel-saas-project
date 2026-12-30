@@ -35,7 +35,7 @@ export default function Account() {
             <T variant="small" tone="muted">Parola değişince öteki cihazlardaki oturumlar kapanır.</T>
           </More>,
           <More key="veri" title="Verileriniz">
-            <T>Hesabınızda ad soyad ve e-posta adresiniz tutulur. Otelinizin iç sistemlerinden veri almıyoruz.</T>
+            <T>Ad soyadınız, e-posta adresiniz ve oteliniz için girdikleriniz (fiyat sınırları, oda gideri, oda sayısı, ortalama doluluk, takvim bağlantıları) tutulur. Takvimlerden yalnız dolu geceler okunur. Otelinizin iç sistemlerinden veri almıyoruz.</T>
             <Button kind="quiet" label="KVKK aydınlatma metni" onPress={() => router.push({ pathname: "/legal", params: { metin: "kvkk" } })} />
           </More>,
         ]}

@@ -294,7 +294,8 @@ def user_create(request: Request, email: str = Form(...), full_name: str = Form(
     u = User(email=email, full_name=full_name.strip(), role=role, password_hash=hash_password(password),
              hotel_id=int(hotel_id) if role == "hotel" else None)
     db.add(u)
-    audit(db, request, user, "user_created", "user", email, {"role": role})
+    db.flush()
+    audit(db, request, user, "user_created", "user", u.id, {"role": role})
     db.commit()
     return redirect("/admin/kullanicilar", request, f"{email} oluşturuldu.")
 

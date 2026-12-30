@@ -21,7 +21,7 @@ export default function Results() {
           <T variant="small" tone="muted">{d.note}</T>
           <Sections items={d.sections} />
           <Menu items={[
-            { title: "Geçmiş testi", sub: "Öneriler geçmişte ne kadar isabetliydi?", icon: "flask", to: "/backtest" },
+            { title: "Geçmiş test", sub: "Öneriler geçmişte ne kadar isabetliydi?", icon: "flask", to: "/backtest" },
             { title: "Raporlar", sub: "Tablo dosyası olarak alın", icon: "file", to: "/reports", testID: "raporlara-git" },
           ]} />
         </>

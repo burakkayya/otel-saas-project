@@ -17,9 +17,12 @@ export default function Calendars() {
   const { act, busy, fields } = useAct();
   const [form, setForm] = useState(EMPTY);
   const [missing, setMissing] = useState<string>();
-  const add = () => {
+  const add = async () => {
     setMissing(form.url.trim() ? undefined : "En az bir takvim bağlantısı yapıştırın.");
-    if (form.url.trim()) void act({ path: "/takvimler", body: { label: form.label.trim(), url: form.url, units: Number(form.units) || 1 }, after: async () => { setForm(EMPTY); await rules.refresh(); } });
+    if (!form.url.trim()) return;
+    const done = await act({ path: "/takvimler", body: { label: form.label.trim(), url: form.url, units: Number(form.units) || 1 } });
+    if (done) setForm(done.failed?.length ? { ...form, url: done.failed.join("\n") } : EMPTY); // okunamayan adres düzeltilsin diye kalır
+    else await rules.reload(); // yanıt yolda kaybolduysa bile eklenen takvim listede görünür
   };
   return (
     <Screen from={rules} testID="takvimler">
@@ -41,7 +44,7 @@ export default function Calendars() {
                       <T variant="small" tone={c.error ? "warn" : "muted"}>{`${c.units} oda, ${c.error ?? c.text}`}</T>
                     </View>
                     <Button kind="quiet" label="Kaldır" accessibilityLabel={`${c.label} takvimini kaldır`} disabled={!!busy}
-                      onPress={() => confirm("Takvim kaldırılsın mı?", `${c.label} artık okunmaz.`, "Kaldır", () => void act({ path: `/takvimler/${c.id}`, method: "DELETE", after: rules.refresh }))} />
+                      onPress={() => confirm("Takvim kaldırılsın mı?", `${c.label} artık okunmaz.`, "Kaldır", () => void act({ path: `/takvimler/${c.id}`, method: "DELETE" }))} />
                   </View>
                 </View>
               ))}
@@ -53,7 +56,7 @@ export default function Calendars() {
               error={missing ?? fields.url} autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholder="https://…/oda-1.ics" testID="takvim-adresi" />
             <Field label="Ad (isteğe bağlı)" value={form.label} onChangeText={(label) => setForm({ ...form, label })} maxLength={50} placeholder="Deniz manzaralı oda" />
             <Field label="Her takvimdeki oda sayısı" value={form.units} onChangeText={(units) => setForm({ ...form, units })} error={fields.units} keyboardType="number-pad" maxLength={3} />
-            <Button kind="primary" label="Takvim ekle" busy={busy === "/takvimler"} onPress={add} />
+            <Button kind="primary" label="Takvim ekle" busy={busy === "/takvimler"} onPress={() => void add()} />
           </Panel>
           {d.measuring != null ? (
             <MoreGroup>
@@ -63,7 +66,7 @@ export default function Calendars() {
                   <T tone="ink2">İlk iki ay sekiz haftada bir, sonra on altı haftada bir, hafta içi ve hafta sonu için ayrı ayrı kurayla seçilir. O gecelerde kendi fiyatınızda kalırsınız; önerilerin işe yarayıp yaramadığı bu gecelerle ölçülür.</T>
                   <T variant="strong">Deneme geceleri</T>
                   <T tone="ink2">Diğer gecelerde öneri kurayla biraz yukarıda ya da biraz aşağıda tutulur (en çok %8). Fiyat değişince satışınızın ne kadar değiştiği böyle daha çabuk öğrenilir. Bayram ve özel geceler kuraya girmez.</T>
-                  <Button label={d.measuring ? "Bu geceleri kapat" : "Bu geceleri aç"} busy={busy === "/olcum"} onPress={() => void act({ path: "/olcum", body: { on: !d.measuring }, after: rules.refresh })} />
+                  <Button label={d.measuring ? "Bu geceleri kapat" : "Bu geceleri aç"} busy={busy === "/olcum"} onPress={() => void act({ path: "/olcum", body: { on: !d.measuring } })} />
                 </More>,
               ]}
             </MoreGroup>

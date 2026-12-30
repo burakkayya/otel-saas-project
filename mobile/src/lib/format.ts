@@ -13,9 +13,12 @@ export function num(v: number | null | undefined, decimals = 0): string {
   return `${negative ? "−" : ""}${grouped(whole!)}${part ? `,${part}` : ""}`;
 }
 
+/** Avro tutarı, işaretsiz. Ucuz odanın önerisi yarım avroyla verilir: 32,5 */
+export const amount = (v: number | null | undefined) => num(v, v != null && Math.abs(v) < 100 && Math.abs(v) % 1 === 0.5 ? 1 : 0);
+
 export function eur(v: number | null | undefined): string {
   if (v == null) return "—";
-  const text = num(v);
+  const text = amount(v);
   return text.startsWith("−") ? `−€${text.slice(1)}` : `€${text}`;
 }
 
@@ -47,9 +50,9 @@ export const weekday = (iso: string) => DAYS[day(iso).getDay()]!;
 /** Hafta pazartesi başlar: 0 pazartesi … 6 pazar */
 export const weekIndex = (iso: string) => (day(iso).getDay() + 6) % 7;
 
-export const clock = (hour: number, minute: number) => `${String(hour).padStart(2, "0")}.${String(minute).padStart(2, "0")}`;
+export const clock = (hour: number, minute: number) => `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 
-/** Kaydedilen son verinin zamanı: "bugün 09.15", "28 Ara 21.40" */
+/** Kaydedilen son verinin zamanı: "bugün 09:15", "28 Ara 21:40" */
 export function when(ms: number, now = Date.now()): string {
   const d = new Date(ms), t = new Date(now);
   const time = clock(d.getHours(), d.getMinutes());

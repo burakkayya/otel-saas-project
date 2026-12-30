@@ -1,8 +1,9 @@
-import type { ReactNode } from "react";
-import { ActivityIndicator, Platform, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from "react";
+import { AccessibilityInfo, ActivityIndicator, Keyboard, Platform, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { when } from "@/lib/format";
+import { RevealContext } from "@/lib/reveal";
 import { useSession } from "@/lib/session";
 import { MAX_WIDTH, useTheme } from "@/lib/theme";
 import type { Data } from "@/lib/useData";
@@ -16,8 +17,19 @@ type FrameProps = { children: ReactNode; refreshing?: boolean; onRefresh?: () =>
 export function Frame({ children, refreshing = false, onRefresh, testID }: FrameProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  return (
+  const box = useRef<ComponentRef<typeof View>>(null);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const column = useRef<ComponentRef<typeof View>>(null);
+  const covered = useCovered(box);
+  const revealed = useRef(0);
+  const reveal = useCallback((field: ComponentRef<typeof View>) => {
+    if (Date.now() - revealed.current < 400) return; // birkaç alan birden hatalıysa ilki
+    revealed.current = Date.now();
+    if (column.current) field.measureLayout(column.current, (_x, y) => scroll.current?.scrollTo({ y: Math.max(0, y - 24), animated: true }));
+  }, []);
+  const body = (
     <ScrollView
+      ref={scroll}
       testID={testID}
       style={{ backgroundColor: theme.bg }}
       contentInsetAdjustmentBehavior="automatic"
@@ -27,9 +39,23 @@ export function Frame({ children, refreshing = false, onRefresh, testID }: Frame
       refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.muted} colors={[theme.brand]} progressBackgroundColor={theme.surface} /> : undefined}
       contentContainerStyle={[styles.content, { paddingLeft: Math.max(16, insets.left), paddingRight: Math.max(16, insets.right), paddingBottom: 32 + (Platform.OS === "android" ? insets.bottom : 0) }]}
     >
-      <View style={styles.column}>{children}</View>
+      <View ref={column} collapsable={false} style={styles.column}><RevealContext value={reveal}>{children}</RevealContext></View>
     </ScrollView>
   );
+  // iPhone'da kaydırma alanı en dışta kalmalı: başlık ve sekme çubuğu ona göre davranır
+  return Platform.OS === "ios" ? body : <View ref={box} collapsable={false} style={[styles.box, { backgroundColor: theme.bg, paddingBottom: covered }]}>{body}</View>;
+}
+
+/** Android'de klavyenin örttüğü yükseklik: alan küçülünce sistem yazılan kutuyu görünür tutar. iPhone bunu kendisi yapar. */
+function useCovered(box: RefObject<ComponentRef<typeof View> | null>): number {
+  const [covered, setCovered] = useState(0);
+  useEffect(() => {
+    if (Platform.OS === "ios") return;
+    const show = Keyboard.addListener("keyboardDidShow", (e) => box.current?.measureInWindow((_x, y, _w, h) => setCovered(Math.max(0, y + h - e.endCoordinates.screenY))));
+    const hide = Keyboard.addListener("keyboardDidHide", () => setCovered(0));
+    return () => { show.remove(); hide.remove(); };
+  }, [box]);
+  return covered;
 }
 
 /** Veriyle çizilen ekran: yükleniyor, bağlantı yok ve eski veri durumları burada. controls: veri gelmese de duran seçimler. */
@@ -42,7 +68,8 @@ export function Screen<X>({ from, children, controls, testID }: { from: Data<X>;
       {from.switching ? <ActivityIndicator accessibilityLabel="Yükleniyor" /> : null}
       {from.data != null ? (
         <>
-          {from.error ? <Strip icon="alert" warn text={`${from.error.message} Gösterilen veri: ${when(from.at)}.`} /> : null}
+          {from.error ? <Strip icon="alert" warn text={`${from.error.message} Gösterilen veri: ${when(from.at)}.`} />
+            : from.late ? <Strip icon="refresh" text={`Gösterilen veri: ${when(from.at)}. Yenileniyor.`} /> : null}
           {children(from.data)}
         </>
       ) : from.loading ? (
@@ -59,6 +86,7 @@ export function Screen<X>({ from, children, controls, testID }: { from: Data<X>;
 export function Strip({ icon, text, warn, children }: { icon: string; text: string; warn?: boolean; children?: ReactNode }) {
   const theme = useTheme();
   const color = warn ? theme.warn : theme.ink2;
+  useEffect(() => { if (warn) AccessibilityInfo.announceForAccessibility(text); }, [warn, text]);
   return (
     <View accessibilityRole={warn ? "alert" : undefined} style={[styles.strip, { backgroundColor: warn ? theme.warnBg : theme.surface3 }]}>
       <Icon name={icon} size={18} color={color} />
@@ -83,6 +111,7 @@ export function Empty({ icon = "info", title, text, children }: { icon?: string;
 }
 
 const styles = StyleSheet.create({
+  box: { flex: 1 },
   content: { flexGrow: 1, paddingTop: 12, alignItems: "center" },
   column: { width: "100%", maxWidth: MAX_WIDTH, flexGrow: 1, gap: 16 },
   center: { flex: 1, minHeight: 260, alignItems: "center", justifyContent: "center" },

@@ -53,7 +53,7 @@ def pricing(request: Request, db: Session = Depends(get_db), user: User | None =
 def legal(slug: str, request: Request, user: User | None = Depends(current_user)):
     if slug not in texts.TITLES:
         raise HTTPException(404)
-    return render(request, "public/legal.html", title=texts.TITLES[slug], user=user, parts=texts.parts(slug, settings.app_name), draft=texts.DRAFT_NOTE if texts.DRAFT else None,
+    return render(request, "public/legal.html", title=texts.TITLES[slug], user=user, parts=texts.parts(slug, settings.app_name, settings.support_email), draft=texts.DRAFT_NOTE if texts.DRAFT else None,
                   others=[(k, v) for k, v in texts.TITLES.items() if k != slug])
 
 

@@ -1,10 +1,11 @@
 import * as Notifications from "expo-notifications";
-import { router, Stack } from "expo-router";
+import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
+import { go } from "@/lib/go";
 import { useHeader } from "@/lib/screens";
 import { SessionProvider, useSession } from "@/lib/session";
 import { NoticeProvider } from "@/ui/Notice";
@@ -32,9 +33,10 @@ function Screens() {
   }, [phase]);
   useEffect(() => {
     // Günlük hatırlatmaya dokunan kullanıcı Bugün ekranına gelir
-    const sub = Notifications.addNotificationResponseReceivedListener(() => router.navigate("/"));
+    if (phase !== "in") return;
+    const sub = Notifications.addNotificationResponseReceivedListener(() => go("/"));
     return () => sub.remove();
-  }, []);
+  }, [phase]);
   if (phase === "loading") return null;
   return (
     <Stack screenOptions={header}>
@@ -43,9 +45,9 @@ function Screens() {
         <Stack.Screen name="suggestion/[id]" options={{ title: "Öneri" }} />
         <Stack.Screen name="notifications" options={{ title: "Bildirimler" }} />
         <Stack.Screen name="setup" options={{ title: "Kurulum" }} />
-        <Stack.Screen name="rivals" options={{ title: "Rakipler" }} />
+        <Stack.Screen name="rivals" options={{ title: "Rakiplerim" }} />
         <Stack.Screen name="demand" options={{ title: "Talep takvimi" }} />
-        <Stack.Screen name="backtest" options={{ title: "Geçmiş testi" }} />
+        <Stack.Screen name="backtest" options={{ title: "Geçmiş test" }} />
         <Stack.Screen name="reports" options={{ title: "Raporlar" }} />
         <Stack.Screen name="price-rules" options={{ title: "Fiyat kuralları" }} />
         <Stack.Screen name="calendars" options={{ title: "Doluluk takvimleri" }} />

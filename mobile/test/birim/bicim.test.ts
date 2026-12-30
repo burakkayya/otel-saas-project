@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { clock, date, eur, num, pct, value, weekIndex, when } from "../../src/lib/format.ts";
+import { amount, clock, date, eur, num, pct, value, weekIndex, when } from "../../src/lib/format.ts";
 import { screenFor } from "../../src/lib/routes.ts";
 
 test("para ve sayı sitedeki gibi yazılır", () => {
@@ -9,6 +9,9 @@ test("para ve sayı sitedeki gibi yazılır", () => {
   assert.equal(eur(-1234.6), "−€1.235");
   assert.equal(eur(-0.2), "€0");
   assert.equal(eur(null), "—");
+  assert.equal(eur(32.5), "€32,5");
+  assert.equal(eur(132.5), "€133");
+  assert.equal(amount(47.5), "47,5");
   assert.equal(num(1234567.891, 2), "1.234.567,89");
   assert.equal(num(1.8, 1), "1,8");
 });
@@ -31,10 +34,10 @@ test("tarih her saat diliminde aynı gündür", () => {
 });
 
 test("saat ve son veri zamanı", () => {
-  assert.equal(clock(9, 5), "09.05");
+  assert.equal(clock(9, 5), "09:05");
   const now = new Date(2026, 11, 30, 18, 0).getTime();
-  assert.equal(when(new Date(2026, 11, 30, 9, 15).getTime(), now), "bugün 09.15");
-  assert.equal(when(new Date(2026, 11, 28, 21, 40).getTime(), now), "28 Ara 21.40");
+  assert.equal(when(new Date(2026, 11, 30, 9, 15).getTime(), now), "bugün 09:15");
+  assert.equal(when(new Date(2026, 11, 28, 21, 40).getTime(), now), "28 Ara 21:40");
 });
 
 test("grafik değerleri birimine göre okunur", () => {

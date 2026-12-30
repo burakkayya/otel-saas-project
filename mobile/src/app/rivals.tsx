@@ -16,7 +16,7 @@ import { T } from "@/ui/Type";
 export default function Rivals() {
   const rivals = useData<RivalsData>("/rakipler");
   const { act, busy } = useAct();
-  const decide = (r: Rival, verdict: "confirmed" | "rejected") => void act({ path: `/rakipler/${r.id}/karar`, body: { verdict }, after: rivals.refresh });
+  const decide = (r: Rival, verdict: "confirmed" | "rejected") => void act({ path: `/rakipler/${r.id}/karar`, body: { verdict } });
   return (
     <Screen from={rivals} testID="rakipler">
       {(d) => (
@@ -58,13 +58,13 @@ export default function Rivals() {
                   <>
                     <T variant="small" tone="muted">{`Size en çok benzeyen oteller üstte. Arama ${d.radius} km içinde yapılır.`}</T>
                     <Picker label="Otel seçin" options={d.candidates.map((c) => ({ id: String(c.id), name: c.name, text: `${num(c.km, 1)} km` }))} value={null}
-                      onChange={(id) => void act({ path: "/rakipler", body: { id: Number(id) }, after: rivals.refresh })} />
+                      onChange={(id) => void act({ path: "/rakipler", body: { id: Number(id) } })} />
                   </>
                 ) : <T tone="ink2">Bölgede eklenebilecek başka otel bulunamadı.</T>}
               </More>,
               <More key="yenile" title="Listeyi yeniden oluştur" hint="Onayladıklarınız ve ekledikleriniz korunur">
                 <T tone="ink2">Rakipler bugünkü verilerle yeniden seçilir.</T>
-                <Button label="Yeniden oluştur" icon="refresh" busy={busy === "/rakipler/yenile"} onPress={() => void act({ path: "/rakipler/yenile", after: rivals.refresh })} />
+                <Button label="Yeniden oluştur" icon="refresh" busy={busy === "/rakipler/yenile"} onPress={() => void act({ path: "/rakipler/yenile" })} />
               </More>,
             ]}
           </MoreGroup>

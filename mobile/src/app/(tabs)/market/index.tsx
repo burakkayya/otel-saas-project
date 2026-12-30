@@ -65,7 +65,7 @@ function Body({ data }: { data: MarketData }) {
       </Panel>
       {converted ? <T variant="small" tone="muted">* {data.converted_note}</T> : null}
       <Menu items={[
-        { title: "Rakip listeniz", sub: "Harita, onay, yeni rakip", icon: "users", to: "/rivals", testID: "rakiplere-git" },
+        { title: "Rakiplerim", sub: "Harita, onay, yeni rakip", icon: "users", to: "/rivals", testID: "rakiplere-git" },
         { title: "Talep takvimi", sub: "Etkinlikler, tatiller, yoğun günler", icon: "calendar", to: "/demand" },
       ]} />
       <Sections items={data.sections} />

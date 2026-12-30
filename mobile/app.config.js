@@ -34,7 +34,7 @@ module.exports = {
       privacyManifests: {
         NSPrivacyTracking: false,
         NSPrivacyTrackingDomains: [],
-        NSPrivacyCollectedDataTypes: ["Name", "EmailAddress"].map((tur) => ({
+        NSPrivacyCollectedDataTypes: ["Name", "EmailAddress", "UserID", "ProductInteraction", "OtherDataTypes"].map((tur) => ({
           NSPrivacyCollectedDataType: `NSPrivacyCollectedDataType${tur}`,
           NSPrivacyCollectedDataTypeLinked: true,
           NSPrivacyCollectedDataTypeTracking: false,

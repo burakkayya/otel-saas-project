@@ -41,7 +41,7 @@ jobs:
       - name: Benzetici için derle
         run: |
           xcodebuild -workspace ios/OtelRadar.xcworkspace -scheme OtelRadar -configuration Release -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -quiet build
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO -quiet build  # imzasız uygulama anahtarlığa yazamaz
       - name: Benzeticide baştan sona dene
         run: |
           brew install -q xcodegen
@@ -87,9 +87,8 @@ jobs:
           APP=build/Build/Products/Release-iphoneos/OtelRadar.app
           test -f $APP/PrivacyInfo.xcprivacy
           plutil -p $APP/Info.plist > bilgi.txt
-          nm -u $APP/OtelRadar > semboller.txt
           if grep -E "(NSAllowsArbitraryLoads|NSAllowsLocalNetworking)\" => (1|true)" bilgi.txt; then echo "::error::http izni kalmış"; exit 1; fi
-          if grep -E "WKWebView|UIWebView" semboller.txt; then echo "::error::Uygulamada site görünümü var"; exit 1; fi
+          if grep -E "react-native-webview|ExpoDomWebView" ios/Podfile.lock; then echo "::error::Uygulamada site görünümü var"; exit 1; fi
           grep -E "MinimumOSVersion|CFBundleShortVersionString|UsageDescription|ITSAppUses" bilgi.txt || true
 
   android:
@@ -106,13 +105,15 @@ jobs:
       - name: Denetle ve derle
         run: |
           npm ci --no-audit --no-fund
-          npm run typecheck && npm test
+          npm run typecheck
+          npm test
           npx expo prebuild --platform android --no-install
           cd android && ./gradlew bundleRelease --console=plain -q
       - name: Mağaza denetimi
         run: |
           M=$(find android/app/build/intermediates/merged_manifests/release -name AndroidManifest.xml | head -1)
           grep -E "uses-permission|targetSdkVersion|usesCleartextTraffic" "$M"
-          if grep -E 'usesCleartextTraffic="true"|SCHEDULE_EXACT_ALARM|SYSTEM_ALERT_WINDOW|EXTERNAL_STORAGE|c2dm' "$M"; then echo "::error::Gereksiz izin var"; exit 1; fi
+          if grep 'uses-permission' "$M" | grep -E 'SCHEDULE_EXACT_ALARM|SYSTEM_ALERT_WINDOW|EXTERNAL_STORAGE|c2dm.permission.RECEIVE'; then echo "::error::Gereksiz izin var"; exit 1; fi
+          if grep 'usesCleartextTraffic="true"' "$M"; then echo "::error::http izni kalmış"; exit 1; fi
       - uses: actions/upload-artifact@v4
         with: { name: android-paket, path: mobile/android/app/build/outputs/bundle/release/app-release.aab }

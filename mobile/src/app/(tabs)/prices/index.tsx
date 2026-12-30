@@ -9,7 +9,7 @@ import { useData } from "@/lib/useData";
 import { Button } from "@/ui/Button";
 import { Chips, Segments } from "@/ui/Choice";
 import { NightRow } from "@/ui/NightRow";
-import { Line, More, MoreGroup, Panel } from "@/ui/Panel";
+import { CALENDAR_PAD, Line, More, MoreGroup, Panel } from "@/ui/Panel";
 import { PriceCalendar } from "@/ui/PriceCalendar";
 import { Empty, Screen } from "@/ui/Screen";
 import { T } from "@/ui/Type";
@@ -40,7 +40,7 @@ export default function Prices() {
             {!d.rows.length ? (
               <Panel><Empty title="Öneri yok" text="Farklı bir oda ya da dönem seçin." /></Panel>
             ) : view === "takvim" ? (
-              <Panel><PriceCalendar rows={d.rows} /></Panel>
+              <Panel style={CALENDAR_PAD}><PriceCalendar rows={d.rows} /></Panel>
             ) : (
               <Panel flush>
                 <View style={styles.only}>
@@ -56,7 +56,7 @@ export default function Prices() {
                 <More key="nasil" title="Fiyatı nasıl uygularım?"><T>{d.help}</T></More>,
                 <More key="yenile" title="Önerileri yeniden hesapla" hint="Ayarlarınızı değiştirdiyseniz">
                   <T tone="ink2">Öneriler her sabah kendiliğinden yenilenir. Beklemek istemezseniz son verilerle şimdi hesaplayın.</T>
-                  <Button label="Yeniden hesapla" icon="refresh" busy={!!busy} onPress={() => void act({ path: "/oneriler/yenile", after: list.refresh })} />
+                  <Button label="Yeniden hesapla" icon="refresh" busy={!!busy} onPress={() => void act({ path: "/oneriler/yenile" })} />
                 </More>,
               ]}
             </MoreGroup>

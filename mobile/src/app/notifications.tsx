@@ -1,7 +1,8 @@
-import { router, Stack } from "expo-router";
+import { Stack } from "expo-router";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { useAct } from "@/lib/act";
+import { go } from "@/lib/go";
 import { screenFor } from "@/lib/routes";
 import { useSession } from "@/lib/session";
 import { useTheme } from "@/lib/theme";
@@ -18,10 +19,7 @@ export default function Notifications() {
   const { state, setState } = useSession();
   const notes = useData<Notes>("/bildirimler");
   const { act, busy } = useAct();
-  const readAll = () => void act({ path: "/bildirimler/okundu", after: async () => {
-    if (state) setState({ ...state, unread: 0 });
-    await notes.refresh();
-  } });
+  const readAll = () => void act({ path: "/bildirimler/okundu", after: () => { if (state) setState({ ...state, unread: 0 }); } });
   return (
     <>
       <Stack.Screen options={{ title: "Bildirimler" }} />
@@ -36,7 +34,7 @@ export default function Notifications() {
                   <View key={n.id}>
                     {i ? <Line /> : null}
                     <Pressable disabled={!to} accessibilityRole={to ? "button" : undefined} accessibilityLabel={`${n.title}${n.read ? "" : ", okunmadı"}. ${n.body}. ${n.when}`}
-                      android_ripple={{ color: theme.surface3 }} onPress={() => router.navigate(to as never)} style={styles.row}>
+                      android_ripple={{ color: theme.surface3 }} onPress={() => { if (to) go(to); }} style={styles.row}>
                       <View style={[styles.dot, { backgroundColor: n.read ? "transparent" : theme.cta }]} />
                       <View style={styles.grow}>
                         <T variant={n.read ? "body" : "strong"}>{n.title}</T>

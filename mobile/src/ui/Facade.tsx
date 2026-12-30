@@ -17,7 +17,10 @@ export function Facade({ nights, selected, onSelect }: { nights: Night[]; select
   const list = useRef<FlatList<Night>>(null);
   const scale = Math.min(useWindowDimensions().fontScale, 1.5);
   const width = WIDTH * Math.max(1, scale * 0.9);
-  useEffect(() => { list.current?.scrollToOffset({ offset: 0, animated: false }); }, [nights]);
+  // Yeni veri ya da başka oda: seçili gece görünür kalır
+  const start = useRef(0);
+  start.current = Math.max(0, selected - 1) * width;
+  useEffect(() => { list.current?.scrollToOffset({ offset: start.current, animated: false }); }, [nights]);
   return (
     <FlatList
       ref={list}

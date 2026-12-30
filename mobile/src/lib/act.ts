@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Alert } from "react-native";
+import { Alert, Keyboard } from "react-native";
 
 import { useNotice } from "@/ui/Notice";
 import { ApiError, messageOf, request } from "./api";
@@ -8,24 +8,25 @@ import { markChanged } from "./useData";
 
 type Send = { path: string; body?: unknown; method?: "POST" | "DELETE"; after?: () => void | Promise<void> };
 
-/** Sunucuda bir işlem: düğme bekler, sonuç altta yazar, ekranlar yenilenir. busy: süren işlemin adresi. */
+/** Sunucuda bir işlem: düğme bekler, görünen ekran yenilenir, sonuç altta yazar. busy: süren işlemin adresi. Reddedilirse null döner. */
 export function useAct() {
   const notice = useNotice();
   const [busy, setBusy] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
-  const act = useCallback(async ({ path, body, method = "POST", after }: Send): Promise<boolean> => {
+  const act = useCallback(async ({ path, body, method = "POST", after }: Send): Promise<Done | null> => {
+    Keyboard.dismiss(); // sonuç yazısı klavyenin altında kalmasın
     setBusy(path);
     setFields({});
     try {
-      const { message } = await request<Done>(path, { method, body });
-      markChanged();
+      const done = await request<Done>(path, { method, body });
+      await markChanged();
       await after?.();
-      notice(message);
-      return true;
+      notice(done.message, !!done.failed?.length);
+      return done;
     } catch (e) {
       if (e instanceof ApiError) setFields(e.fields);
       if (!(e instanceof ApiError && e.kind === "ended")) notice(messageOf(e), true);
-      return false;
+      return null;
     } finally {
       setBusy(null);
     }

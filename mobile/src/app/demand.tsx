@@ -7,7 +7,7 @@ import type { Demand as DemandData } from "@/lib/types";
 import { useData } from "@/lib/useData";
 import { Badge } from "@/ui/Badge";
 import { MonthGrid } from "@/ui/MonthGrid";
-import { Line, Panel, Sections } from "@/ui/Panel";
+import { CALENDAR_PAD, Line, Panel, Sections } from "@/ui/Panel";
 import { Screen } from "@/ui/Screen";
 import { T } from "@/ui/Type";
 
@@ -28,7 +28,7 @@ function Body({ data }: { data: DemandData }) {
     <>
       <T variant="title">{`${data.place} için talep`}</T>
       {chosen ? (
-        <Panel>
+        <Panel style={CALENDAR_PAD}>
           <View accessible accessibilityLiveRegion="polite" style={styles.chosen}>
             <T variant="strong">{date(chosen.date, "long")}</T>
             <T tone="ink2">{chosen.score == null ? "Talep puanı henüz hesaplanmadı." : `Talep ${num(chosen.score)} / 100${chosen.score >= 55 ? ", yüksek" : chosen.score < 40 ? ", düşük" : ", normal"}.`}{about(chosen) ? ` ${about(chosen)}.` : ""}</T>
@@ -78,12 +78,12 @@ function Body({ data }: { data: DemandData }) {
 }
 
 const styles = StyleSheet.create({
-  chosen: { gap: 2, minHeight: 48 },
+  chosen: { gap: 2, minHeight: 48, paddingHorizontal: 10 },
   day: { minHeight: 48, borderRadius: 5, alignItems: "center", justifyContent: "center", borderWidth: 2, gap: 2 },
   dot: { width: 6, height: 6, borderRadius: 3 },
-  key: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 5 },
+  key: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 5, paddingHorizontal: 10 },
   swatch: { width: 18, height: 12, borderRadius: 2 },
   head: { paddingHorizontal: 18, paddingVertical: 14 },
-  peak: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 18, paddingVertical: 11 },
-  grow: { flex: 1 },
+  peak: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 6, paddingHorizontal: 18, paddingVertical: 11 },
+  grow: { flexGrow: 1, flexShrink: 1, flexBasis: 170 },
 });

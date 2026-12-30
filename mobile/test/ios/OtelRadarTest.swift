@@ -35,6 +35,8 @@ final class OtelRadarTest: XCTestCase {
     }
     func tap(_ name: String, file: StaticString = #filePath, line: UInt = #line) { tap(id(name), name, file: file, line: line) }
     func button(_ part: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }
+    /// Seçenek düğmeleri (radio) iPhone'da "button" türünde sayılmaz.
+    func exact(_ label: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch }
     func tab(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
         let b = app.tabBars.buttons[name]
         see(b, "sekme \(name)", file: file, line: line); b.tap()
@@ -91,7 +93,7 @@ final class OtelRadarTest: XCTestCase {
         open(); tap("gerekce"); see(id("oneri"), "gerekçe"); sleep(1); shot("09-gerekce"); app.swipeUp(); shot("10-gerekce-alt")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.6)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.6)))
         XCTAssertTrue(id("bugun").waitForExistence(timeout: 10) && id("oneri").waitForNonExistence(timeout: 10), "kenardan kaydırınca geri dönmeli")
-        tab("Öneriler"); button("Takvim").tap(); sleep(1); shot("11-oneri-takvimi")
+        tab("Öneriler"); exact("Takvim").tap(); sleep(1); shot("11-oneri-takvimi")
     }
 
     func test3_rakipler_ve_talep() {
@@ -128,7 +130,7 @@ final class OtelRadarTest: XCTestCase {
     func test6_baglanti() {
         open(); tab("Pazar"); see(id("pazar"), "pazar"); sleep(1)
         server("dur"); app.swipeDown(velocity: .fast); see("Gösterilen veri"); shot("20-cevrimdisi")
-        tab("Sonuçlar"); tap(button("Geçmiş testi"), "Geçmiş testi"); see("Veri alınamadı"); shot("21-veri-yok")
+        tab("Sonuçlar"); tap(button("Geçmiş test"), "Geçmiş test"); see("Veri alınamadı"); shot("21-veri-yok")
         server("basla"); button("Yeniden dene").tap(); see("gün önceden", 60); shot("22-geri-geldi")
         server("bozuk"); tab("Bugün"); see(id("bugun"), "bugün"); app.swipeDown(velocity: .fast); see("Gösterilen veri"); server("basla")
     }

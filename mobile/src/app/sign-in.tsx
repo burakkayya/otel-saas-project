@@ -1,7 +1,7 @@
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useRef, useState, type ComponentRef } from "react";
-import { Image, Platform, StyleSheet, View, type TextInput } from "react-native";
+import { Image, Platform, StyleSheet, useWindowDimensions, View, type TextInput } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ApiError, messageOf } from "@/lib/api";
@@ -15,6 +15,7 @@ import { T } from "@/ui/Type";
 export default function SignIn() {
   const { signIn, notice } = useSession();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -36,7 +37,7 @@ export default function SignIn() {
   return (
     <Frame testID="giris">
       <StatusBar style="light" />
-      <View style={[styles.sky, { paddingTop: insets.top + 28, marginTop: Platform.OS === "ios" ? -insets.top - 12 : -12 }]}>
+      <View style={[styles.sky, { width, paddingTop: insets.top + 28, marginTop: Platform.OS === "ios" ? -insets.top - 12 : -12 }]}>
         <Image source={require("../../assets/acilis.png")} style={styles.mark} accessible={false} />
         <T variant="title" style={styles.name}>OtelRadar</T>
         <T style={styles.line}>Her gece için doğru oda fiyatı</T>
@@ -58,7 +59,7 @@ export default function SignIn() {
 }
 
 const styles = StyleSheet.create({
-  sky: { backgroundColor: NIGHT, marginHorizontal: -48, paddingHorizontal: 64, paddingBottom: 28, alignItems: "center", gap: 6 },
+  sky: { backgroundColor: NIGHT, alignSelf: "center", paddingHorizontal: 16, paddingBottom: 28, alignItems: "center", gap: 6 },
   mark: { width: 84, height: 84, marginBottom: 6 },
   name: { color: "#fff" },
   line: { color: "#c3cfec" },

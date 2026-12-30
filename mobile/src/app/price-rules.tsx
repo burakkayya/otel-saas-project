@@ -14,15 +14,15 @@ import { More, MoreGroup, Panel } from "@/ui/Panel";
 import { Screen } from "@/ui/Screen";
 import { T } from "@/ui/Type";
 
-const STARS = ["", "1", "2", "3", "4", "5"].map((id) => ({ id, name: id ? `${id} yıldız` : "Yıldız yok" }));
+const STARS = ["0", "1", "2", "3", "4", "5"].map((id) => ({ id, name: id === "0" ? "Yıldızı yok" : `${id} yıldız` }));
 
 export default function PriceRules() {
   const rules = useData<Rules>("/ayarlar");
   // Kayıttan sonra gelen yeni değerlerle form baştan kurulur
-  return <Screen from={rules} testID="kurallar">{(d) => <Form key={JSON.stringify(d.values)} rules={d} refresh={rules.refresh} />}</Screen>;
+  return <Screen from={rules} testID="kurallar">{(d) => <Form key={JSON.stringify(d.values)} rules={d} />}</Screen>;
 }
 
-function Form({ rules, refresh }: { rules: Rules; refresh: () => Promise<void> }) {
+function Form({ rules }: { rules: Rules }) {
   const theme = useTheme();
   const { act, busy, fields } = useAct();
   const [form, setForm] = useState(rules.values);
@@ -71,10 +71,10 @@ function Form({ rules, refresh }: { rules: Rules; refresh: () => Promise<void> }
       </Panel>
       <MoreGroup>
         {[
-          <More key="otel" title="Otel bilgileri" hint={[type, form.star_rating ? `${form.star_rating} yıldız` : null, form.room_count ? `${form.room_count} oda` : "oda sayısı girilmedi"].filter(Boolean).join(", ")} open={!!fields.room_count}>
+          <More key="otel" title="Otel bilgileri" hint={[type, Number(form.star_rating) ? `${form.star_rating} yıldız` : null, form.room_count ? `${form.room_count} oda` : "oda sayısı girilmedi"].filter(Boolean).join(", ")} open={!!fields.room_count}>
             <Picker label="Otel tipi" help="Rakipleriniz buna göre seçilir. Yanlışsa düzeltin." options={rules.hotel_types} value={form.hotel_type ?? null} onChange={set("hotel_type")} />
             <Picker label="En ucuz fiyatınız neyi kapsıyor?" help="Rakip fiyatları bununla aynı koşula çevrilip kıyaslanır." options={rules.boards} value={form.board ?? null} onChange={set("board")} />
-            <Picker label="Yıldız" options={STARS} value={form.star_rating ?? ""} onChange={set("star_rating")} />
+            <Picker label="Yıldız" options={STARS} value={form.star_rating || "0"} onChange={set("star_rating")} />
             {field("room_count", "Toplam oda sayısı", "Paketinizi belirler, takvimlerinizle karşılaştırılır.", "number-pad")}
           </More>,
           <More key="gelismis" title="Gelişmiş ayarlar" hint="Varsayılanlar çoğu otel için uygundur" open={advanced}>
@@ -84,14 +84,14 @@ function Form({ rules, refresh }: { rules: Rules; refresh: () => Promise<void> }
           </More>,
         ]}
       </MoreGroup>
-      <Button kind="primary" label="Kaydet" testID="kaydet" busy={busy === "/ayarlar"} onPress={() => void act({ path: "/ayarlar", body: { values: form }, after: refresh })} />
+      <Button kind="primary" label="Kaydet" testID="kaydet" busy={busy === "/ayarlar"} onPress={() => void act({ path: "/ayarlar", body: { values: form } })} />
       {rules.average ? (
         <MoreGroup>
           {[
             <More key="ortalama" title="Ortalama doluluk" hint={rules.average.text}>
               <T tone="ink2">Son 30 gecede ortalama kaç odanızın dolu olduğunu yazın. Yaklaşık bir sayı yeter; ayda bir yenileyin. Oteliniz yarı boşken zam önerileri küçülür.</T>
               {rules.average.total ? (
-                <AverageRooms total={rules.average.total} now={String(rules.average.rooms ?? "")} busy={busy === "/doluluk"} onSave={(rooms) => void act({ path: "/doluluk", body: { rooms }, after: refresh })} />
+                <AverageRooms total={rules.average.total} now={String(rules.average.rooms ?? "")} busy={busy === "/doluluk"} onSave={(rooms) => void act({ path: "/doluluk", body: { rooms } })} />
               ) : <T>Önce toplam oda sayınızı kaydedin.</T>}
             </More>,
           ]}

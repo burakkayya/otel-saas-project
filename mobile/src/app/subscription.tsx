@@ -26,7 +26,7 @@ export default function Subscription() {
           </Panel>
           {d.can_cancel ? (
             <Button kind="danger" label="Aboneliği iptal et" busy={!!busy}
-              onPress={() => confirm("Abonelik iptal edilsin mi?", "Verileriniz iptalden sonra 30 gün saklanır.", "İptal et", () => void act({ path: "/abonelik/iptal", after: plan.refresh }))} />
+              onPress={() => confirm("Abonelik iptal edilsin mi?", "Verileriniz iptalden sonra 30 gün saklanır.", "İptal et", () => void act({ path: "/abonelik/iptal" }))} />
           ) : null}
         </>
       )}

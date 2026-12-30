@@ -12,6 +12,9 @@ export function Panel({ children, style, flush }: { children: ReactNode; style?:
   return <View style={[styles.panel, { backgroundColor: theme.surface, borderColor: theme.line }, !flush && styles.pad, style]}>{children}</View>;
 }
 
+/** Yedi sütunlu takvim: dar telefonda hücreler parmağa yetecek kadar geniş kalsın. */
+export const CALENDAR_PAD = { paddingHorizontal: 8 } as const;
+
 export function Line() {
   const theme = useTheme();
   return <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: theme.line }} />;

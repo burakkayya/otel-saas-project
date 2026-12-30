@@ -98,8 +98,8 @@ function Answer({ night: n }: { night: Night }) {
   const theme = useTheme();
   return (
     <View style={styles.answer} testID="cevap">
-      <View accessible accessibilityLiveRegion="polite" accessibilityLabel={`${n.head}. ${n.price}. ${n.now}`} style={styles.price}>
-        <T variant="hero" numeric testID="fiyat">{n.price}</T>
+      <View accessible accessibilityLiveRegion="polite" accessibilityLabel={`${n.head}. ${n.price}. ${n.now}`} style={styles.price} testID="fiyat">
+        <T variant="hero" numeric>{n.price}</T>
         <T tone="muted">{n.now}</T>
       </View>
       <T variant="heading" testID="baslik">{n.head}</T>

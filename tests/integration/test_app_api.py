@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 
 from app.config import settings
 from app.main import app
@@ -143,6 +143,7 @@ def test_account_can_be_deleted_in_the_app(spare, db, demo_hotel):
     assert phone.get("durum").status_code == 401
     assert phone.client.post(f"{API}/giris", json={"email": email, "password": "IkinciParola1"}).status_code == 400
     assert not db.execute(select(AuditLog).where(AuditLog.user_id == uid, AuditLog.ip.is_not(None))).first()
+    assert not db.execute(select(AuditLog).where(AuditLog.entity_id == email)).first()
     # otelin başka yetkilisi var: abonelik ve takvimler kalır
     assert db.get(Hotel, demo_hotel.id).active_subscription and db.execute(select(func.count()).select_from(IcalFeed)).scalar() == feeds
 
@@ -287,6 +288,37 @@ def test_calendars_are_added_and_removed(phone, monkeypatch, db, demo_hotel):
     assert phone.client.delete(f"{API}/takvimler/{feed['id']}").status_code == 404
 
 
+def test_unreadable_and_repeated_calendars_are_told(phone, monkeypatch, db, demo_hotel):
+    from app.services import ical
+
+    def read(feed):
+        feed.busy, feed.error = {}, "Takvim okunamadı."
+        return "bozuk" not in feed.url
+
+    monkeypatch.setattr(ical, "sync_feed", read)
+    good, bad = "https://ornek.test/iyi.ics", "https://ornek.test/bozuk.ics"
+    try:
+        r = phone.post("takvimler", {"label": "", "url": f"{good}\n{bad}", "units": 1})
+        assert r.status_code == 200 and r.json()["failed"] == [bad], r.text
+        assert phone.post("takvimler", {"label": "", "url": good, "units": 1}).status_code == 422
+        assert db.execute(select(func.count()).select_from(IcalFeed).where(IcalFeed.url == good)).scalar() == 1
+    finally:
+        db.execute(delete(IcalFeed).where(IcalFeed.url.in_([good, bad])))
+        db.commit()
+
+
+def test_star_rating_can_be_cleared_and_room_count_is_required(phone, db, demo_hotel):
+    before = phone.get("ayarlar").json()["values"]
+    try:
+        assert phone.post("ayarlar", {"values": {**before, "star_rating": "0"}}).status_code == 200
+        db.expire_all()
+        assert db.get(Hotel, demo_hotel.id).star_rating is None
+        r = phone.post("ayarlar", {"values": {**before, "room_count": ""}})
+        assert r.status_code == 422 and set(r.json()["errors"]) == {"room_count"}
+    finally:
+        assert phone.post("ayarlar", {"values": before}).status_code == 200
+
+
 def test_rivals_can_be_added_confirmed_and_removed(phone):
     seen = phone.get("rakipler").json()
     first = seen["rivals"][0]
@@ -324,6 +356,26 @@ def test_notifications_open_app_screens_and_can_be_read(phone, db, demo_hotel):
     assert (note["title"], note["to"], note["read"]) == ("Deneme", "/panel/oneriler", False) and phone.get("durum").json()["unread"] >= 1
     assert phone.post("bildirimler/okundu").status_code == 200
     assert phone.get("durum").json()["unread"] == 0
+
+
+def test_billing_notices_carry_no_price_in_the_app(db, demo_hotel):
+    """Metinler gerçek faturalama turundan gelir: başlık değişirse bu deneme düşer."""
+    from app import app_view
+    from app.services import billing
+
+    sub = demo_hotel.active_subscription
+    try:
+        db.execute(delete(Notification).where(Notification.hotel_id == demo_hotel.id))
+        sub.status, sub.renews_at, day = "trial", date(2030, 1, 20), date(2030, 1, 7)
+        billing.run(db, day)
+        db.execute(update(Notification).where(Notification.hotel_id == demo_hotel.id).values(created_at=utcnow().replace(year=2030, month=1, day=7)))
+        billing.run(db, date(2030, 1, 20))
+        billing.run(db, date(2030, 2, 19))
+        notes = app_view.notifications(db, demo_hotel)
+        assert len({n["title"] for n in notes}) >= 3, notes
+        assert not [n for n in notes if re.search("€|KDV|ödeme için", n["body"])]
+    finally:
+        db.rollback()
 
 
 def test_measuring_and_recalculation(phone):

@@ -104,7 +104,7 @@ const styles = StyleSheet.create({
   field: { gap: 6 },
   grow: { flex: 1 },
   segments: { flexDirection: "row", borderRadius: RADIUS.m, padding: 3 },
-  segment: { flex: 1, minHeight: 42, borderRadius: 6, alignItems: "center", justifyContent: "center", paddingHorizontal: 8, paddingVertical: 6, borderWidth: StyleSheet.hairlineWidth, borderColor: "transparent" },
+  segment: { flex: 1, minHeight: 48, borderRadius: 6, alignItems: "center", justifyContent: "center", paddingHorizontal: 8, paddingVertical: 6, borderWidth: StyleSheet.hairlineWidth, borderColor: "transparent" },
   chips: { marginHorizontal: -16, flexGrow: 0 },
   chipRow: { paddingHorizontal: 16, gap: 8 },
   chip: { minHeight: 44, borderRadius: 22, borderWidth: 1, paddingHorizontal: 16, paddingVertical: 8, justifyContent: "center" },

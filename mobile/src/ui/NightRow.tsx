@@ -45,8 +45,8 @@ export function NightRow({ night: n, short }: { night: Night; short?: boolean })
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", gap: 14, minHeight: 64, paddingHorizontal: 18, paddingVertical: 12 },
-  main: { flex: 1, gap: 3 },
+  row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 14, rowGap: 4, minHeight: 64, paddingHorizontal: 18, paddingVertical: 12 },
+  main: { flexGrow: 1, flexShrink: 1, flexBasis: 170, gap: 3 },
   top: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12 },
   word: { flexDirection: "row", alignItems: "center", gap: 3 },
   badge: { marginTop: 3 },

@@ -90,8 +90,8 @@ try {
   await signIn(demo("EMAIL"), demo("PASSWORD")); await see("cephe"); await wait(1200); shot("04-bugun");
   ok("Doğru parolayla Bugün ekranı açılır");
 
-  const price = (await see("fiyat")).text, head = (await see("baslik")).text;
-  await tap("pencere-2"); await until("seçilen gece değişir", () => find("baslik").text !== head || find("fiyat").text !== price); shot("05-baska-gece");
+  const price = (await see("fiyat")).desc, head = (await see("baslik")).text;
+  await tap("pencere-2"); await until("seçilen gece değişir", () => find("baslik").text !== head || find("fiyat").desc !== price); shot("05-baska-gece");
   ok("Pencereye dokununca o gecenin fiyatı gelir");
 
   for (const [tab, id, name] of [["Öneriler", "oneriler", "06-oneriler"], ["Pazar", "pazar", "07-pazar"], ["Sonuçlar", "sonuclar", "08-sonuclar"], ["Ayarlar", "ayarlar", "09-ayarlar"], ["Bugün", "bugun", "10-bugun"]]) {
@@ -109,7 +109,7 @@ try {
 
   await tap(/^Pazar$/); await tap("rakiplere-git", reach); await see("rakipler"); await wait(2500); shot("14-rakipler");
   await see(/OpenStreetMap katkıcıları/); swipe(0.8, 0.3); await wait(700); shot("15-rakip-listesi");
-  const out = await reach(/çıkar$/); sh(`input tap ${out.x} ${out.y}`); await see(/Rakip çıkarılsın mı/); shot("16-onay"); await tap(/^Vazgeç$/i);
+  const out = await reach(/çıkar$/); sh(`input tap ${out.x} ${out.y}`); await see(/Rakip çıkarılsın mı/); shot("16-onay"); await tap("android:id/button2");
   back(); await see("pazar"); await tap(/^Talep takvimi/, reach); await see("talep"); await wait(900); shot("17-talep"); back();
   ok("Harita, rakip listesi ve talep takvimi çalışır; silmeden önce sorulur");
 
@@ -137,7 +137,7 @@ try {
 
   online(false); await wait(2500); await tap(/^Pazar$/); await see("pazar"); await see(/Gösterilen veri/); await wait(500); shot("25-cevrimdisi");
   await tap(/^Talep takvimi/, reach); await wait(1500); back();
-  await tap(/^Sonuçlar$/); await tap(/^Geçmiş testi/, reach); await see(/Veri alınamadı/); shot("26-veri-yok");
+  await tap(/^Sonuçlar$/); await tap(/^Geçmiş test/, reach); await see(/Veri alınamadı/); shot("26-veri-yok");
   online(true); await wait(6000); await tap(/^Yeniden dene$/); await see(/gün önceden/, 60000); shot("27-geri-geldi"); back();
   ok("İnternet yokken son veriler tarihiyle görünür; gelince yeniden yüklenir");
 
@@ -163,13 +163,13 @@ try {
     const other = `silinecek${Date.now()}@ornek.test`;
     py(`from app.security import hash_password\nu=db.scalar(select(User).where(User.email=='${demo("EMAIL")}'))\ndb.add(User(email='${other}', full_name='Silinecek Hesap', role=u.role, hotel_id=u.hotel_id, password_hash=hash_password('Silinecek1'), is_active=True))`);
     await signIn(other, "Silinecek1"); await see("cephe"); await tap(/^Ayarlar$/); await tap("hesabim", reach); await see("hesap"); shot("37-hesap"); await tap("hesabi-sil", reach); await fill("silme-parolasi", "Silinecek1"); await hideKeyboard(); shot("38-hesap-sil");
-    await tap("silmeyi-onayla"); await see(/Hesap silinsin mi/); await tap(/^Hesabı sil$/i); await see(/Hesabınız silindi/); shot("39-silindi");
+    await tap("silmeyi-onayla"); await see(/Hesap silinsin mi/); await tap("android:id/button1"); await see(/Hesabınız silindi/); shot("39-silindi");
     await signIn(other, "Silinecek1"); await see(/hatalı/);
     ok("Hesap uygulamadan silinir ve bir daha girilemez");
     await signIn(demo("EMAIL"), demo("PASSWORD")); await see("cephe");
   }
 
-  await tap(/^Ayarlar$/); await tap("cikis", reach); await see(/Çıkış yapılsın mı/); await tap(/^Çıkış yap$/i); await see("eposta");
+  await tap(/^Ayarlar$/); await tap("cikis", reach); await see(/Çıkış yapılsın mı/); await tap("android:id/button1"); await see("eposta");
   assert(!sh("dumpsys alarm").split("\n").some((l) => /Alarm\{/.test(l) && l.includes(APP)), "çıkıştan sonra alarm kaldı");
   sh(`am force-stop ${APP}`); launch(); await see("eposta", 60000); assert(!find("cephe"));
   ok("Çıkışta oturum ve hatırlatma silinir; yeniden açılınca giriş istenir");
