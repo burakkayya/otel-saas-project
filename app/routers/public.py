@@ -62,6 +62,7 @@ def legal(slug: str, request: Request, user: User | None = Depends(current_user)
 
 
 @router.get("/health")
-def health(db: Session = Depends(get_db)):
+def health(response: Response, db: Session = Depends(get_db)):
     db.execute(text("SELECT 1"))
+    response.headers["Access-Control-Allow-Origin"] = "*"  # uygulamanın çevrimdışı ekranı buradan sorar
     return {"status": "ok"}

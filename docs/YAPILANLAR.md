@@ -789,7 +789,7 @@ Denenip bırakılan: otelci ortalama doluluğunu yazdığında da aynı kısmay�
 - **Güvenlik (site için de geçerli):** oturum parolanın özetine bağlandı; parola değişince öbür cihazlardaki oturumlar kapanır.
 - **Test:** `mobile/test/android.mjs` öykünücüde, `mobile/test/ios/OtelRadarTest.swift` GitHub Actions'taki iPhone benzeticisinde baştan sona dener.
 
-Android testinin yakaladığı ve düzeltilen kusurlar:
+Test ve incelemede yakalanıp düzeltilen kusurlar:
 
 | Kusur | Çözüm |
 |---|---|
@@ -797,3 +797,10 @@ Android testinin yakaladığı ve düzeltilen kusurlar:
 | Hatırlatma, otelciyi "Alarmlar" sistem iznine gönderiyordu | Yaklaşık saatli bildirim; bu izin hiç istenmiyor |
 | Bağlantı gelince çevrimdışı ekranı kapanmıyordu | Site adresi derlemede ekranın içine yazılıyor |
 | Çıkıştan hemen sonra kapatılan uygulama oturumla açılıyordu | Çerez her sayfada diske yazılıyor |
+| Site 502-504 verirken uygulama durmadan yeniden yükleniyordu (iPhone'da proxy'nin boş hata sayfası kalıyordu) | İki telefonda da çevrimdışı ekranı; denemeler arası en az 5 sn |
+| iPhone'da sayfa yüklenirken başka bağlantıya dokunulunca çevrimdışı ekranı araya giriyordu | İptal edilen yükleme hata sayılmıyor |
+| Tarayıcı çerezi, uygulama gibi görünerek 12 saat yerine 30 gün kullanılabiliyordu | Uygulama oturumları ayrı imzalanıyor |
+| Kendi parolasını sıfırlayan yönetici dışarıda kalıyor, geçici parolayı göremiyordu | Kendi oturumu açık kalıyor |
+| Oturum kapanmışken CSV'ye dokununca giriş sayfası dosya olarak paylaşılıyordu | Giriş ekranı açılıyor |
+
+Son beşi birleştirmeden önceki kod incelemesinde bulundu. App Store için gereken gizlilik bildirimi (`PrivacyInfo.xcprivacy`) eklendi; toplanan veri olarak ad ve e-posta yazıldı.

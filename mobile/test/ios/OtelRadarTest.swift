@@ -46,7 +46,7 @@ final class OtelRadarTest: XCTestCase {
 
     func test1_giristen_cikisa() {
         app.launch()
-        see("Giriş yapın", 60); shot("01-giris")
+        see("Giriş yapın", 60); sleep(3); shot("01-giris")
         XCTAssertFalse(web.links["Ücretsiz deneyin"].exists)
 
         let mail = web.textFields.firstMatch, pass = web.secureTextFields.firstMatch
@@ -65,11 +65,29 @@ final class OtelRadarTest: XCTestCase {
             XCTAssertLessThan(nav.maxY, app.frame.maxY - 15, "alt menü ana ekran çizgisinin üstünde olmalı")
             XCTAssertGreaterThan(nav.maxY, app.frame.maxY - 110, "alt menü ekranın dibinde olmalı")
         }
+    }
 
-        // kenardan kaydırınca önceki ekran
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
-        see("Fiyat kuralları"); shot("09-geri-kaydirma")
+    /// Her deneme oturumu açık uygulamadan başlar; biri kalırsa öbürleri yine çalışır.
+    func open() {
+        server("basla")
+        app.launch()
+        if !web.links["Öneriler"].waitForExistence(timeout: 40) { shot("HATA"); print(app.debugDescription); XCTFail("panel açılmadı") }
+    }
 
+    func test2_kenardan_kaydirma() {
+        open(); tap(web.links["Sonuçlar"]); see("Geçmiş test"); tap(web.links["Ayarlar"]); see("Fiyat sınırlarınız"); sleep(1)
+        let before = web.links["Geçmiş test"]
+        for x in [0.0, 0.004, 0.015] where !before.exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.7))
+                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.7)), withVelocity: 600, thenHoldForDuration: 0.1)
+            print("kaydırma x=\(x):", before.waitForExistence(timeout: 6))
+        }
+        shot("09-geri-kaydirma")
+        XCTAssertTrue(before.exists, "kenardan kaydırınca önceki ekran gelmeli")
+    }
+
+    func test3_csv() {
+        open()
         // CSV: telefonun paylaşım penceresi
         tap(web.links["Sonuçlar"]); tap(web.links["Raporlar"]); see("Öneriye uyum")
         tap(web.links.matching(NSPredicate(format: "label CONTAINS 'indir'")).firstMatch)
@@ -79,7 +97,10 @@ final class OtelRadarTest: XCTestCase {
         let close = app.buttons.matching(NSPredicate(format: "identifier == 'header.closeButton' OR label IN {'Close','Kapat'}")).firstMatch
         if close.waitForExistence(timeout: 5) { close.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap() }
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 10))
+    }
 
+    func test4_hatirlatma() {
+        open()
         // günlük hatırlatma ve izin penceresi
         tap(web.links["Ayarlar"]); tap(web.links["Hesabım"]); see("Günlük hatırlatma")
         let box = web.switches.firstMatch.exists ? web.switches.firstMatch : web.checkBoxes.firstMatch
@@ -94,13 +115,29 @@ final class OtelRadarTest: XCTestCase {
         tap(web.links["Ayarlar"]); tap(web.links["Hesabım"]); see("Günlük hatırlatma")
         let again = web.switches.firstMatch.exists ? web.switches.firstMatch : web.checkBoxes.firstMatch
         XCTAssertEqual("\(again.value ?? "")", "1", "hatırlatma kurulu görünmeli")
+    }
 
+    func test5_baglanti() {
+        open()
         // bağlantı kopar, gelince kendiliğinden döner
         server("dur"); tap(web.links["Pazar"])
         see("Bağlantı kurulamadı"); shot("12-cevrimdisi")
         server("basla")
         XCTAssertTrue(web.links["Öneriler"].waitForExistence(timeout: 40)); shot("13-geri-geldi")
 
+        // sunucu 503 verirken de aynı ekran, düzelince kendiliğinden döner
+        server("bozuk"); tap(web.links["Pazar"])
+        see("Bağlantı kurulamadı")
+        server("basla")
+        XCTAssertTrue(web.links["Öneriler"].waitForExistence(timeout: 40))
+
+        // sayfa yüklenirken başka bağlantıya dokunulursa ikincisi açılır, çevrimdışı ekranı araya girmez
+        server("dondur"); tap(web.links["Pazar"]); sleep(1); tap(web.links["Ayarlar"]); sleep(1); server("coz")
+        see("Fiyat kuralları")
+    }
+
+    func test6_yatay_ve_cikis() {
+        open()
         // yatay
         XCUIDevice.shared.orientation = .landscapeLeft; shot("14-yatay"); XCUIDevice.shared.orientation = .portrait; sleep(1)
 

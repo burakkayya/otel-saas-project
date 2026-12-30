@@ -47,7 +47,7 @@ from app.services.regions import ALL_PROVINCES, active_provinces
 from app.services.roi import estimate_did
 from app.services.room_mapping import REVIEW_THRESHOLD
 from app.services.uptake import uptake_stats
-from app.web import audit, csrf_protect, fmt_pct, paginate, redirect, render, require_admin, tr_key
+from app.web import audit, csrf_protect, fmt_pct, paginate, redirect, render, require_admin, sign_in, tr_key
 
 router = APIRouter(prefix="/admin")
 
@@ -319,6 +319,8 @@ def user_reset_password(user_id: int, request: Request, user: User = Depends(req
         raise HTTPException(404)
     temp = "Gc" + secrets.token_urlsafe(8) + "7"
     u.password_hash = hash_password(temp)
+    if u.id == user.id:
+        sign_in(request, u)  # kendi oturumu kapanırsa geçici parolayı göremez
     audit(db, request, user, "password_reset_by_admin", "user", u.id)
     db.commit()
     request.session["temp_password"] = {"email": u.email, "password": temp}

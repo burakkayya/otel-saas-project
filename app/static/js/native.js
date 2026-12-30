@@ -32,13 +32,14 @@
     if (a.dataset.busy) return;
     a.dataset.busy = "1";
     fetch(a.href, { credentials: "same-origin" }).then(function (r) {
+      if (r.redirected) { location.href = r.url; return null; } // oturum kapanmış: giriş ekranı
       if (!r.ok) throw new Error(String(r.status));
       var name = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "");
       return r.blob().then(toBase64).then(function (data) {
         return call("Filesystem", "writeFile", { path: name ? name[1] : "otelradar.csv", data: data, directory: "CACHE" });
       });
     }).then(function (file) {
-      return call("Share", "share", { files: [file.uri] }).catch(quiet); // pencereyi kapatmak hata değildir
+      return file && call("Share", "share", { files: [file.uri] }).catch(quiet); // pencereyi kapatmak hata değildir
     }).catch(function () { window.alert("Dosya hazırlanamadı. Bağlantınızı kontrol edip yeniden deneyin."); })
       .then(function () { delete a.dataset.busy; });
   });
@@ -56,7 +57,8 @@
   function show(active, text) { on.checked = active; row.hidden = !active; note.textContent = text || ""; }
   function cancel() { return call("LocalNotifications", "cancel", { notifications: [{ id: ID }] }); }
   function save() {
-    var t = (time.value || "09:00").split(":");
+    if (!time.value) time.value = "09:00";
+    var t = time.value.split(":");
     return call("LocalNotifications", "requestPermissions").then(function (p) {
       if (p.display !== "granted") {
         show(false, "Bildirim izni kapalı. Telefonunuzun ayarlarından OtelRadar için bildirimleri açın.");

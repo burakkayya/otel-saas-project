@@ -29,7 +29,8 @@ class ClientSession:
 
     def __init__(self, app, **kw):
         self.web = SessionMiddleware(app, max_age=settings.session_max_age, **kw)
-        self.phone = SessionMiddleware(app, max_age=settings.app_session_max_age, **kw)
+        # ayrı imza: tarayıcı çerezi, uygulama gibi görünerek 12 saatten uzun kullanılamaz
+        self.phone = SessionMiddleware(app, max_age=settings.app_session_max_age, **{**kw, "secret_key": kw["secret_key"] + ":app"})
 
     async def __call__(self, scope, receive, send):
         phone = scope["type"] == "http" and in_app(Headers(scope=scope))

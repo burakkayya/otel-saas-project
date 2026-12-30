@@ -1,7 +1,9 @@
 // Uygulamayı açık öykünücüde baştan sona dener: node test/android.mjs [apk]
+// SUNUCU=<docker kabı> verilirse sunucunun 503 verdiği durum da denenir.
 // Demo sunucu bilgisayarda 8020'de çalışmalı; apk OTELRADAR_URL=http://10.0.2.2:8020 ile derlenmeli.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createServer } from "node:http";
 import { mkdirSync, writeFileSync } from "node:fs";
 
 const APP = "com.otelradar.app";
@@ -143,6 +145,19 @@ try {
   await until("çevrimdışı ekranı", async () => (await url()).endsWith("/offline.html")); await wait(800); shot("12-cevrimdisi");
   sh("cmd connectivity airplane-mode disable"); sh("svc wifi enable; svc data enable"); await at("/panel");
   ok("Bağlantı kopunca çevrimdışı ekranı gelir, dönünce kendiliğinden panele geçer");
+
+  if (process.env.SUNUCU) { // önündeki sunucu ayakta, site kapalı
+    const docker = (cmd) => execFileSync("docker", [cmd, process.env.SUNUCU]);
+    docker("stop"); let asked = 0;
+    const broken = createServer((q, r) => { if (q.url === "/panel") asked++; r.writeHead(503).end(); }).listen(8020, "127.0.0.1");
+    try {
+      await js(() => { location.href = "/panel"; }).catch(() => {});
+      await until("503'te çevrimdışı ekranı", async () => (await url()).endsWith("/offline.html")); await wait(12000);
+      assert(asked <= 4, `503'te ${asked} deneme yapıldı`); assert((await url()).endsWith("/offline.html"));
+    } finally { broken.closeAllConnections(); broken.close(); docker("start"); }
+    await until("/panel", async () => js(() => location.pathname === "/panel" && document.readyState === "complete"), 90000);
+    ok("Sunucu 503 verirken çevrimdışı ekranında bekler, düzelince panele geçer");
+  }
 
   sh("cmd uimode night yes"); await js(() => location.reload()); await at("/panel"); await wait(1500); shot("13-koyu"); sh("cmd uimode night no");
   sh("settings put system user_rotation 1"); await wait(2500); shot("14-yatay");

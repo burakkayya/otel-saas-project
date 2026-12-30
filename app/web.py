@@ -300,7 +300,7 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User | None
         return None
     user = db.get(User, uid)
     # parola değişince başka cihazlardaki oturumlar kapanır (kaybolan telefon)
-    if user is None or not user.is_active or request.session.get("pw") not in (None, password_stamp(user.password_hash)):
+    if user is None or not user.is_active or request.session.get("pw") != password_stamp(user.password_hash):
         request.session.pop("user_id", None)
         return None
     if in_app(request.headers) and request.session.get("day") != str(date.today()):
