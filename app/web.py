@@ -14,6 +14,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -321,9 +322,12 @@ def sign_in(request: Request, user: User) -> None:
 def sign_out(request: Request, db: Session) -> None:
     """Çerezi siler, oturumu sunucuda da kapatır: çerezin eski bir kopyası artık işe yaramaz."""
     if sid := request.session.get("sid"):
-        db.merge(EndedSession(sid=sid, ended_at=utcnow()))
         db.execute(delete(EndedSession).where(EndedSession.ended_at < utcnow() - timedelta(seconds=settings.app_session_max_age)))
-        db.commit()
+        db.add(EndedSession(sid=sid))
+        try:
+            db.commit()
+        except IntegrityError:  # çıkışa iki kez dokunuldu; oturum zaten kapalı
+            db.rollback()
     request.session.clear()
 
 

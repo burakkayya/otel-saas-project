@@ -32,7 +32,7 @@
     if (a.dataset.busy) return;
     a.dataset.busy = "1";
     fetch(a.href, { credentials: "same-origin" }).then(function (r) {
-      if (r.redirected) { location.href = r.url; return null; } // oturum kapanmış: giriş ekranı
+      if (r.redirected) { location.href = "/giris?next=" + encodeURIComponent(location.pathname); return null; } // oturum kapanmış: girişten sonra bu sayfaya döner
       if (!r.ok) throw new Error(String(r.status));
       var name = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "");
       return r.blob().then(toBase64).then(function (data) {

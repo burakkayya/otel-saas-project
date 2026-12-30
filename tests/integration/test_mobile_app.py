@@ -100,8 +100,11 @@ def test_admin_who_resets_their_own_password_still_sees_the_new_one(client, db):
 def test_an_old_copy_of_the_cookie_does_not_work_after_signing_out(headers):
     phone = TestClient(app, headers=headers)
     login(phone, HOTEL_EMAIL, HOTEL_PASSWORD)
+    token = csrf_from(phone, "/panel")
     copy = phone.cookies["or_session"]
-    phone.post("/cikis", data={"csrf_token": csrf_from(phone, "/panel")})
+    phone.post("/cikis", data={"csrf_token": token})
+    old = TestClient(app, headers=headers, cookies={"or_session": copy})
+    assert old.post("/cikis", data={"csrf_token": token}, follow_redirects=False).status_code == 303  # iki kez dokunma
     old = TestClient(app, headers=headers, cookies={"or_session": copy})
     assert old.get("/panel", follow_redirects=False).status_code == 303
     login(phone, HOTEL_EMAIL, HOTEL_PASSWORD)
