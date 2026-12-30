@@ -40,7 +40,8 @@ function Screens() {
   if (phase === "loading") return null;
   return (
     <Stack screenOptions={header}>
-      <Stack.Protected guard={phase === "in"}>
+      {/* redirectTo ekran adıdır: verilmezse yönlendirici, korumasız ilk ekranı (Yasal metinler) açar */}
+      <Stack.Protected guard={phase === "in"} redirectTo="sign-in">
         <Stack.Screen name="(tabs)" options={{ headerShown: false, title: "Bugün" }} />
         <Stack.Screen name="suggestion/[id]" options={{ title: "Öneri" }} />
         <Stack.Screen name="notifications" options={{ title: "Bildirimler" }} />
@@ -57,7 +58,7 @@ function Screens() {
         <Stack.Screen name="account" options={{ title: "Hesabım" }} />
         <Stack.Screen name="delete-account" options={{ title: "Hesabı sil" }} />
       </Stack.Protected>
-      <Stack.Protected guard={phase === "out"}>
+      <Stack.Protected guard={phase === "out"} redirectTo="(tabs)">
         <Stack.Screen name="sign-in" options={{ headerShown: false, title: "Giriş" }} />
         <Stack.Screen name="forgot" options={{ title: "Parola sıfırlama" }} />
       </Stack.Protected>

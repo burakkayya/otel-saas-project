@@ -1,7 +1,9 @@
 const { withAppBuildGradle } = require("expo/config-plugins");
 
-// Sunucu adresi derlemede verilir: OTELRADAR_SUNUCU=https://… npx expo prebuild
-const sunucu = (process.env.OTELRADAR_SUNUCU || "http://10.0.2.2:8020").replace(/\/$/, "");
+// Bu dosya hem prebuild sırasında hem de Gradle ve Xcode derlerken okunur: adres ikisinde de verilmeli.
+// Unutulursa derleme durur; deneme adresli paket mağazaya gitmesin.
+if (!process.env.OTELRADAR_SUNUCU) throw new Error("OTELRADAR_SUNUCU verilmedi. Mağaza: https://alan-adiniz, öykünücüde deneme: http://10.0.2.2:8020");
+const sunucu = process.env.OTELRADAR_SUNUCU.replace(/\/$/, "");
 const deneme = sunucu.startsWith("http://"); // şifresiz bağlantı yalnız bu bilgisayardaki deneme sunucusu için açılır
 
 // Windows 260 karakterden uzun dosya yolunu açamaz: C++ ara dosyalarının adı kısaltılır

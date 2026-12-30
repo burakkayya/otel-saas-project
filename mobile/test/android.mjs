@@ -72,7 +72,7 @@ async function signIn(email, password) {
 try {
   if (sh(`pm list packages ${APP}`).trim()) adb("uninstall", APP);
   adb("install", APK);
-  online(true); sh("cmd uimode night no; settings put system accelerometer_rotation 0; settings put system user_rotation 0; settings put system font_scale 1.0; settings put global heads_up_notifications_enabled 0");
+  online(true); sh("cmd uimode night no; settings put system accelerometer_rotation 0; settings put system user_rotation 0; settings put system font_scale 1.0; settings put global heads_up_notifications_enabled 0; settings put secure show_ime_with_hard_keyboard 1; settings put global hide_error_dialogs 1"); // öykünücünün kendi uyarıları ekranı örtmesin; uygulamanınkiler sonda kütükten okunur
   sh("logcat -c"); launch();
 
   await see("eposta", 60000); await wait(600); shot("01-giris");
@@ -174,8 +174,15 @@ try {
   sh(`am force-stop ${APP}`); launch(); await see("eposta", 60000); assert(!find("cephe"));
   ok("Çıkışta oturum ve hatırlatma silinir; yeniden açılınca giriş istenir");
 
-  const log = sh(`logcat -d -s AndroidRuntime:E ReactNativeJS:W ReactNativeJS:E`).split("\n").filter((l) => /FATAL|Error|Warn/i.test(l));
+  sh("wm size 720x1280; wm density 320"); await wait(3000); sh(`am force-stop ${APP}`); launch(); await see("eposta", 60000); shot("40-kucuk-telefon"); // 360 × 640
+  await tap("eposta"); await until("klavye", () => /mInputShown=true/.test(sh("dumpsys input_method"))); sh("input keyevent 66"); await wait(1200); shot("41-klavye");
+  const body = find("giris"), field = find("parola");
+  assert(body.y + body.h / 2 < 1280 * 0.75, "ekran gövdesi klavyenin üstünde bitmeli");
+  assert(field.y + field.h / 2 <= body.y + body.h / 2 && field.y - field.h / 2 >= body.y - body.h / 2, "yazılan alan klavyenin altında kalıyor");
+  ok("Küçük telefonda klavye yazılan alanı örtmez");
+
+  const log = sh(`logcat -d -s AndroidRuntime:E ReactNativeJS:W ReactNativeJS:E ActivityManager:E`).split("\n").filter((l) => / ActivityManager: /.test(l) ? l.includes(`ANR in ${APP}`) : /FATAL|Error|Warn/i.test(l));
   assert.equal(log.length, 0, "Uygulama günlüğünde hata: " + log.slice(0, 5).join("\n"));
   console.log(`\n${done.length} adımın hepsi geçti`);
 } catch (e) { console.error("✗", e.message); try { shot("HATA"); } catch { /* öykünücü kapandı */ } process.exitCode = 1; }
-finally { try { online(true); sh("cmd uimode night no; settings put system user_rotation 0; settings put system font_scale 1.0"); } catch { /* öykünücü kapandı */ } }
+finally { try { online(true); sh("settings delete global hide_error_dialogs; wm size reset; wm density reset; cmd uimode night no; settings put system user_rotation 0; settings put system font_scale 1.0"); } catch { /* öykünücü kapandı */ } }

@@ -18,9 +18,18 @@ cd mobile
 npm ci
 npm run typecheck
 npm test
-export OTELRADAR_SUNUCU=https://alan-adiniz      # verilmezse öykünücünün gördüğü http://10.0.2.2:8020
+export OTELRADAR_SUNUCU=https://alan-adiniz      # öykünücüde deneme: http://10.0.2.2:8020
 npx expo prebuild --platform android --no-install
 cd android && ./gradlew assembleRelease          # mağaza paketi: bundleRelease
+```
+
+iPhone (macOS'ta, aynı terminalde; Xcode adresi derlerken de okur):
+
+```bash
+export OTELRADAR_SUNUCU=https://alan-adiniz
+npx expo prebuild --platform ios --no-install && (cd ios && pod install)
+xcodebuild -workspace ios/OtelRadar.xcworkspace -scheme OtelRadar -configuration Release -sdk iphoneos -archivePath build/OtelRadar.xcarchive archive DEVELOPMENT_TEAM=<takım kimliği> -allowProvisioningUpdates
+open build/OtelRadar.xcarchive                   # Organizer: Distribute App
 ```
 
 `http://` ile başlayan adres yalnız deneme içindir; `https://` verilince şifresiz bağlantı izni pakete girmez.
