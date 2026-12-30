@@ -86,9 +86,11 @@ jobs:
         run: |
           APP=build/Build/Products/Release-iphoneos/OtelRadar.app
           test -f $APP/PrivacyInfo.xcprivacy
-          ! plutil -p $APP/Info.plist | grep -E "NSAllowsArbitraryLoads|NSAllowsLocalNetworking"
-          ! nm -u $APP/OtelRadar | grep -E "WKWebView|UIWebView"
-          plutil -p $APP/Info.plist | grep -E "MinimumOSVersion|CFBundleShortVersionString|UsageDescription|ITSAppUses" || true
+          plutil -p $APP/Info.plist > bilgi.txt
+          nm -u $APP/OtelRadar > semboller.txt
+          if grep -E "(NSAllowsArbitraryLoads|NSAllowsLocalNetworking)\" => (1|true)" bilgi.txt; then echo "::error::http izni kalmış"; exit 1; fi
+          if grep -E "WKWebView|UIWebView" semboller.txt; then echo "::error::Uygulamada site görünümü var"; exit 1; fi
+          grep -E "MinimumOSVersion|CFBundleShortVersionString|UsageDescription|ITSAppUses" bilgi.txt || true
 
   android:
     runs-on: ubuntu-latest
@@ -100,7 +102,7 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm, cache-dependency-path: mobile/package-lock.json }
       - uses: actions/setup-java@v5
-        with: { distribution: temurin, java-version: 17, cache: gradle }
+        with: { distribution: temurin, java-version: 17, cache: gradle, cache-dependency-path: mobile/package-lock.json }
       - name: Denetle ve derle
         run: |
           npm ci --no-audit --no-fund
@@ -111,6 +113,6 @@ jobs:
         run: |
           M=$(find android/app/build/intermediates/merged_manifests/release -name AndroidManifest.xml | head -1)
           grep -E "uses-permission|targetSdkVersion|usesCleartextTraffic" "$M"
-          ! grep -E 'usesCleartextTraffic="true"|SCHEDULE_EXACT_ALARM|SYSTEM_ALERT_WINDOW|EXTERNAL_STORAGE|c2dm' "$M"
+          if grep -E 'usesCleartextTraffic="true"|SCHEDULE_EXACT_ALARM|SYSTEM_ALERT_WINDOW|EXTERNAL_STORAGE|c2dm' "$M"; then echo "::error::Gereksiz izin var"; exit 1; fi
       - uses: actions/upload-artifact@v4
         with: { name: android-paket, path: mobile/android/app/build/outputs/bundle/release/app-release.aab }

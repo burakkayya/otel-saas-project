@@ -1,6 +1,15 @@
+const { withAppBuildGradle } = require("expo/config-plugins");
+
 // Sunucu adresi derlemede verilir: OTELRADAR_SUNUCU=https://… npx expo prebuild
 const sunucu = (process.env.OTELRADAR_SUNUCU || "http://10.0.2.2:8020").replace(/\/$/, "");
 const deneme = sunucu.startsWith("http://"); // şifresiz bağlantı yalnız bu bilgisayardaki deneme sunucusu için açılır
+
+// Windows 260 karakterden uzun dosya yolunu açamaz: C++ ara dosyalarının adı kısaltılır
+const kisaYollar = (config) => withAppBuildGradle(config, (c) => {
+  const satir = '        externalNativeBuild { cmake { arguments "-DCMAKE_OBJECT_PATH_MAX=240" } }';
+  if (process.platform === "win32" && !c.modResults.contents.includes(satir)) c.modResults.contents = c.modResults.contents.replace(/defaultConfig \{\r?\n/, (m) => `${m}${satir}\n`);
+  return c;
+});
 
 module.exports = {
   expo: {
@@ -20,7 +29,7 @@ module.exports = {
       infoPlist: {
         CFBundleDevelopmentRegion: "tr",
         CFBundleLocalizations: ["tr"],
-        ...(deneme ? { NSAppTransportSecurity: { NSAllowsLocalNetworking: true } } : {}),
+        NSAppTransportSecurity: { NSAllowsArbitraryLoads: false, NSAllowsLocalNetworking: deneme },
       },
       privacyManifests: {
         NSPrivacyTracking: false,
@@ -49,6 +58,7 @@ module.exports = {
       ["expo-notifications", { icon: "./assets/bildirim.png", color: "#ff6f4e", enableRemoteNotifications: false }],
       ["expo-secure-store", { configureAndroidBackup: false, faceIDPermission: false }],
       ["expo-build-properties", { android: { usesCleartextTraffic: deneme, enableMinifyInReleaseBuilds: true, enableShrinkResourcesInReleaseBuilds: true } }],
+      kisaYollar,
     ],
     experiments: { typedRoutes: false, reactCompiler: false },
   },
