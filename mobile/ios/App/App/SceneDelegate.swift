@@ -11,7 +11,24 @@ class OtelRadarViewController: CAPBridgeViewController {
         guard let original = webView?.navigationDelegate as? WebViewDelegationHandler else { return }
         loading = LoadingDelegate(original)
         webView?.navigationDelegate = loading
+        // DENEY-BASLA
+        guard let deney = UserDefaults.standard.string(forKey: "deney"), let web = webView else { return }
+        if deney == "gecissiz" {
+            web.configuration.userContentController.addUserScript(WKUserScript(source: "var s=document.createElement('style');s.textContent='@view-transition{navigation:none}';document.documentElement.append(s)", injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        }
+        if deney == "esnek" { web.scrollView.bounces = true }
+        if deney == "temsilcisiz" { web.navigationDelegate = original }
+        if deney == "kendi" {
+            web.allowsBackForwardNavigationGestures = false
+            let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(back(_:))); edge.edges = .left
+            web.addGestureRecognizer(edge); web.scrollView.panGestureRecognizer.require(toFail: edge)
+        }
+        if deney == "geri" { DispatchQueue.main.asyncAfter(deadline: .now() + 22) { print("DENEY canGoBack", web.canGoBack); web.goBack() } }
+        // DENEY-BITIR
     }
+    // DENEY-BASLA
+    @objc func back(_ g: UIScreenEdgePanGestureRecognizer) { if g.state == .ended { webView?.goBack() } }
+    // DENEY-BITIR
 }
 
 /// Capacitor çevrimdışı ekranını iptal edilen yüklemelerde de açar, sunucunun 502-504 yanıtında ise hiç açmaz.

@@ -12,7 +12,7 @@ import tempfile
 import threading
 import time
 import urllib.request
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
 env = {**os.environ, "DATABASE_URL": f"sqlite:///{(Path(tempfile.mkdtemp()) / 'app.db').as_posix()}", "DATA_PROVIDER": "demo", "SCHEDULER_ENABLED": "false",
@@ -52,7 +52,7 @@ def broken() -> None:
     """Önündeki sunucu ayakta, site kapalı: her adres 503."""
     global proxy
     stop()
-    proxy = HTTPServer(("127.0.0.1", 8020), Broken)
+    proxy = ThreadingHTTPServer(("127.0.0.1", 8020), Broken)
     threading.Thread(target=proxy.serve_forever, daemon=True).start()
 
 

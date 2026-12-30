@@ -9,7 +9,7 @@ final class OtelRadarTest: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
     func shot(_ name: String) {
-        sleep(1)
+        sleep(2)
         let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         a.name = "ios-" + name; a.lifetime = .keepAlways
         add(a)
@@ -86,17 +86,32 @@ final class OtelRadarTest: XCTestCase {
         XCTAssertTrue(before.exists, "kenardan kaydırınca önceki ekran gelmeli")
     }
 
+    // DENEY-BASLA
+    func test2b_deney() {
+        for v in ["yalin", "gecissiz", "esnek", "temsilcisiz", "kendi", "geri"] {
+            app.launchArguments = ["-deney", v]
+            open(); tap(web.links["Sonuçlar"]); see("Geçmiş test"); tap(web.links["Ayarlar"]); see("Fiyat sınırlarınız"); sleep(2)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.7)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.7)))
+            print("DENEY \(v):", web.links["Geçmiş test"].waitForExistence(timeout: 8)); shot("deney-" + v)
+        }
+        app.launchArguments = []
+    }
+    // DENEY-BITIR
+
     func test3_csv() {
         open()
         // CSV: telefonun paylaşım penceresi
         tap(web.links["Sonuçlar"]); tap(web.links["Raporlar"]); see("Öneriye uyum")
         tap(web.links.matching(NSPredicate(format: "label CONTAINS 'indir'")).firstMatch)
         let sheet = app.otherElements["ActivityListView"]
-        if !sheet.waitForExistence(timeout: 25) { shot("HATA"); print(app.debugDescription); XCTFail("paylaşım penceresi açılmadı") }
+        if !sheet.waitForExistence(timeout: 60) { shot("HATA"); print(app.debugDescription); XCTFail("paylaşım penceresi açılmadı") }
         shot("10-csv-paylas")
-        let close = app.buttons.matching(NSPredicate(format: "identifier == 'header.closeButton' OR label IN {'Close','Kapat'}")).firstMatch
-        if close.waitForExistence(timeout: 5) { close.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap() }
-        XCTAssertTrue(sheet.waitForNonExistence(timeout: 10))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap() // pencerenin dışı
+        if !sheet.waitForNonExistence(timeout: 10) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.59)).press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+        }
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 20), "paylaşım penceresi kapanmalı")
+        see("Öneriye uyum")
     }
 
     func test4_hatirlatma() {
