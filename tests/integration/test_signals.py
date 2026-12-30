@@ -1,13 +1,13 @@
-"""Takvimsiz otelin işaretleri canlı yolda: ortalama doluluk, misafir puanı, gün içi ikinci bakış, hızlı dolan otel."""
+"""Gün içinde değişen durum: ikinci bakış, hızlı dolan otel, dolan oda tipi."""
 from datetime import date, datetime, time, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
 
 from app.models import AppSetting, Hotel, Notification, PriceSuggestion, RateSnapshot, RoomType
-from app.services import guest_scores, ical, own_sales, pipeline, pricing
+from app.services import ical, pipeline
 from app.services.market import compset_ids
-from app.services.providers.base import HotelInfo, ProviderError
+from app.services.providers.base import ProviderError
 from app.services.providers.live import GOOGLE_ROOM_NAME
 
 TODAY = date.today()
@@ -18,70 +18,9 @@ def clean(db, demo_hotel):
     """Denemenin yazdığı değerler ve ayarlar diğer testlere kalmasın."""
     yield
     db.rollback()
-    for key in (f"average_rooms:{demo_hotel.id}", guest_scores.KEY, "second_look"):
-        if row := db.get(AppSetting, key):
-            db.delete(row)
+    if row := db.get(AppSetting, "second_look"):
+        db.delete(row)
     db.commit()
-
-
-# ------------------------------------------------------------------ ortalama doluluk
-def test_hotel_without_a_calendar_tells_its_average_once(hotel_browser, db, demo_hotel, clean, monkeypatch):
-    from app.services import panel
-
-    monkeypatch.setattr(panel, "occupancy_days", lambda *a: {TODAY: {"own": None, "comp": None}})
-    title = "Son 30 gecede ortalama kaç odanız doluydu?"
-    assert title in hotel_browser.get("/panel").text
-    assert own_sales.average_full(db, demo_hotel, TODAY) is None
-    r = hotel_browser.post("/panel/doluluk", {"rooms": str(demo_hotel.room_count // 2), "nereden": "panel"})
-    assert r.status_code == 303 and r.headers["location"] == "/panel"
-    db.expire_all()
-    assert 0.4 < own_sales.average_full(db, demo_hotel, TODAY) <= 0.5
-    assert own_sales.average_full(db, demo_hotel, TODAY + timedelta(days=60)) is None  # eskidi, yeniden sorulur
-    assert title not in hotel_browser.get("/panel").text
-    assert f"Yaklaşık {demo_hotel.room_count // 2} oda" in hotel_browser.get("/panel/ayarlar").text
-
-
-@pytest.mark.parametrize("value", ["-1", "9999", "beş", ""])
-def test_impossible_numbers_are_refused(hotel_browser, db, demo_hotel, clean, value):
-    hotel_browser.post("/panel/doluluk", {"rooms": value})
-    assert own_sales.average_full(db, demo_hotel, TODAY) is None
-
-
-def test_half_empty_hotel_without_a_calendar_is_asked_for_smaller_raises(db, demo_hotel, clean, monkeypatch):
-    monkeypatch.setattr(pricing, "compset_occupancy", lambda *a: {})
-
-    def total():
-        return sum(float(s.suggested_price) for s in pricing.generate_for_hotel(db, demo_hotel, TODAY, TODAY + timedelta(days=25), persist=False)
-                   if s.rationale["action"] == "raise")
-
-    own_sales.set_average_full(db, demo_hotel.id, demo_hotel.room_count, TODAY)
-    busy = total()
-    own_sales.set_average_full(db, demo_hotel.id, 1, TODAY)
-    assert busy > 0 and total() < busy
-
-
-def test_often_full_hotel_is_told_why_its_price_is_low(db, demo_hotel, monkeypatch):
-    monkeypatch.setattr(pricing, "compset_occupancy", lambda *a: {})
-
-    def ask(full):
-        monkeypatch.setattr(pricing, "seen_full", lambda prices, today: (full, 35))
-        return pricing.generate_for_hotel(db, demo_hotel, TODAY, TODAY + timedelta(days=25), persist=False)
-
-    usual, often = ask(7), ask(20)
-    assert sum(float(s.suggested_price) for s in often) > sum(float(s.suggested_price) for s in usual)
-    assert any(s.rationale["headline"].startswith("Son 35 gecenin 20 tanesinde") for s in often)
-
-
-# ------------------------------------------------------------------ misafir puanı
-def test_guest_scores_are_kept_with_the_weekly_listing(db, demo_hotel, clean):
-    near = list(db.execute(select(Hotel).where(Hotel.province == demo_hotel.province, Hotel.district == demo_hotel.district, Hotel.source_id.is_not(None))).scalars())
-    infos = {h.source_id: HotelInfo(h.source_id, h.name, h.province, h.district, guest_rating=4.2, votes=100, hint_price=50.0, hint_date=TODAY) for h in near}
-    infos["x"] = HotelInfo("x", "Puansız", "Muğla", "Bodrum")
-    assert guest_scores.store(db, infos, TODAY) == len(near)
-    rated = demo_hotel if demo_hotel.source_id else near[0]
-    gap = guest_scores.gap(db, rated, {TODAY: 75.0}, TODAY)
-    assert gap is None if len(near) < 13 else 0.4 < gap < 0.6
-    assert guest_scores.gap(db, rated, {TODAY: 75.0}, TODAY + timedelta(days=90)) is None  # eskimiş
 
 
 # ------------------------------------------------------------------ gün içi
@@ -157,6 +96,21 @@ def test_night_is_repriced_the_hour_the_hotel_fills_up(db, demo_hotel, monkeypat
     level["next"] = 0.55
     pipeline.job_ical(db, TODAY)
     assert seen == [(TODAY + timedelta(days=3),) * 2]
+
+
+def test_night_is_repriced_the_hour_a_room_type_closes(db, demo_hotel, monkeypatch):
+    monkeypatch.setattr(pipeline, "subscriber_hotels", lambda db: [demo_hotel])
+    monkeypatch.setattr(ical, "own_occupancy", lambda db, h, a, b: {})
+    state = {"closed": set()}
+    monkeypatch.setattr(ical, "type_calendars", lambda db, h: {1: ical.TypeCalendar(set(state["closed"]), set(), TODAY)})
+    monkeypatch.setattr(ical, "sync_all", lambda db: state.update(closed=state.get("next", set())) or (1, 0))
+    seen = []
+    monkeypatch.setattr(pipeline, "refresh_night", lambda db, h, a, b, t, title: seen.append((a, b)))
+    pipeline.job_ical(db, TODAY)
+    assert seen == []
+    state["next"] = {TODAY + timedelta(days=4), TODAY + timedelta(days=300)}
+    pipeline.job_ical(db, TODAY)
+    assert seen == [(TODAY + timedelta(days=4),) * 2]
 
 
 def test_refreshed_night_tells_the_hotel_only_when_the_price_really_moved(db, demo_hotel, monkeypatch):

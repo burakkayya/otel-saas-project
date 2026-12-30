@@ -45,11 +45,11 @@
 <div class="panel"><div class="panel-body">{{ ui.empty("Bugün için öneri yok", "Rakip setiniz hazır olduğunda ilk öneriler oluşturulur.", "/panel/rakipler", "Rakip setine git") }}</div></div>
 {% endif %}
 
-{% if not ready.on and hotel.room_count and not ready.average_fresh and occ.tonight.own is none %}
-<section class="panel" aria-labelledby="doluluk-title">
-  <div class="panel-head"><div><h2 id="doluluk-title">Son 30 gecede ortalama kaç odanız doluydu?</h2>
-    <p>Yaklaşık bir sayı yeter. Oteliniz boşken gereksiz zam önerilmez.</p></div></div>
-  <div class="panel-body">{% set nereden = "panel" %}{% include "partials/average_rooms.html" %}</div>
+{% if ask_normal %}
+<section class="panel" aria-labelledby="normal-title">
+  <div class="panel-head"><div><h2 id="normal-title">Normal fiyatınızı girin</h2>
+    <p>Pazar sakinken istediğiniz en düşük gecelik fiyat. Öneriler bunun altına inmez.</p></div></div>
+  <div class="panel-body">{% set nereden, rows = "panel", ask_normal %}{% include "partials/normal_prices.html" %}</div>
 </section>
 {% endif %}
 

@@ -99,18 +99,6 @@ def suggestion_detail(suggestion_id: int, request: Request, hc: HotelContext = D
     return render(request, "hotel/suggestion_detail.html", **ctx(request, hc, db, "suggestions", status_labels=STATUS_LABELS, **panel.suggestion(db, hc.hotel, s)))
 
 
-@router.post("/doluluk", dependencies=[Depends(csrf_protect)])
-def average_rooms(request: Request, rooms: str = Form(""), nereden: str = Form(""), hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
-    back = "/panel/ayarlar#doluluk" if nereden == "ayarlar" else "/panel"
-    try:
-        n = panel.set_average_rooms(db, hc.hotel, rooms)
-    except panel.Refused as exc:
-        return redirect(back, request, str(exc), exc.level)
-    audit(db, request, hc.user, "average_rooms", "hotel", hc.hotel.id, {"rooms": n})
-    db.commit()
-    return redirect(back, request, "Kaydedildi. Öneriler doluluğunuza göre yenilendi.")
-
-
 @router.post("/oneriler/yenile", dependencies=[Depends(csrf_protect)])
 def regenerate(request: Request, hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
     n = panel.regenerate(db, hc.hotel)
@@ -274,13 +262,39 @@ def settings_page(request: Request, hc: HotelContext = Depends(require_hotel), d
     return render(request, "hotel/settings.html", **ctx(request, hc, db, "settings", errors=[], **state))
 
 
-@router.post("/ayarlar/takvim", dependencies=[Depends(csrf_protect)])
-def calendar_add(request: Request, label: str = Form(""), url: str = Form(""), units: int = Form(1, ge=1, le=500),
-                 hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
+async def _fields(request: Request) -> dict[str, str]:
+    return {k: str(v) for k, v in (await request.form()).items()}
+
+
+@router.post("/ayarlar/normal-fiyatlar", dependencies=[Depends(csrf_protect)])
+def normal_prices_save(request: Request, form: dict = Depends(_fields), hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
+    """normal_<oda no> alanları; boş alan silinir."""
+    typed = {k: v for k, v in form.items() if k.startswith("normal_") and k[7:].isdigit()}
     try:
-        added, message, level = panel.add_calendars(db, hc.hotel, label, url, units)
+        message = panel.save_normal_prices(db, hc.hotel, {int(k[7:]): v for k, v in typed.items()})
+    except panel.Refused as exc:
+        return render(request, "hotel/settings.html", status_code=422,
+                      **ctx(request, hc, db, "settings", errors=list(dict.fromkeys(exc.fields.values())), fe=exc.fields, typed=typed, **panel.settings_state(db, hc.hotel)))
+    except LookupError as exc:
+        raise HTTPException(404) from exc
+    audit(db, request, hc.user, "normal_prices_saved", "hotel", hc.hotel.id, {"rooms": len(typed)})
+    db.commit()
+    return redirect("/panel" if form.get("nereden") == "panel" else "/panel/ayarlar#normal-fiyatlar", request, message)
+
+
+@router.post("/ayarlar/takvim", dependencies=[Depends(csrf_protect)])
+def calendar_add(request: Request, label: str = Form(""), url: str = Form(""), units: int = Form(1, ge=1, le=500), kind: str = Form(""),
+                 room_type: str = Form(""), new_room: str = Form(""), hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
+    """kind="tip": oda tipinin tek bağlantısı; değilse her satır bir oda."""
+    try:
+        if kind == "tip":
+            added, message, level = panel.add_type_calendar(db, hc.hotel, int(room_type) if room_type.isdigit() else None, new_room, url, units)
+        else:
+            added, message, level = panel.add_calendars(db, hc.hotel, label, url, units)
     except panel.Refused as exc:
         return redirect("/panel/ayarlar#takvimler", request, str(exc), exc.level)
+    except LookupError as exc:
+        raise HTTPException(404) from exc
     if added:
         audit(db, request, hc.user, "calendar_added", "hotel", hc.hotel.id, {"count": added})
         db.commit()

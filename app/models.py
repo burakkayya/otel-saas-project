@@ -94,6 +94,16 @@ class RoomType(Base):
     hotel: Mapped[Hotel] = relationship(back_populates="room_types")
 
 
+class RoomNormal(Base):
+    """Otelcinin yazdığı normal fiyat: satışı sayılamayan otelde öneri bunun altına inmez (services/normal_price)."""
+
+    __tablename__ = "room_normals"
+
+    room_type_id: Mapped[int] = mapped_column(ForeignKey("room_types.id", ondelete="CASCADE"), primary_key=True)
+    price_eur: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
 class RateSnapshot(Base):
     __tablename__ = "rate_snapshots"
     __table_args__ = (Index("ix_rate_rt_stay_obs", "room_type_id", "stay_date", "observed_at"),)
@@ -398,6 +408,19 @@ class IcalFeed(Base):
     synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    room: Mapped[RoomCalendar | None] = relationship(cascade="all, delete-orphan", lazy="selectin", uselist=False)
+
+
+class RoomCalendar(Base):
+    """Takvimin gösterdiği oda tipi. whole: tek bağlantı tipin bütün odalarını gösterir ve ancak hepsi dolunca (ya da tip satışa
+    kapatılınca) kapanır; satış sayısı ondan okunmaz."""
+
+    __tablename__ = "room_calendars"
+
+    feed_id: Mapped[int] = mapped_column(ForeignKey("ical_feeds.id", ondelete="CASCADE"), primary_key=True)
+    room_type_id: Mapped[int] = mapped_column(ForeignKey("room_types.id", ondelete="CASCADE"), nullable=False, index=True)
+    whole: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
 class IcalRelease(Base):

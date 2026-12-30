@@ -150,9 +150,15 @@ def sync_all(db: Session, client: httpx.Client | None = None) -> tuple[int, int]
     return ok, failed
 
 
+def countable(feed: IcalFeed) -> bool:
+    """Bu takvimin kapanmasından satış sayılabilir mi? Oda tipinin tek bağlantısı ancak bütün odalar dolunca kapanır."""
+    return feed.units <= (1 if feed.room and feed.room.whole else FINE_UNITS)
+
+
 def own_occupancy(db: Session, hotel: Hotel, start: date, end: date) -> dict[date, float]:
-    """Takvimlerden gece bazında doluluk. Takvim yoksa ya da odaların yarısından azını kapsıyorsa boş."""
-    feeds = [f for f in feeds_for(db, hotel.id) if f.synced_at]
+    """Oda oda bağlanmış takvimlerden gece bazında doluluk. Takvim yoksa ya da odaların yarısından azını kapsıyorsa boş.
+    Birçok odayı birlikte gösteren takvim açıkken kaç odanın satıldığını söylemez; sıfır sayılmasın diye katılmaz."""
+    feeds = [f for f in feeds_for(db, hotel.id) if f.synced_at and countable(f)]
     units = sum(f.units for f in feeds)
     if not units or (hotel.room_count and units < hotel.room_count * MIN_COVERAGE):
         return {}
@@ -163,15 +169,39 @@ def own_occupancy(db: Session, hotel: Hotel, start: date, end: date) -> dict[dat
     return out
 
 
-def _shut(busy: dict[date, date | None]) -> bool:
-    """Oda satıştan çekilmiş mi: aynı gün topluca kapanan uzun kesintisiz dönem (bakım, sezon kapanışı, uzun kiralama)."""
-    run, last = 0, None
+def _shut(busy: dict[date, date | None]) -> set[date]:
+    """Odanın satıştan çekildiği geceler: aynı gün topluca kapanan uzun kesintisiz dönem (bakım, sezon kapanışı, uzun kiralama)."""
+    out: set[date] = set()
+    run: list[date] = []
     for d in sorted(busy):
-        run = run + 1 if last and (d - last).days == 1 and busy[d] == busy[last] else 1
-        last = d
-        if run >= (SHUT_RUN if busy[d] else SHUT_RUN_UNKNOWN):
-            return True
-    return False
+        run = [*run, d] if run and (d - run[-1]).days == 1 and busy[d] == busy[run[-1]] else [d]
+        if len(run) >= (SHUT_RUN if busy[d] else SHUT_RUN_UNKNOWN):
+            out.update(run)
+    return out
+
+
+@dataclass
+class TypeCalendar:
+    """Oda tipinin tek bağlantısından okunan: hangi geceler bütün odalar dolu ya da satışa kapalı. Satış sayısı değildir."""
+    closed: set[date]     # o gece bu tipten oda satılamaz
+    sold: set[date]       # bunlardan uzun kapanış (bakım, sezon sonu) olmayanlar
+    since: date           # izlenmeye başlandığı gün
+
+    def often(self, night: date, today: date, back: int) -> tuple[int, int]:
+        """(dolan, bilinen) gece: son `back` gecede ve takvimde görülen yakın gecelerde, aynı gün türünden (hafta içi / hafta sonu)."""
+        weekend = night.weekday() in (4, 5)
+        past = [d for k in range(1, back + 1) if (d := today - timedelta(days=k)) >= self.since and (d.weekday() in (4, 5)) == weekend and (d in self.sold or d not in self.closed)]
+        return sum(d in self.sold for d in past), len(past)
+
+
+def type_calendars(db: Session, hotel: Hotel) -> dict[int, TypeCalendar]:
+    """Oda tipi → tek bağlantıyla izlenen takvimi. Aynı tip birkaç kanaldan bağlandıysa gece ancak hepsinde kapalıysa kapalıdır."""
+    found: dict[int, list[TypeCalendar]] = {}
+    for f in feeds_for(db, hotel.id):
+        if f.room and f.room.whole and f.synced_at:
+            busy = {date.fromisoformat(k): date.fromisoformat(v) if v else None for k, v in (f.busy or {}).items()}
+            found.setdefault(f.room.room_type_id, []).append(TypeCalendar(set(busy), set(busy) - _shut(busy), f.created_at.date()))
+    return {rid: TypeCalendar(set.intersection(*(c.closed for c in v)), set.intersection(*(c.sold for c in v)), max(c.since for c in v)) for rid, v in found.items()}
 
 
 @dataclass
@@ -220,7 +250,7 @@ def sales_calendar(db: Session, hotel: Hotel, as_of: date) -> SalesCalendar | No
     lo, hi = as_of - timedelta(days=60), as_of + timedelta(days=60)
     feeds = []
     for f in feeds_for(db, hotel.id):
-        if f.synced_at and f.units <= FINE_UNITS and f.created_at.date() <= as_of:
+        if f.synced_at and countable(f) and f.created_at.date() <= as_of:
             busy = {date.fromisoformat(k): date.fromisoformat(v) if v else None for k, v in (f.busy or {}).items()}
             if not _shut({d: s for d, s in busy.items() if lo <= d <= hi}):
                 feeds.append((f, busy))

@@ -25,11 +25,12 @@ from app.models import (
     Notification,
     PriceSuggestion,
     RoiEstimate,
+    RoomCalendar,
     RoomType,
     User,
 )
 from app.security import hash_password, password_problems, verify_password
-from app.services import analytics, billing, facade, ical, impact, offers, own_sales
+from app.services import analytics, billing, facade, ical, impact, normal_price, offers, own_sales
 from app.services import hotel_type as hotel_types
 from app.services.calendar_tr import holidays_between
 from app.services.compset import add_manual_competitor, build_compset, compset_accuracy, rank_candidates
@@ -40,6 +41,7 @@ from app.services.onboarding import FIRST_SCAN_TITLES
 from app.services.outcomes import outcome_summary, status_map
 from app.services.pipeline import ensure_hotel_settings, get_setting
 from app.services.pricing import STRATEGY_LABEL, generate_for_hotel
+from app.services.room_mapping import map_room
 from app.services.seasonality import monthly_coefficients
 from app.services.uptake import uptake_stats
 
@@ -87,12 +89,68 @@ def dashboard(db: Session, hotel: Hotel) -> dict:
         "comp": [round(v["comp"] * 100) if v["comp"] is not None else None for v in occ_days.values()],
         "expected": data["expected_occ"][:30],
     }
-    return {"data": data, "rooms": rooms, "occ": occ, "ready": own_sales.readiness(db, hotel)}
+    ready = own_sales.readiness(db, hotel)
+    return {"data": data, "rooms": rooms, "occ": occ, "ready": ready, "ask_normal": [] if ready["on"] else unasked(normal_prices(db, hotel))}
 
 
-def asks_average(hotel: Hotel, ready: dict, tonight: dict) -> bool:
-    """Takvimi olmayan otele ortalama doluluğu sorulsun mu?"""
-    return bool(not ready["on"] and hotel.room_count and not ready["average_fresh"] and tonight.get("own") is None)
+def asks_average(*_) -> bool:
+    """Ortalama doluluk artık sorulmaz (normal fiyat kuralı kullanmıyor); yalnız uygulama çağırıyor, o bırakınca silinir."""
+    return False
+
+
+# --------------------------------------------------------------------------- normal fiyat
+def normal_prices(db: Session, hotel: Hotel) -> list[dict]:
+    """Oda tipi başına normal fiyat: yazılan (price) ve yazılmadıysa önerilen başlangıç değeri (start)."""
+    today = date.today()
+    found = rooms_with_ratio(db, hotel)
+    ids = [r.id for r in found["rts"]]
+    typed, seen = normal_price.typed_prices(db, ids), {}
+    notes = normal_price.last_notes(db, ids, today, today + timedelta(days=normal_price.START_DAYS), today)
+    for (rid, d), o in latest_observations(db, ids, today, today + timedelta(days=normal_price.START_DAYS)).items():
+        if o.price_eur:
+            seen.setdefault(rid, []).append(normal_price.unraised(o.price_eur, notes.get((rid, d)))[0])
+    start = {rid: normal_price.starting_price(v) for rid, v in seen.items()}
+    base = found["base"]
+    main = (typed.get(base.id) or start.get(base.id)) if base else None
+    return [{"id": r.id, "name": r.raw_name, "price": typed.get(r.id),
+             "start": start.get(r.id) or (round(main * found["ratios"][r.id]) if main and r.id in found["ratios"] else None)} for r in found["rts"]]
+
+
+def unasked(rows: list[dict]) -> list[dict]:
+    """Bugün ekranında sorulacak odalar: hiç yazılmadıysa, fiyatı görülenler (hiçbirininki görülmediyse hepsi)."""
+    return [] if any(r["price"] for r in rows) else [r for r in rows if r["start"]] or rows
+
+
+def save_normal_prices(db: Session, hotel: Hotel, values: dict[int, str]) -> str:
+    """Oda tipi → yazılan fiyat (boş = silinir). Hatalıysa Refused(fields={"normal_<oda>": metin}); kaydedince öneriler yenilenir."""
+    own, fe, out = {r.id: r for r in hotel.room_types}, {}, {}
+    top = ensure_hotel_settings(db, hotel).max_price_eur
+    if unknown := set(values) - own.keys():
+        raise LookupError(f"Bu otelin odası değil: {sorted(unknown)}")
+    for rid, text in values.items():
+        try:
+            price = _opt_float(text)
+        except ValueError:
+            price = -1.0
+        if price is not None and not 1 <= price <= 100_000:
+            fe[f"normal_{rid}"] = "Fiyatı rakamla yazın (örn. 120)."
+        elif price is not None and top and price > float(top):
+            fe[f"normal_{rid}"] = f"En yüksek fiyat sınırınızdan ({facade.eur(float(top))}) büyük olamaz."
+        out[rid] = price
+    if fe:
+        raise Refused(next(iter(fe.values())), fields=fe)
+    for rid, price in out.items():
+        normal_price.save(db, rid, price)
+    regenerate(db, hotel)
+    if own_sales.readiness(db, hotel)["on"]:
+        return "Normal fiyatlarınız kaydedildi. Takvimleriniz oda oda bağlı olduğu için öneriler kendi satışınızdan hesaplanıyor."
+    today = date.today()
+    seen = [(o.price_eur, out[rid]) for (rid, _), o in latest_observations(db, [r for r, p in out.items() if p], today, today + timedelta(days=normal_price.START_DAYS)).items() if o.price_eur]
+    under = sum(own * normal_price.KEEP < price for own, price in seen)
+    if under > len(seen) * 0.25:
+        return (f"Normal fiyatlarınız kaydedildi. Görülen {len(seen)} gecelik fiyatınızın {under} tanesi bunun altında: o gecelerde yükseltmeniz önerilecek. "
+                "İstediğiniz bu değilse daha düşük bir normal fiyat yazın.")
+    return "Normal fiyatlarınız kaydedildi. Öneriler bunların altına inmez."
 
 
 def onboarding(db: Session, hotel: Hotel) -> dict:
@@ -107,7 +165,8 @@ def onboarding(db: Session, hotel: Hotel) -> dict:
         "competitors": any(c.feedback == "confirmed" or c.is_manual for c in comps),
         "room_types": any(rt.reviewed or rt.mapped_by == "manual" for rt in hotel.room_types),
         "limits": hs.min_price_eur is not None or hs.max_price_eur is not None,
-        "calendars": ready["on"],
+        "normal": bool(normal_price.typed_prices(db, [r.id for r in hotel.room_types])),
+        "calendars": ready["on"] or any(f.room and f.room.whole for f in ical.feeds_for(db, hotel.id)),
     }
     return {"comps": comps, "steps": steps, "ready": ready, "preparing": bool(preparing)}
 
@@ -121,13 +180,8 @@ def regenerate(db: Session, hotel: Hotel) -> int:
 
 
 def set_average_rooms(db: Session, hotel: Hotel, rooms: str) -> int:
-    """Takvimi olmayan otelin son 30 gecedeki ortalama dolu oda sayısı."""
-    total = hotel.room_count or 0
-    if not rooms.strip().isdigit() or int(rooms) > total:
-        raise Refused(f"Dolu oda sayısını 0 ile {total} arasında bir rakamla yazın.")
-    own_sales.set_average_full(db, hotel.id, int(rooms), date.today())
-    regenerate(db, hotel)
-    return int(rooms)
+    """Artık sorulmuyor ve kullanılmıyor; eski uygulama sürümü hata almasın diye duruyor (asks_average ile birlikte silinir)."""
+    return int(rooms) if rooms.strip().isdigit() else 0
 
 
 def suggestion(db: Session, hotel: Hotel, s: PriceSuggestion) -> dict:
@@ -160,6 +214,12 @@ def suggestion(db: Session, hotel: Hotel, s: PriceSuggestion) -> dict:
 def waterfall_steps(s: PriceSuggestion) -> list[dict]:
     """Rakip medyanından önerilen fiyata adım adım geçiş (şelale grafiği)."""
     r = s.rationale or {}
+    if r.get("normal"):
+        steps, cur = [], 0
+        for i, (label, v) in enumerate(facade.normal_steps(r, float(s.suggested_price))):
+            steps.append({"label": label, "start": cur, "end": cur + v, "kind": "delta" if i else "base"})
+            cur += v
+        return _drawn([*steps, {"label": "Önerilen fiyat", "start": 0, "end": float(s.suggested_price), "kind": "total"}])
     median = float(r.get("comp_median") or s.suggested_price)
     anchor = float(r.get("anchor_price") or median)
     adj = r.get("adjustments_pct") or {}
@@ -183,7 +243,10 @@ def waterfall_steps(s: PriceSuggestion) -> list[dict]:
             cur = float(value)
     if abs(final - cur) >= 0.5:
         steps.append({"label": facade.settle_label(r), "start": cur, "end": final, "kind": "delta"})
-    steps.append({"label": "Önerilen fiyat", "start": 0, "end": final, "kind": "total"})
+    return _drawn([*steps, {"label": "Önerilen fiyat", "start": 0, "end": final, "kind": "total"}])
+
+
+def _drawn(steps: list[dict]) -> list[dict]:
     top = max(max(st["start"], st["end"]) for st in steps) * 1.08 or 1
     for st in steps:
         lo, hi = sorted((st["start"], st["end"]))
@@ -315,11 +378,30 @@ def board_state(db: Session, hotel: Hotel) -> dict:
 
 def settings_state(db: Session, hotel: Hotel) -> dict:
     return {"hs": ensure_hotel_settings(db, hotel), "strategies": STRATEGY_LABEL, "feeds": ical.feeds_for(db, hotel.id),
-            "ready": own_sales.readiness(db, hotel), "room_cost": own_sales.room_cost(db, hotel.id), **board_state(db, hotel)}
+            "ready": own_sales.readiness(db, hotel), "room_cost": own_sales.room_cost(db, hotel.id), "normals": normal_prices(db, hotel), **board_state(db, hotel)}
 
 
-def add_calendars(db: Session, hotel: Hotel, label: str, url: str, units: int) -> tuple[int, str, str]:
-    """Her satır bir takvim: oda oda bağlayan otel bağlantıları tek seferde yapıştırır. (eklenen sayısı, sonuç metni, düzeyi)"""
+def add_type_calendar(db: Session, hotel: Hotel, room_type_id: int | None, new_name: str, url: str, rooms: int) -> tuple[int, str, str]:
+    """Oda tipinin tek bağlantısı (kanal yöneticileri verir). Tip listede yoksa adıyla eklenir. Dönen değer add_calendars ile aynıdır."""
+    urls = [x.strip() for x in url.splitlines() if x.strip()]
+    if len(urls) != 1:
+        raise Refused("Oda tipinin tek takvim bağlantısını girin.")
+    if not 1 <= rooms <= 500:
+        raise Refused("Bu tipte kaç odanız olduğunu yazın (1 ile 500 arasında).")
+    name = " ".join(new_name.split())[:200]
+    rt = next((r for r in hotel.room_types if r.id == room_type_id or room_type_id is None and name and r.raw_name.casefold() == name.casefold()), None)
+    if rt is None:
+        if room_type_id is not None:
+            raise LookupError("Oda tipi bulunamadı")
+        if len(name) < 3:
+            raise Refused("Listeden oda tipinizi seçin ya da yeni oda tipinin adını yazın.")
+        rt = RoomType(hotel_id=hotel.id, raw_name=name, category=map_room(name, use_llm=False).category, mapped_by="manual", confidence=1, reviewed=True)
+    return add_calendars(db, hotel, rt.raw_name, urls[0], rooms, rt)
+
+
+def add_calendars(db: Session, hotel: Hotel, label: str, url: str, units: int, whole: RoomType | None = None) -> tuple[int, str, str]:
+    """Her satır bir takvim: oda oda bağlayan otel bağlantıları tek seferde yapıştırır. (eklenen sayısı, sonuç metni, düzeyi)
+    whole: bağlantı bu oda tipinin bütün odalarını birlikte gösteriyor."""
     known = {f.url for f in ical.feeds_for(db, hotel.id)}
     urls = [u for u in dict.fromkeys(x.strip()[:1000] for x in url.splitlines()) if u and u not in known]
     if not urls:
@@ -331,6 +413,10 @@ def add_calendars(db: Session, hotel: Hotel, label: str, url: str, units: int) -
         feed = IcalFeed(hotel_id=hotel.id, label=(f"{name} {i}" if len(urls) > 1 else name) if name else f"Oda {i}" if units == 1 else f"Takvim {i}",
                         url=u, units=units)
         if ical.sync_feed(feed):
+            if whole is not None:
+                hotel.room_types.append(whole) if whole.id is None else None
+                db.flush()
+                feed.room = RoomCalendar(room_type_id=whole.id, whole=True)
             db.add(feed)
             added, nights = added + 1, nights + len(feed.busy)
         else:
@@ -340,6 +426,8 @@ def add_calendars(db: Session, hotel: Hotel, label: str, url: str, units: int) -
         billing.check_rooms(db, hotel)
     if errors:
         return added, (f"{added} takvim eklendi, {len(errors)} bağlantı okunamadı: " if added else "") + errors[0], "warning" if added else "error"
+    if whole is not None:
+        return added, f"{whole.raw_name} takvimi bağlandı: önümüzdeki dönemde {sum(k >= date.today().isoformat() for k in feed.busy)} gece dolu ya da satışa kapalı.", "success"
     return added, f"Takvim eklendi: {nights} dolu gece okundu." if added == 1 else f"{added} takvim eklendi: {nights} dolu gece okundu.", "success"
 
 

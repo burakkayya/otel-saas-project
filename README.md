@@ -88,7 +88,8 @@ app/
     seasonality.py   aylık katsayı (gözlem + bölgesel ön bilgi)
     demand.py        talep skoru: 50 = normal; uçuş ve arama ilgisi temel, etkinlik ve tatil ek
     market_level.py  pazarın o gece otele söylediği fiyat (rakip rakip olağan fark)
-    ical.py          oda takvimleri: hangi gece kaç oda satıldı
+    normal_price.py  satışı sayılamayan otelin kuralı: normal fiyatın altına inme, yalnız pazar sıkışınca zam iste
+    ical.py          oda ve oda tipi takvimleri: hangi gece kaç oda satıldı, hangi tip doldu
     demand_model.py  otelin kendi satışından gecenin talebi, fiyat duyarlılığı ve en kazançlı fiyat (saf hesap)
     own_sales.py     takvim ve fiyat kayıtlarını demand_model ile impact'e bağlar; karşılaştırma geceleri
     impact.py        karşılaştırma geceleriyle etki ölçümü (saf hesap, her zaman "tahmini")
@@ -107,15 +108,17 @@ tests/               birim, entegrasyon, tarayıcı (E2E) testleri
 ### Fiyat önerisi nasıl hesaplanır?
 
 1. **Pazarın sözü.** Rakiplerin o geceki fiyatı, her rakibin otele göre olağan farkıyla düzeltilir; ortancası otelin
-   o geceki pazar fiyatıdır. Talep, tatil, etkinlik ve sıkışıklık sınırlı bir ayarlama yapar.
-2. **Otelin kendi satışı** (oda takvimleri bağlıysa). Gecenin beklenen talebi, misafirin fiyata duyarlılığı ve kalan oda
+   o geceki pazar fiyatıdır.
+2. **Normal fiyat** (satışı sayılamayan otelde: takvim yok ya da yalnız oda tipi takvimi var). Öneri, otelcinin yazdığı normal
+   fiyatın altına inmez. Yalnız rakipler o geceye özgü pahalanır ya da dolarsa zam istenir; sıkışma geçince normal fiyata dönülür.
+3. **Otelin kendi satışı** (oda takvimleri bağlıysa). Gecenin beklenen talebi, misafirin fiyata duyarlılığı ve kalan oda
    birlikte hesaplanır; oda gideri düşüldükten sonra en çok kazandıran fiyat seçilir. Duyarlılık her fiyat değişikliğinden
    öğrenilir: aynı gecenin rezervasyonu yeni fiyatla hızlandı mı, yavaşladı mı? **Deneme gecelerinde** öneri kurayla en çok %8
    yukarıda ya da aşağıda tutulur; **karşılaştırma gecelerinde** (ilk iki ay sekiz, sonra on altı haftada bir) otel kendi
    fiyatında kalır ve önerilerin etkisi bunlarla ölçülür.
-3. Fark olağan oynamadan küçükse mevcut fiyat korunur. Dolu otele ve özel geceye indirim, boş ve yakın geceye zam önerilmez.
-4. **Taban** ve **tavan** ile otelin kendi en düşük ve en yüksek fiyatı her zaman geçerlidir.
-5. Her öneri, gerekçesi ve tüm girdileriyle `price_suggestions.rationale` (JSONB) alanına `model_version` etiketiyle
+4. Fark olağan oynamadan küçükse mevcut fiyat korunur. Dolu otele ve özel geceye indirim, boş ve yakın geceye zam önerilmez.
+5. **Taban** ve **tavan** ile otelin kendi en düşük ve en yüksek fiyatı her zaman geçerlidir.
+6. Her öneri, gerekçesi ve tüm girdileriyle `price_suggestions.rationale` (JSONB) alanına `model_version` etiketiyle
    kaydedilir.
 
 Etki aynı karşılaştırma geceleriyle ölçülür; başka otel taramak gerekmez. Ayrıntı: `docs/YAPILANLAR.md` §22–23.

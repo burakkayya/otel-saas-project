@@ -35,16 +35,23 @@ def plan_for_rooms(rooms: int | None) -> str:
 
 
 def calendar_rooms(db: Session, hotel_id: int) -> int:
-    """Bağlı takvimlerin gösterdiği oda sayısı. Aynı oda iki satış kanalından bağlandıysa (dolu geceleri birebir aynı) bir kez sayılır."""
+    """Bağlı takvimlerin gösterdiği oda sayısı. Aynı oda iki satış kanalından bağlandıysa (dolu geceleri birebir aynı) bir kez sayılır;
+    hem tek bağlantıyla hem oda oda bağlanan oda tipinde büyük olan sayı geçerlidir."""
     seen: set[tuple] = set()
-    rooms = 0
+    rooms, whole, single = 0, {}, {}
     for f in ical.feeds_for(db, hotel_id):
+        if f.room and f.room.whole:
+            whole[f.room.room_type_id] = max(whole.get(f.room.room_type_id, 0), f.units)
+            continue
         key = (f.units, *sorted(f.busy or {}))
         if len(key) > 5 and key in seen:
             continue
         seen.add(key)
-        rooms += f.units
-    return rooms
+        if f.room:
+            single[f.room.room_type_id] = single.get(f.room.room_type_id, 0) + f.units
+        else:
+            rooms += f.units
+    return rooms + sum(max(whole.get(r, 0), single.get(r, 0)) for r in whole.keys() | single.keys())
 
 
 def _checked_key(hotel_id: int) -> str:

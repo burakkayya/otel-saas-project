@@ -51,26 +51,6 @@ def room_cost(db: Session, hotel_id: int) -> float | None:
     return float(row.value) if row and row.value else None
 
 
-AVERAGE_DAYS = 45  # yazılan ortalama bu kadar gün geçerlidir, sonra yeniden sorulur
-
-
-def average_full(db: Session, hotel: Hotel, today: date) -> float | None:
-    """Takvimi olmayan otelcinin yazdığı ortalama doluluk (0..1): son 30 gecede ortalama kaç oda doluydu. Eskidiyse None."""
-    row = db.get(AppSetting, f"average_rooms:{hotel.id}")
-    if row is None or not row.value or not hotel.room_count or not 0 <= (today - date.fromisoformat(row.value["on"])).days <= AVERAGE_DAYS:
-        return None
-    return min(1.0, row.value["rooms"] / hotel.room_count)
-
-
-def set_average_full(db: Session, hotel_id: int, rooms: int, today: date) -> None:
-    row, value = db.get(AppSetting, f"average_rooms:{hotel_id}"), {"rooms": rooms, "on": today.isoformat()}
-    if row is None:
-        db.add(AppSetting(key=f"average_rooms:{hotel_id}", value=value))
-    else:
-        row.value, row.updated_at = value, utcnow()
-    db.flush()
-
-
 def set_room_cost(db: Session, hotel_id: int, value: float | None) -> None:
     row = db.get(AppSetting, f"room_cost:{hotel_id}")
     if row is None:
@@ -156,12 +136,10 @@ def held_between(db: Session, hotel: Hotel, start: date, end: date, today: date)
 
 def readiness(db: Session, hotel: Hotel, today: date | None = None) -> dict:
     """Ayarlar ekranı için: satıştan öğrenmeye yetecek takvim var mı, eksik ne."""
-    fine = sum(f.units for f in ical.feeds_for(db, hotel.id) if f.synced_at and f.units <= ical.FINE_UNITS)
+    fine = sum(f.units for f in ical.feeds_for(db, hotel.id) if f.synced_at and ical.countable(f))
     need = max(ical.MIN_ROOMS, -(-(hotel.room_count or 0) // 2))
-    today = today or date.today()
-    told = db.get(AppSetting, f"average_rooms:{hotel.id}")
-    return {"on": ical.sales_calendar(db, hotel, today) is not None, "rooms": fine, "need": need, "measuring": measuring(db, hotel.id),
-            "average": told.value if told else None, "average_fresh": average_full(db, hotel, today) is not None}
+    return {"on": ical.sales_calendar(db, hotel, today or date.today()) is not None, "rooms": fine, "need": need, "measuring": measuring(db, hotel.id),
+            "average": None, "average_fresh": False}  # son iki alanı yalnız telefon uygulaması okur; o okumayı bırakınca silinir
 
 
 # ------------------------------------------------------------------------------------------------ etki ölçümü

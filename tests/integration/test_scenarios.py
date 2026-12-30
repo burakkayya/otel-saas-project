@@ -8,9 +8,8 @@ from app.services.market_level import market_level
 from app.services.pricing import PricingInputs, compute
 from tests.sim.senaryolar import LIST, H, N, S, T, judge, suggest, we
 
-# Doğru fiyatın %20-30 kadar gerisinde kalan, bilinen durumlar: tek adımda gidilmez, sonraki günlerin önerisi tamamlar
-SLOW = {"Bütün rakipler o gece x0.6", "Sezon açılıyor: rakipler her gece biraz pahalı, otel sabit (50. gece)",
-        "Sezon kapanıyor: rakipler giderek ucuz, otel sabit (40. gece)", "O gece %40 pahalı kalmış"}
+# Doğru fiyatın %20 kadar gerisinde kalan, bilinen durum: haftalarca süren pahalılığın yarısı geceye özgü değil, pazarın topluca kayması sayılır
+SLOW = {"Üç haftalık fuar dönemi, hepsi x1,5"}
 
 
 @pytest.mark.parametrize("s", LIST, ids=[s.name for s in LIST])
@@ -20,18 +19,18 @@ def test_scenario(s: S):
     assert verdict == "iyi" or (verdict == "zayıf" and s.name in SLOW), f"kendi {own}, doğru {s.right}, öneri {price} ({action}): {x and x.rationale['headline']}"
 
 
-def play(rival=None, days=10, share=1.0):
-    """Öneriler her gün uygulanır: (gün → gece → fiyat, yön değiştiren gece sayısı)."""
-    price, was, acts, flips, chosen, rng = {}, {}, {}, 0, {}, random.Random(1)
+def play(rival=None, days=10, share=1.0, normal=None):
+    """Öneriler her gün uygulanır: gün → (gece → fiyatın olağana oranı)."""
+    price, was, notes, chosen, rng, seen = {}, {}, {}, {}, random.Random(1), []
     for i in range(days):
         was[N(i)] = dict(price)
-        for d, x in suggest(S("", "", None, today=N(i), rival=rival), days=30, own_now=price or None, was=was).items():
+        for d, x in suggest(S("", "", None, today=N(i), rival=rival, normal=normal or {}), days=30, own_now=price or None, was=was, notes=notes).items():
             price.setdefault(d, x.rationale["own_price"])
-            action = x.rationale["action"]
-            if action in ("raise", "lower") and chosen.setdefault(d, rng.random()) < share:
-                flips += acts.get(d, action) != action
-                acts[d], price[d] = action, float(x.suggested_price)
-    return {d: p / we(d) for d, p in price.items()}, flips
+            notes[d] = x.rationale["normal"]
+            if x.rationale["action"] in ("raise", "lower") and chosen.setdefault(d, rng.random()) < share:
+                price[d] = float(x.suggested_price)
+        seen.append({d: p / we(d) for d, p in price.items()})
+    return seen
 
 
 def level(prices, first=10, last=30):
@@ -39,30 +38,29 @@ def level(prices, first=10, last=30):
 
 
 def test_following_the_advice_every_day_does_not_drift():
-    prices, flips = play()
-    assert 97 <= level(prices) <= 103 and flips == 0
+    assert 97 <= level(play()[-1]) <= 103
+
+
+@pytest.mark.parametrize("m", [1.3, 0.75])
+def test_market_wide_move_never_touches_the_normal_price(m):
+    """Bütün geceler birlikte oynadıysa sıkışma değildir: ne zam ne indirim."""
+    assert 96 <= level(play(lambda j, d, s: m if s >= N(2) and d >= N(2) else 1.0)[-1]) <= 106
+
+
+def test_last_minute_discounts_do_not_lower_the_price():
+    assert 97 <= level(play(lambda j, d, s: 0.75 if 0 <= (d - s).days <= 5 else 1.0)[-1]) <= 103
 
 
 @pytest.mark.parametrize("share", [1.0, 0.5])
-def test_following_a_market_wide_move_settles(share):
-    prices, flips = play(lambda j, d, s: 1.3 if s >= N(2) and d >= N(2) else 1.0, share=share)
-    assert flips <= 1
-    assert 117 <= max(level(prices), 2 * level(prices) - 100 if share < 1 else 0) <= 140
-
-
-def test_last_minute_discounts_are_not_a_market_wide_move():
-    """Rakiplerin son 5 gün indirimi, uzak gecelerin pahalı olduğu anlamına gelmez."""
-    prices, _ = play(lambda j, d, s: 0.75 if 0 <= (d - s).days <= 5 else 1.0)
-    assert 95 <= level(prices) <= 105
-
-
-def test_cancelled_event_brings_the_price_back():
-    prices, _ = play(lambda j, d, s: 1.8 if d == N(20) and N(2) <= s < N(6) else 1.0)
-    assert 92 <= prices[N(20)] <= 108
+def test_squeeze_is_followed_and_then_the_price_comes_back(share):
+    days = play(lambda j, d, s: 1.8 if d == N(20) and N(2) <= s < N(6) else 1.0, share=share, normal={"": 100})
+    assert share < 1 or max(p[N(20)] for p in days) >= 140
+    assert 97 <= days[-1][N(20)] <= 103
+    assert all(p[d] >= 97 for p in days for d in p)
 
 
 def _ask(own, rivals, d, gone, fixed, bump=1.0, more=0):
-    """O gecenin önerisi; bump: rakipler o gece bu kadar daha pahalı, more: bu kadar rakip daha dolu."""
+    """O gecenin pazar tahmini (geçmiş test ve öğrenen motorun çıkış noktası); bump: rakipler o gece bu kadar daha pahalı, more: bu kadar rakip daha dolu."""
     seen = {j: {**p, **({d: p[d] * bump} if d in p else {})} for j, p in rivals.items()}
     lvl = market_level(own, seen, d, gone=gone + more)
     prices = [p[d] for p in seen.values() if d in p]

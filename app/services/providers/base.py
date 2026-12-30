@@ -23,8 +23,6 @@ class HotelInfo:
     # Listede bir gecelik fiyat da geldiyse (Google): takvimi çekilmeyen otelin fiyat bandı bundan bilinir
     hint_price: float | None = None
     hint_date: date | None = None
-    guest_rating: float | None = None  # Google misafir puanı (1–5) ve yorum sayısı
-    votes: int | None = None
 
 
 @dataclass

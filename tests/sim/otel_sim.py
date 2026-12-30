@@ -32,7 +32,13 @@ EVENTS = {
     "grup": "haftada bir, odaların %30–60'ını tek seferde kapatan fiyata bakmayan grup",
     "eksik": "yalnız üç rakip var ve fiyatlarının yarısı okunamıyor",
     "bakım": "odaların %40'ı üç hafta satışa kapanır; takvimde satılmış gibi görünür",
+    "tek fiyat": "otel bütün sezon tek fiyat kullanır",
+    "pahalı": "28. günde bütün rakipler %25 pahalanır, misafir de bunu olağan sayar",
+    "ucuz": "28. günde bütün rakipler %20 ucuzlar, misafir de bunu olağan sayar",
+    "ani": "on gecede, 1-6 gün kala belli olan ani yoğunluk: rakipler pahalanır, yarısı dolar, yeni misafir gelir",
+    "sezon sonu": "sezonun en yoğun günlerinde başlar, talep ve fiyatlar kışa doğru iner",
 }
+SHIFTS = {"savaş": (60, 0.78, 0.86), "pahalı": (28, 1.25, 1.25), "ucuz": (28, 0.80, 0.80)}  # kaçıncı günden sonra, rakip fiyatı, misafirin gözündeki fiyat
 CLOSED = 2.0  # iptal payı yerine: satış değil, kapatılan oda (gelir getirmez)
 
 
@@ -69,6 +75,7 @@ class World:
     steep: bool = False      # misafir pazar fiyatının üstünde birden vazgeçer (motorun varsaydığı eğri değil)
     drop: float = 0.0        # 90. günden sonra talep bu kadar düşer
     event: str = ""          # beklenmedik koşul (EVENTS)
+    hot: dict = field(default_factory=dict)  # ani yoğun gece → (belli olduğu gün, fiyat katı, dolan rakipler)
 
     def __post_init__(self) -> None:
         rng = random.Random(f"dünya{self.seed}")
@@ -83,6 +90,8 @@ class World:
         first, last = -WARMUP - HORIZON, DAYS + HORIZON + 10
         self.nights = [DAY0 + timedelta(days=i) for i in range(first, last)]
         phase = rng.uniform(100, 170)
+        if self.event == "sezon sonu":
+            phase = 20
         for i, d in zip(range(first, last), self.nights):
             self.season[d] = 1 + amp * math.sin((i - phase + 91) / 365 * 2 * math.pi)
             self.shock[d] = rng.gauss(0, wobble)
@@ -133,9 +142,20 @@ class World:
             for day, arriving in self.guests.items():
                 extra = [(d, n, u, rng.random()) for d, n, u, _ in arriving if day > DAY0 + timedelta(days=60) and rng.random() < 0.6]
                 arriving += extra
-        elif self.event == "savaş":
-            for d in live[60:]:
-                self.fair[d] *= 0.86
+        elif self.event in SHIFTS:
+            day, _, felt = SHIFTS[self.event]
+            for d in live[day:]:
+                self.fair[d] *= felt
+        elif self.event == "tek fiyat":
+            flat = round(statistics.median(self.own[d] for d in live), 1)
+            self.own = {d: flat for d in self.own}
+        elif self.event == "ani":
+            for d in rng.sample(live[10:], 10):
+                day, up = d - timedelta(days=rng.randrange(1, 7)), rng.uniform(1.4, 2.0)
+                self.hot[d] = (day, up, {j for j in self.rivals if rng.random() < 0.5})
+                for k in range((d - day).days + 1):
+                    for _ in range(_poisson(rng, self.rooms * 0.35)):
+                        self.guests.setdefault(day + timedelta(days=k), []).append((d, 1, rng.random() * math.exp(self.eta * 0.6), rng.random()))
         elif self.event == "grup":
             for d in live[7::7]:
                 day, size = d + timedelta(days=rng.randrange(0, 5)), round(self.rooms * rng.uniform(0.3, 0.6))
@@ -148,6 +168,10 @@ class World:
         """Fiyatı pazarın r katı olan geceyi alacak misafirlerin payı (r = 1 iken 1)."""
         p = 2 / (1 + math.exp(2 * self.eta * (r - 1))) if self.steep else math.exp(-self.eta * (r - 1))
         return p * (1 - self.drop) if self.drop and night > DAY0 + timedelta(days=90) else p
+
+    def felt(self, d: date, today: date) -> float:
+        """Misafirin o gün, o gece için olağan saydığı fiyat."""
+        return self.fair[d] * self.hot[d][1] if d in self.hot and today >= self.hot[d][0] else self.fair[d]
 
     def demand(self, d: date) -> float:
         we = KINDS[self.kind][3]
@@ -166,7 +190,8 @@ class World:
 
     def rival_prices(self, today: date, back: int = WARMUP + 10) -> dict[int, dict[date, float | None]]:
         out = {}
-        war = self.event == "savaş" and today >= DAY0 + timedelta(days=60)
+        day, times, _ = SHIFTS.get(self.event, (0, 1.0, 1.0))
+        moved = times != 1 and today >= DAY0 + timedelta(days=day)
         for j, run in self.rivals.items():
             if self.event == "eksik" and j > 2:
                 continue
@@ -177,8 +202,10 @@ class World:
                     if self.event == "eksik" and hash((j, d.toordinal(), today.toordinal() // 7)) % 2:
                         continue
                     far, late, full_at = run[d]
-                    if war and d >= DAY0 + timedelta(days=60):
-                        far, late = far * 0.78, late * 0.78
+                    if moved and d >= DAY0 + timedelta(days=day):
+                        far, late = far * times, late * times
+                    if d in self.hot and today >= self.hot[d][0]:
+                        far, late, full_at = far * self.hot[d][1], late * self.hot[d][1], HORIZON if j in self.hot[d][2] else full_at
                     lead = max(0, k)
                     w = math.exp(-lead / 15)
                     out[j][d] = None if lead <= full_at else round(far * (1 - w) + late * w, 1)
@@ -222,7 +249,7 @@ def run(world: World, policy, every: int = 3, apply_share: float = 1.0, days: in
             stay = [ci + timedelta(days=k) for k in range(n)]
             if any(sold.get(d, 0) >= world.rooms or d not in price for d in stay):
                 continue
-            r = statistics.fmean(price[d] / world.fair[d] for d in stay)
+            r = statistics.fmean(price[d] / world.felt(d, today) for d in stay)
             if u < world.accepts(r, ci):
                 worth = 0.0 if c == CLOSED else 1.0
                 stays.setdefault(today, {}).setdefault(n, 0)
@@ -316,23 +343,11 @@ class View:
             self._gone = {n: (self.gone(n), sum(n in q for q in self.quotes.values())) for n in nights if n >= self.today}
         return market_level(own, self.rivals, d, gone=self.gone(d), extra=unusual_gone(self._gone, d), today=self.today, seen=self._before)
 
-    def seen_full(self, back: int = 35) -> tuple[int, int]:
-        """Son gecelerden kaçında otel, geceye bir gün kala Google'da satışta görünmüyordu? (takvim gerekmez)"""
-        n = 0
-        for k in range(1, back + 1):
-            at = [s for lead, s in self._path.get(self.today - timedelta(days=k), []) if lead >= 1]
-            n += bool(at) and at[-1] >= self.rooms
-        return n, back
+    def gone_more(self, d: date) -> int:
+        """Olağandan fazla dolan rakip (level'dan sonra çağrılır)."""
+        from app.services.pricing import unusual_gone
 
-    def position(self, lo: int, hi: int) -> float:
-        """Otelin fiyatı ÷ rakiplerin ortancası, bugünden lo..hi gün ötedeki gecelerde."""
-        out = []
-        for k in range(lo, hi + 1):
-            d = self.today + timedelta(days=k)
-            q = [p[d] for p in self.rivals.values() if d in p]
-            if len(q) >= 2 and d in self.price:
-                out.append(self.price[d] / statistics.median(q))
-        return statistics.median(out) if out else 1.0
+        return unusual_gone(self._gone, d)
 
     def squeeze(self, d: date) -> float:
         q = [v[d] for v in self.quotes.values() if d in v]
@@ -364,27 +379,29 @@ def engine_inputs(v: View, d: date, level, occ_near: float | None, occ: float, *
                          compression=v.squeeze(d), comp_gone=v.gone(d), expected_occ=occ_near, **extra)
 
 
-def old_engine(world: World, sees_occupancy: bool = True, signs: bool = True, rating_error: float = 0.35, since: date | None = None, typed: bool = False):
-    """Takvimsiz motor: pazarı izler, otelin alışılmış konumunu korur. Canlıda takvimsiz otelin doluluğu görülmez (sees_occupancy=False)."""
-    from app.services import blind_level
+def normal_engine(world: World, typed: float | None = None, types: bool = False, since: date | None = None):
+    """Satışı sayılamayan otelin motoru (normal_price): normal fiyatın altına inmez, yalnız pazar o gece sıkışınca zam ister.
+    typed: otelcinin yazdığı normal fiyat, önündeki 60 gecenin bu yüzdeliği (None: yazmadı). types: oda tipi takvimi bağlı."""
+    from app.services import normal_price
     from app.services.pricing import compute
 
-    # Puanı ve yıldızı aynı olan otellerin fiyatı: doğru düzeyi kaba bir hatayla gösterir (gerçek Beyoğlu: log hata 0,33)
-    rated = math.exp(random.Random(f"puan{world.seed}").gauss(0, rating_error)) * world.best_ratio
+    notes: dict[date, dict] = {}
+    state = {"typed": None}
 
     def policy(v: View) -> dict[date, float]:
-        own = {d: p for d, p in v.price.items() if -40 <= (d - v.today).days <= HORIZON}
-        out, blind = {}, None
-        if signs and not sees_occupancy:
-            ahead = [v.today + timedelta(days=k) for k in range(30)]
-            gap = statistics.median(v.price[d] / world.fair[d] for d in ahead) / rated - 1
-            back = 35 if since is None else min(35, (v.today - since).days)
-            blind = blind_level.judge(*v.seen_full(back), gap, v.position(0, 30) / v.position(-35, -1),
-                                      statistics.fmean(v.sold(v.today - timedelta(days=j)) for j in range(1, 36)) / v.rooms if typed else None)
+        if typed is not None and state["typed"] is None:
+            ahead = sorted(v.price[v.today + timedelta(days=k)] for k in range(normal_price.START_DAYS))
+            state["typed"] = round(ahead[int(typed * (len(ahead) - 1))])
+        own = {d: normal_price.unraised(p, notes.get(d))[0] for d, p in v.price.items() if -40 <= (d - v.today).days <= HORIZON}
+        past = [v.today - timedelta(days=k) for k in range(1, normal_price.FILL_DAYS + 1)] if types else []
+        out = {}
         for k in range(HORIZON + 1):
             d = v.today + timedelta(days=k)
-            near = statistics.median(v.sold(d + timedelta(days=j)) / v.rooms for j in range(-10, 11) if j) if sees_occupancy else None
-            res = compute(engine_inputs(v, d, v.level(d, own, world, since), near, v.sold(d) / v.rooms if sees_occupancy else None, blind_factor=blind.factor if blind else 1.0, rise_share=blind.rise if blind else 1.0))
+            alike = [n for n in past if (n.weekday() in (4, 5)) == (d.weekday() in (4, 5))]
+            rule = normal_price.Rule(state["typed"], notes.get(d), types and v.sold(d) >= v.rooms, (sum(v.sold(n) >= v.rooms for n in alike), len(alike)))
+            level = v.level(d, own, world, since)
+            res = compute(engine_inputs(v, d, level, None, None, normal=rule, comp_extra=v.gone_more(d)))
+            notes[d] = res.rationale["normal"]
             if res.rationale["action"] != "hold":
                 out[d] = res.price
         return out

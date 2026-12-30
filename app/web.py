@@ -89,7 +89,7 @@ def tr_key(text: str) -> list[int]:
 AUDIT_LABELS = {
     "login": "Giriş", "account_deleted": "Hesap silindi", "register": "Kayıt", "password_changed": "Parola değiştirildi",
     "password_reset_requested": "Parola sıfırlama talebi", "password_reset_by_admin": "Parola yönetici tarafından sıfırlandı",
-    "impersonate_hotel": "Yönetici otel paneline baktı", "hotel_updated": "Otel güncellendi", "settings_updated": "Fiyat kuralları güncellendi",
+    "impersonate_hotel": "Yönetici otel paneline baktı", "hotel_updated": "Otel güncellendi", "settings_updated": "Fiyat kuralları güncellendi", "normal_prices_saved": "Normal fiyatlar kaydedildi",
     "competitor_added": "Rakip eklendi", "competitor_removed": "Rakip çıkarıldı", "competitor_confirmed": "Rakip onaylandı",
     "competitor_rejected": "Rakip reddedildi", "compliance_updated": "Yasal kontrol güncellendi", "event_created": "Etkinlik eklendi",
     "event_deleted": "Etkinlik silindi", "invoice_status": "Fatura durumu değişti", "job_triggered": "İş elle çalıştırıldı",
@@ -111,6 +111,21 @@ EVENT_CATEGORY_LABELS = {"festivals": "Festival", "concerts": "Konser", "confere
                          "school-holidays": "Okul tatili", "performing-arts": "Sahne sanatları"}
 
 
+def _normal_drivers(r: dict) -> list[dict]:
+    """Normal fiyat kuralıyla verilen önerinin etkenleri: yalnız kuralın baktığı şeyler."""
+    n, out = r["normal"], []
+    if n["typed"]:
+        out.append({"dir": "flat", "text": f"Yazdığınız normal fiyat {fmt_eur(n['typed'])}; öneri bunun altına inmez"})
+    mm = r.get("market_move_pct")
+    if mm is not None:
+        out.append({"dir": "up" if mm >= 3 else "flat", "text": f"Rakipler bu gece alışılmış fiyatlarının %{mm:.0f} üzerinde" if mm >= 3 else "Rakipler bu geceye özgü zam yapmadı"})
+    if n["often"][1]:
+        out.append({"dir": "up" if n["often_pct"] else "flat", "text": f"Bu oda tipi benzer {n['often'][1]} gecenin {n['often'][0]} tanesinde doldu"})
+    if r.get("comp_occ") is not None:
+        out.append({"dir": "flat", "text": f"Rakiplerin tahmini doluluğu %{float(r['comp_occ']) * 100:.0f}"})
+    return out
+
+
 def rationale_drivers(r: dict | None, limit: int = 3, brief: bool = False) -> list[dict]:
     """Öneri gerekçesini (price_suggestions.rationale) sade Türkçe etkenlere ayırır, en etkili olan başta.
 
@@ -118,6 +133,8 @@ def rationale_drivers(r: dict | None, limit: int = 3, brief: bool = False) -> li
     """
     if not r:
         return []
+    if r.get("normal"):
+        return _normal_drivers(r)[:limit]
     adj = r.get("adjustments_pct") or {}
     out: list[tuple[float, dict]] = []
     pi = r.get("position_index")

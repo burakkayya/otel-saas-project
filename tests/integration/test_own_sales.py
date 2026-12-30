@@ -203,13 +203,13 @@ def test_room_cost_raises_the_price_that_pays(cheap_hotel):
 
 
 def test_whole_floor_calendar_is_not_read_as_sales(monkeypatch):
-    """Beş odalık tek takvim ancak beşi de dolunca kapanır: satış sayısı çıkarılamaz, motor yalnız pazara bakar."""
+    """Beş odalık tek takvim ancak beşi de dolunca kapanır: satış sayısı da doluluk da çıkarılamaz, motor yalnız pazara bakar."""
     world = S.World(3, 0, kind="şehir", rooms=20, load=1.0, eta=2.0)
     bench = Bench(world, monkeypatch, units=5)
     S.run(world, None, days=1, connected=CONNECTED, observer=bench.observe)
     assert ical.sales_calendar(bench.db, bench.hotel, S.DAY0) is None
     assert own_sales.plan_hotel(bench.db, bench.hotel, S.DAY0, S.DAY0, S.DAY0 + timedelta(days=5)).nights == {}
-    assert ical.own_occupancy(bench.db, bench.hotel, S.DAY0, S.DAY0)  # doluluk bilgisi yine kullanılır
+    assert ical.own_occupancy(bench.db, bench.hotel, S.DAY0, S.DAY0) == {}  # açık takvim "boş otel" demek değildir
     bench.db.close()
 
 
