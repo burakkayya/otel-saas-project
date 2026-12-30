@@ -10,10 +10,10 @@
   <p class="ink-2">{{ sub.plan.monthly_price_eur|eur }} + KDV / ay. {{ 'Ücretsiz dönemin sonu' if sub.status == 'trial' else 'Yenileme' }}: {{ sub.renews_at|dt('long') }}.</p>
   {% if sub.status == 'trial' %}<p class="ink-2">O günden sonra paketiniz bu ücretle kendiliğinden devam eder. İstemezseniz önce iptal edin; ücret çıkmaz.</p>
   {% elif sub.status == 'past_due' %}<p class="ink-2">Ödemeniz gecikti. Önerileriniz sürüyor; ödeme için bizimle iletişime geçin.</p>{% endif %}
-  {% else %}{{ ui.empty("Aktif aboneliğiniz yok", "Önerileri almaya devam etmek için bir paket seçin.", "/fiyatlar", "Paketleri gör") }}{% endif %}
+  {% else %}{{ ui.empty("Aktif aboneliğiniz yok", "Önerileri almaya devam etmek için bir paket seçin.", "/fiyatlar", "Paketleri gör") if not in_app else ui.empty("Aktif aboneliğiniz yok", "Hesabınızda etkin bir paket görünmüyor.") }}{% endif %}
 </div></div>
 <div class="more-group">
-{% if sub %}
+{% if sub and not in_app %}
 {% call ui.more("Oda sayınız ve paketiniz", (hotel.room_count ~ " oda, " ~ sub.plan.name) if hotel.room_count else "Oda sayısı girilmedi", flush=True) %}
   <ul class="list rows">
     {% for p in plans %}

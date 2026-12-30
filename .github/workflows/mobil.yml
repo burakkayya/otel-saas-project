@@ -1,0 +1,85 @@
+name: Mobil uygulama
+
+on:
+  pull_request:
+    paths: ["mobile/**", "app/**", ".github/workflows/mobil.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobil-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      OTELRADAR_URL: http://localhost:8020
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm, cache-dependency-path: mobile/package-lock.json }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - name: Demo sunucu
+        run: |
+          pip install -q -r requirements.txt
+          nohup python mobile/test/sunucu.py > sunucu.log 2>&1 &
+      - name: Uygulamayı derle
+        working-directory: mobile
+        run: |
+          npm ci --no-audit --no-fund
+          npm run sync -- ios
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
+      - name: Gerçek cihaz için de derlenir
+        working-directory: mobile
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build-cihaz CODE_SIGNING_ALLOWED=NO -quiet build
+      - name: Benzeticide baştan sona dene
+        working-directory: mobile
+        run: |
+          brew install -q xcodegen
+          (cd test/ios && xcodegen -q)
+          xcrun simctl boot "iPhone 17" || true
+          xcrun simctl bootstatus "iPhone 17" -b
+          xcrun simctl install "iPhone 17" build/Build/Products/Debug-iphonesimulator/App.app
+          for i in $(seq 60); do grep -q HAZIR ../sunucu.log && break; sleep 3; done; tail -3 ../sunucu.log
+          xcodebuild test -project test/ios/OtelRadarTest.xcodeproj -scheme OtelRadarTest \
+            -destination 'platform=iOS Simulator,name=iPhone 17' -resultBundlePath sonuc.xcresult | tee test.log | grep -E "error:|failed|passed|Görünmedi|Bulunamadı" ; test ${PIPESTATUS[0]} -eq 0
+      - name: Ekran görüntüleri
+        if: always()
+        working-directory: mobile
+        run: xcrun xcresulttool export attachments --path sonuc.xcresult --output-path goruntu || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-sonuc
+          path: |
+            mobile/goruntu
+            mobile/test.log
+            sunucu.log
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      OTELRADAR_URL: http://10.0.2.2:8020
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm, cache-dependency-path: mobile/package-lock.json }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - name: Derle
+        working-directory: mobile
+        run: |
+          npm ci --no-audit --no-fund
+          npm run sync -- android
+          cd android && ./gradlew assembleDebug bundleRelease lintDebug --console=plain
+      - uses: actions/upload-artifact@v4
+        with: { name: android-apk, path: mobile/android/app/build/outputs/apk/debug/app-debug.apk }

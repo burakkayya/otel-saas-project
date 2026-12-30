@@ -53,6 +53,11 @@ def _reset_sig(user_id: int, expires: int, password_hash: str) -> str:
     return hmac.new(settings.secret_key.encode(), msg, hashlib.sha256).hexdigest()
 
 
+def password_stamp(password_hash: str) -> str:
+    """Oturumda tutulan iz: parola değişince eski oturumlar geçersizleşir."""
+    return hmac.new(settings.secret_key.encode(), f"oturum:{password_hash}".encode(), hashlib.sha256).hexdigest()[:20]
+
+
 def make_reset_token(user_id: int, password_hash: str, now: float | None = None) -> str:
     expires = int((now or time.time()) + RESET_TTL)
     return f"{user_id}.{expires}.{_reset_sig(user_id, expires, password_hash)}"

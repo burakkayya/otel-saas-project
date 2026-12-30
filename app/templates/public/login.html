@@ -9,7 +9,7 @@
   <div class="field"><label for="email">E-posta</label><input id="email" type="email" name="email" value="{{ email }}" autocomplete="email" required autofocus></div>
   <div class="field"><label for="password">Parola</label><input id="password" type="password" name="password" autocomplete="current-password" required></div>
   <button class="btn primary lg" type="submit">Giriş yap</button>
-  <div class="row between small"><a href="/sifremi-unuttum">Parolamı unuttum</a><span class="muted">Hesabınız yok mu? <a href="/kayit">Ücretsiz deneyin</a></span></div>
+  <div class="row between small"><a href="/sifremi-unuttum">Parolamı unuttum</a>{% if in_app %}<span class="muted">Uygulama, OtelRadar hesabı olan oteller içindir.</span>{% else %}<span class="muted">Hesabınız yok mu? <a href="/kayit">Ücretsiz deneyin</a></span>{% endif %}</div>
 </form>
 {% if is_demo %}
 <div class="more-group" style="margin-top:28px">{% call ui.more("Demo hesapları") %}

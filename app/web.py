@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timezone
+import secrets
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -12,13 +13,14 @@ from fastapi import Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
-from app.models import AuditLog, Hotel, Notification, User
-from app.security import csrf_valid, get_csrf_token
+from app.models import AuditLog, EndedSession, Hotel, Notification, User, utcnow
+from app.security import csrf_valid, get_csrf_token, password_stamp
 from app.services import hotel_type, offers, samples, turkey_map
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
@@ -299,10 +301,39 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User | None
     if not uid:
         return None
     user = db.get(User, uid)
-    if user is None or not user.is_active:
+    # parola değişince başka cihazlardaki oturumlar kapanır (kaybolan telefon)
+    if user is None or not user.is_active or request.session.get("pw") != password_stamp(user.password_hash):
         request.session.pop("user_id", None)
         return None
+    if (sid := request.session.get("sid")) and db.get(EndedSession, sid):
+        request.session.clear()
+        return None
+    if in_app(request.headers) and request.session.get("day") != str(date.today()):
+        request.session["day"] = str(date.today())  # çerez yenilenir: 30 gün son açılıştan sayılır
     return user
+
+
+def sign_in(request: Request, user: User) -> None:
+    request.session["user_id"] = user.id
+    request.session["pw"] = password_stamp(user.password_hash)
+    request.session["sid"] = secrets.token_hex(16)
+
+
+def sign_out(request: Request, db: Session) -> None:
+    """Çerezi siler, oturumu sunucuda da kapatır: çerezin eski bir kopyası artık işe yaramaz."""
+    if sid := request.session.get("sid"):
+        db.execute(delete(EndedSession).where(EndedSession.ended_at < utcnow() - timedelta(seconds=settings.app_session_max_age)))
+        db.add(EndedSession(sid=sid))
+        try:
+            db.commit()
+        except IntegrityError:  # çıkışa iki kez dokunuldu; oturum zaten kapalı
+            db.rollback()
+    request.session.clear()
+
+
+def in_app(headers) -> bool:
+    """İstek OtelRadar'ın telefon uygulamasından mı geliyor (mobile/capacitor.config.js bu adı ekler)."""
+    return "OtelRadarApp/" in headers.get("user-agent", "")
 
 
 def require_user(request: Request, user: User | None = Depends(current_user)) -> User:
@@ -368,6 +399,7 @@ def render(request: Request, template: str, status_code: int = 200, **ctx) -> HT
         "flashes": session.pop("flash", []),
         "path": request.url.path,
         "is_demo": settings.is_demo,
+        "in_app": in_app(request.headers),
     }
     if template.startswith("public/") and "scene" not in ctx:  # giriş ve kayıt ekranlarının yanındaki örnek harita
         base["scene"] = samples.scene(samples.DEFAULT, date.today())

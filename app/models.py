@@ -485,6 +485,15 @@ class ComplianceItem(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
+class EndedSession(Base):
+    """Çıkış yapılan oturumlar. Telefon silinen çerezi diske geç yazarsa eski çerez yeniden gelebilir."""
+
+    __tablename__ = "ended_sessions"
+
+    sid: Mapped[str] = mapped_column(String(32), primary_key=True)
+    ended_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)
+
+
 class AuditLog(Base):
     __tablename__ = "audit_logs"
 

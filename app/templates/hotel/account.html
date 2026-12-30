@@ -5,6 +5,13 @@
 {% block content_class %}narrow{% endblock %}
 {% block content %}
 {{ ui.errors_box(errors) }}
+{% if in_app %}
+<div class="panel" id="hatirlatma" data-reminder hidden style="margin-bottom:20px"><div class="panel-body form">
+  <label class="check"><input type="checkbox" data-reminder-on><span><b>Günlük hatırlatma</b><span class="hint">Fiyatlar her sabah yenilenir. Seçtiğiniz saatte telefonunuza bildirim gelir.</span></span></label>
+  <div class="field" data-reminder-time hidden><label for="reminder_time">Saat</label><input id="reminder_time" type="time" value="09:00" required></div>
+  <p class="note" data-reminder-note role="status"></p>
+</div></div>
+{% endif %}
 <form method="post" action="/panel/hesap">{{ ui.csrf() }}
   <div class="panel"><div class="panel-body form">
     <div class="field"><label for="full_name">Ad soyad</label><input id="full_name" type="text" name="full_name" value="{{ form.full_name if form else user.full_name }}" required autocomplete="name"{{ ui.invalid(fe, 'full_name') }}>{{ ui.field_error(fe, 'full_name') }}</div>

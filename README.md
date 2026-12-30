@@ -139,6 +139,10 @@ PostgreSQL üzerinde çalıştırmak için:
 TEST_DATABASE_URL=postgresql+psycopg2://kullanici@localhost:5432/test_db pytest tests/unit tests/integration
 ```
 
+## Telefon uygulaması
+
+iOS ve Android uygulaması `mobile/` klasöründedir; derleme, test ve mağaza adımları [mobile/README.md](mobile/README.md) içinde.
+
 ## Yararlı komutlar
 
 ```bash
