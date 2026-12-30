@@ -796,7 +796,9 @@ Test ve incelemede yakalanıp düzeltilen kusurlar:
 | Yanlış parolada çevrimdışı ekranı açılırdı (Capacitor her hata yanıtını bağlantı hatası sayıyor) | Yalnız sunucuya ulaşılamayınca açılır |
 | Hatırlatma, otelciyi "Alarmlar" sistem iznine gönderiyordu | Yaklaşık saatli bildirim; bu izin hiç istenmiyor |
 | Bağlantı gelince çevrimdışı ekranı kapanmıyordu | Site adresi derlemede ekranın içine yazılıyor |
-| Çıkıştan hemen sonra kapatılan uygulama oturumla açılıyordu | Çerez her sayfada diske yazılıyor |
+| Çıkıştan hemen sonra kapatılan uygulama oturumla açılıyordu (iki telefonda da) | Çıkış yapılan oturum sunucuda da kapanıyor (`ended_sessions`); sitede de geçerli |
+| iPhone'da kenardan kaydırınca önceki ekran görünüp geri kaçıyordu | Hareketi uygulama kendisi algılıyor |
+| iPhone'da hatırlatma saati kutusu panelden taşıyor, yatay ekranda kenarlar beyaz kalıyordu | Düzeltildi |
 | Site 502-504 verirken uygulama durmadan yeniden yükleniyordu (iPhone'da proxy'nin boş hata sayfası kalıyordu) | İki telefonda da çevrimdışı ekranı; denemeler arası en az 5 sn |
 | iPhone'da sayfa yüklenirken başka bağlantıya dokunulunca çevrimdışı ekranı araya giriyordu | İptal edilen yükleme hata sayılmıyor |
 | Tarayıcı çerezi, uygulama gibi görünerek 12 saat yerine 30 gün kullanılabiliyordu | Uygulama oturumları ayrı imzalanıyor |

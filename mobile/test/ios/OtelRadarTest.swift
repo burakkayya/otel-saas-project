@@ -86,18 +86,6 @@ final class OtelRadarTest: XCTestCase {
         XCTAssertTrue(before.exists, "kenardan kaydırınca önceki ekran gelmeli")
     }
 
-    // DENEY-BASLA
-    func test2b_deney() {
-        for v in ["yalin", "gecissiz", "esnek", "temsilcisiz", "kendi", "geri"] {
-            app.launchArguments = ["-deney", v]
-            open(); tap(web.links["Sonuçlar"]); see("Geçmiş test"); tap(web.links["Ayarlar"]); see("Fiyat sınırlarınız"); sleep(2)
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.7)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.7)))
-            print("DENEY \(v):", web.links["Geçmiş test"].waitForExistence(timeout: 8)); shot("deney-" + v)
-        }
-        app.launchArguments = []
-    }
-    // DENEY-BITIR
-
     func test3_csv() {
         open()
         // CSV: telefonun paylaşım penceresi

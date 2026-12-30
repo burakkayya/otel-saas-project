@@ -22,7 +22,7 @@ from app.security import (
 from app.services import mail
 from app.services.onboarding import complete_registration, find_candidates, first_scan, search_source
 from app.services.regions import ALL_PROVINCES, SCAN_CITIES
-from app.web import audit, csrf_protect, current_user, redirect, render, sign_in
+from app.web import audit, csrf_protect, current_user, redirect, render, sign_in, sign_out
 
 router = APIRouter()
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -68,8 +68,8 @@ def login(request: Request, email: str = Form(...), password: str = Form(...), n
 
 
 @router.post("/cikis", dependencies=[Depends(csrf_protect)])
-def logout(request: Request):
-    request.session.clear()
+def logout(request: Request, db: Session = Depends(get_db)):
+    sign_out(request, db)
     return redirect("/giris", request, "Oturumunuz kapatıldı.", "info")
 
 

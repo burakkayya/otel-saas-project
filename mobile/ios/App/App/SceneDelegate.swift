@@ -7,28 +7,20 @@ class OtelRadarViewController: CAPBridgeViewController {
     private var loading: LoadingDelegate? // web görünümü temsilcisini zayıf tutar
 
     override func capacitorDidLoad() {
-        webView?.allowsBackForwardNavigationGestures = true
+        // Web görünümünün hazır kaydırması önceki ekranı gösterip geri kaçıyor (iOS 26); hareketi kendimiz algılıyoruz
+        let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(back(_:)))
+        edge.edges = .left
+        webView?.addGestureRecognizer(edge)
+        webView?.scrollView.panGestureRecognizer.require(toFail: edge)
         guard let original = webView?.navigationDelegate as? WebViewDelegationHandler else { return }
         loading = LoadingDelegate(original)
         webView?.navigationDelegate = loading
-        // DENEY-BASLA
-        guard let deney = UserDefaults.standard.string(forKey: "deney"), let web = webView else { return }
-        if deney == "gecissiz" {
-            web.configuration.userContentController.addUserScript(WKUserScript(source: "var s=document.createElement('style');s.textContent='@view-transition{navigation:none}';document.documentElement.append(s)", injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-        }
-        if deney == "esnek" { web.scrollView.bounces = true }
-        if deney == "temsilcisiz" { web.navigationDelegate = original }
-        if deney == "kendi" {
-            web.allowsBackForwardNavigationGestures = false
-            let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(back(_:))); edge.edges = .left
-            web.addGestureRecognizer(edge); web.scrollView.panGestureRecognizer.require(toFail: edge)
-        }
-        if deney == "geri" { DispatchQueue.main.asyncAfter(deadline: .now() + 22) { print("DENEY canGoBack", web.canGoBack); web.goBack() } }
-        // DENEY-BITIR
     }
-    // DENEY-BASLA
-    @objc func back(_ g: UIScreenEdgePanGestureRecognizer) { if g.state == .ended { webView?.goBack() } }
-    // DENEY-BITIR
+
+    @objc private func back(_ gesture: UIScreenEdgePanGestureRecognizer) {
+        guard gesture.state == .ended, let web = webView, web.canGoBack else { return }
+        if gesture.translation(in: web).x > web.bounds.width / 4 || gesture.velocity(in: web).x > 500 { web.goBack() }
+    }
 }
 
 /// Capacitor çevrimdışı ekranını iptal edilen yüklemelerde de açar, sunucunun 502-504 yanıtında ise hiç açmaz.
