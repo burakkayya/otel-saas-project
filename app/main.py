@@ -10,31 +10,14 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.config import settings
 from app.db import SessionLocal, init_db
-from app.routers import admin, api, auth, hotel, public, report
+from app.routers import admin, api, app_api, auth, hotel, public, report
 from app.services import turkey_map
-from app.web import CsrfError, Forbidden, LoginRequired, in_app, render
-
-# Uygulamada tanıtım, fiyat ve kayıt ekranı yok: mağazalar uygulama dışı satın almaya yönlendirmeyi kabul etmiyor
-APP_HOME = {"/", "/fiyatlar", "/kayit", "/rapor"}
-
-
-class ClientSession:
-    """Tarayıcıda 12 saat, telefon uygulamasında 30 gün süren oturum."""
-
-    def __init__(self, app, **kw):
-        self.web = SessionMiddleware(app, max_age=settings.session_max_age, **kw)
-        # ayrı imza: tarayıcı çerezi, uygulama gibi görünerek 12 saatten uzun kullanılamaz
-        self.phone = SessionMiddleware(app, max_age=settings.app_session_max_age, **{**kw, "secret_key": kw["secret_key"] + ":app"})
-
-    async def __call__(self, scope, receive, send):
-        phone = scope["type"] == "http" and in_app(Headers(scope=scope))
-        await (self.phone if phone else self.web)(scope, receive, send)
+from app.web import CsrfError, Forbidden, LoginRequired, render
 
 
 def _viewer(request: Request):
@@ -87,14 +70,12 @@ def create_app() -> FastAPI:
     app = FastAPI(title=f"{settings.app_name} API", version="1.0.0", lifespan=lifespan,
                   docs_url="/api/docs", redoc_url=None, openapi_url="/api/openapi.json")
     app.add_middleware(
-        ClientSession, secret_key=settings.secret_key, session_cookie="or_session",
+        SessionMiddleware, secret_key=settings.secret_key, session_cookie="or_session", max_age=settings.session_max_age,
         same_site="lax", https_only=settings.secure_cookies,
     )
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
-        if request.method == "GET" and request.url.path in APP_HOME and in_app(request.headers):
-            return RedirectResponse("/giris", status_code=303)
         response = await call_next(request)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
@@ -110,6 +91,7 @@ def create_app() -> FastAPI:
     app.include_router(hotel.router)
     app.include_router(admin.router)
     app.include_router(api.router)
+    app.mount("/api/app/v1", app_api.api)  # telefon uygulaması
 
     @app.exception_handler(LoginRequired)
     async def _login_required(request: Request, exc: LoginRequired):

@@ -7,19 +7,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.db import get_db
 from app.models import Plan, User
+from app.services import legal as texts
 from app.services import samples, turkey_map
 from app.web import current_user, render
 
 router = APIRouter()
-
-
-LEGAL = {
-    "gizlilik": "Gizlilik Politikası",
-    "kvkk": "KVKK Aydınlatma Metni",
-    "kullanim-kosullari": "Kullanım Koşulları",
-}
 
 
 def map_response(svg_gz: bytes, private: bool = False) -> Response:
@@ -56,13 +51,13 @@ def pricing(request: Request, db: Session = Depends(get_db), user: User | None =
 
 @router.get("/yasal/{slug}")
 def legal(slug: str, request: Request, user: User | None = Depends(current_user)):
-    if slug not in LEGAL:
+    if slug not in texts.TITLES:
         raise HTTPException(404)
-    return render(request, "public/legal.html", slug=slug, title=LEGAL[slug], user=user, legal_pages=LEGAL)
+    return render(request, "public/legal.html", title=texts.TITLES[slug], user=user, parts=texts.parts(slug, settings.app_name), draft=texts.DRAFT_NOTE if texts.DRAFT else None,
+                  others=[(k, v) for k, v in texts.TITLES.items() if k != slug])
 
 
 @router.get("/health")
-def health(response: Response, db: Session = Depends(get_db)):
+def health(db: Session = Depends(get_db)):
     db.execute(text("SELECT 1"))
-    response.headers["Access-Control-Allow-Origin"] = "*"  # uygulamanın çevrimdışı ekranı buradan sorar
     return {"status": "ok"}

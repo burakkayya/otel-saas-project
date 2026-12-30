@@ -1,7 +1,0 @@
-node_modules/
-www/
-test/cikti/
-build/
-build-cihaz/
-test/ios/*.xcodeproj
-test/ios/Info.plist

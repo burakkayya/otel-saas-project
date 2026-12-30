@@ -45,7 +45,7 @@ class Settings:
     data_provider: str = field(default_factory=lambda: os.getenv("DATA_PROVIDER", "demo"))
     password_iterations: int = field(default_factory=lambda: int(os.getenv("PASSWORD_ITERATIONS", "200000")))
     session_max_age: int = 60 * 60 * 12
-    app_session_max_age: int = 60 * 60 * 24 * 30  # telefon uygulaması: 30 gün açılmazsa yeniden giriş istenir
+    app_session_max_age: int = 60 * 60 * 24 * 30  # telefon uygulaması 30 gün açılmazsa yeniden giriş ister
     scheduler_enabled: bool = field(default_factory=lambda: _bool("SCHEDULER_ENABLED", False))
     secure_cookies: bool = field(default_factory=lambda: _bool("SECURE_COOKIES", False))
 

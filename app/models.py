@@ -485,8 +485,20 @@ class ComplianceItem(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
+class AppSession(Base):
+    """Telefon uygulamasında açık oturum. Anahtarın kendisi yalnız telefondadır; burada özeti durur."""
+
+    __tablename__ = "app_sessions"
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    stamp: Mapped[str] = mapped_column(Text, nullable=False)  # parola değişince oturum düşer
+    used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)
+
+
 class EndedSession(Base):
-    """Çıkış yapılan oturumlar. Telefon silinen çerezi diske geç yazarsa eski çerez yeniden gelebilir."""
+    """Çıkış yapılan site oturumları: çerezin eski bir kopyası yeniden gelirse kabul edilmez."""
 
     __tablename__ = "ended_sessions"
 

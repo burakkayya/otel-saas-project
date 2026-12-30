@@ -26,9 +26,9 @@ def clean(db, demo_hotel):
 
 # ------------------------------------------------------------------ ortalama doluluk
 def test_hotel_without_a_calendar_tells_its_average_once(hotel_browser, db, demo_hotel, clean, monkeypatch):
-    from app.routers import hotel as router
+    from app.services import panel
 
-    monkeypatch.setattr(router, "occupancy_days", lambda *a: {TODAY: {"own": None, "comp": None}})
+    monkeypatch.setattr(panel, "occupancy_days", lambda *a: {TODAY: {"own": None, "comp": None}})
     title = "Son 30 gecede ortalama kaç odanız doluydu?"
     assert title in hotel_browser.get("/panel").text
     assert own_sales.average_full(db, demo_hotel, TODAY) is None
