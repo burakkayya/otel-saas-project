@@ -806,3 +806,36 @@ Test ve incelemede yakalanıp düzeltilen kusurlar:
 | Oturum kapanmışken CSV'ye dokununca giriş sayfası dosya olarak paylaşılıyordu | Giriş ekranı açılıyor |
 
 Son beşi birleştirmeden önceki kod incelemesinde bulundu. App Store için gereken gizlilik bildirimi (`PrivacyInfo.xcprivacy`) eklendi; toplanan veri olarak ad ve e-posta yazıldı.
+
+## 36. iCal'e göre üç yol: normal fiyat tabanı ve oda tipi takvimi (31 Aralık 2026, motor v6-normal)
+
+| Otel | Kural |
+|---|---|
+| iCal paylaşmıyor | Otelci oda tipine göre **normal fiyat** girer. Öneri bunun altına inmez; yalnız rakipler o geceye özgü pahalanır ya da dolarsa zam istenir, sonra normal fiyata dönülür (`normal_price`). Odalarının ortalama yarısından azı dolu yazıldıysa zam istenmez. |
+| Takvimi var, satışı sayılamıyor (oda tipi bağlantısı ya da henüz öğrenilmedi) | Taban yok. İndirim iki kanıt ister: benzer geceler dolmuyor ve pazar ucuzladı ya da otel puanı benzeyenlerden pahalı. Sık dolan tipe zam (`calendar_price`). |
+| Oda oda bağlı | Kendi satışından öğrenen motor, değişmedi. |
+
+7 gündür okunamayan takvim sayılmaz. Odaların yarısından azını gösteren takvimle indirim önerilmez.
+
+**Oda tipi bağlantısı.** Kurulum ayarlarında tip seç, tek bağlantı yapıştır, oda sayısını yaz. Takvim yalnız "tip doldu ya da kapalı" der; satılan oda sayısı okunmaz. Kaynaklar (Booking.com sayfası 403 verdi, arama özetinden):
+[Booking.com](https://partner.booking.com/en-us/help/rates-availability/extranet-calendar/syncing-your-bookingcom-calendar-third-party-calendars) (tip başına tek oda, kanal yöneticisiyle yok),
+[AirHost](https://support.airhost.co/en/articles/9398580-channel-manager-how-to-use-icalendar-ical) (tip başına "dolu / boş"),
+[HotelRunner/Wix](https://support.wix.com/en/article/wix-hotels-by-hotelrunner-connecting-hotelrunner-ical-to-your-site),
+[Sirvoy](https://help.sirvoy.com/connecting-to-ical-channels-vrbo-flipkey-etc), [Airbnb](https://www.airbnb.com/help/article/99). Elektra için kamuya açık bilgi bulunamadı.
+
+**Ölçüm (benzetim, hiç kullanılmamış tohum 6000-6007, 192 otel, 84 gün).** "Kaybeden": %1'den çok. "Önce": takvimsiz eski motor.
+
+| Grup | Kâr artışı | Kaybeden | En kötü | Doluluk |
+|---|---|---|---|---|
+| Önce (iCal yok ve oda tipi) | %5,7 | 13 | −%13,6 | +2,6 |
+| iCal yok, normal fiyat yazdı | −%0,1 | 9 | −%4,4 | −0,2 |
+| iCal yok, yazmadı | %0,0 | 0 | −%0,8 | 0,0 |
+| Oda tipi iCal'i | %6,3 | 4 | −%4,0 | +3,0 |
+| Oda oda iCal (önce = sonra) | %17,3 | 4 | −%9,9 | +10,0 |
+
+- **Takvimsiz otel artık kazanmıyor.** Tabanın bedeli budur: kâr %5,7'den sıfıra indi, kaybeden azaldı. Kazanç için iCal gerekir.
+- Yazılan normal fiyatla kalan 9 kayıbın hepsi "sezon sonu": yoğun dönemde yazılan normal fiyat kışta yüksek kalıyor ve altına inilmiyor. Otelci normal fiyatı sakin döneme göre güncellemeli.
+- "Zarar yok" denemez; bunlar benzetim sonuçlarıdır. Oda oda takvimde kalan kayıplar için ayar tohumlarında denenen ihtiyat ayarları (CARE, PROBE, benzer otellere göre sınır) net iyileşme vermedi, motor değiştirilmedi.
+- Yeni bağlanan oda oda takvimi (ilk haftalar) bu tabloda ölçülmedi.
+- Tarayıcı (E2E) testleri bu geliştirme makinesinde çalıştırılamadı (test imajında tarayıcı yok).
+
