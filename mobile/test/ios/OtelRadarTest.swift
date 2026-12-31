@@ -58,6 +58,10 @@ final class OtelRadarTest: XCTestCase {
         URLSession.shared.dataTask(with: URL(string: "http://localhost:8021/" + path)!) { _, _, _ in done.fulfill() }.resume()
         wait(for: [done], timeout: 90)
     }
+    /// Aşağı çekip yeniler: swipeDown kısa kalır, yenileme başlamaz.
+    func pull() {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+    }
     /// iOS parola kaydetmeyi sorabilir; test hesabı kaydedilmez.
     func dismissPasswordOffer() {
         for host in [phone, app] {
@@ -137,10 +141,10 @@ final class OtelRadarTest: XCTestCase {
 
     func test6_baglanti() {
         open(); tab("Pazar"); see(id("pazar"), "pazar"); sleep(1)
-        server("dur"); app.swipeDown(velocity: .fast); see("Gösterilen veri"); shot("20-cevrimdisi")
+        server("dur"); pull(); see("Gösterilen veri"); shot("20-cevrimdisi")
         tab("Sonuçlar"); tap(button("Geçmiş test"), "Geçmiş test"); see("Veri alınamadı"); shot("21-veri-yok")
         server("basla"); button("Yeniden dene").tap(); see("gün önceden", 60); shot("22-geri-geldi")
-        server("bozuk"); tab("Bugün"); see(id("bugun"), "bugün"); app.swipeDown(velocity: .fast); see("Gösterilen veri"); server("basla")
+        server("bozuk"); tab("Bugün"); see(id("bugun"), "bugün"); pull(); see("Gösterilen veri"); server("basla")
     }
 
     func test7_koyu_yatay_ve_cikis() {
