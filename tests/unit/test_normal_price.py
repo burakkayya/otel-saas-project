@@ -1,20 +1,20 @@
-"""Takvimsiz otelin kuralı: normal fiyatın altına inilmez, yalnız pazar o gece sıkışınca zam istenir."""
+"""iCal paylaşmayan otelin kuralı: normal fiyatın altına inilmez, yalnız pazar o gece sıkışınca zam istenir."""
 import random
 
 import pytest
 
 from app.services import normal_price as np
 from app.services.facade import price_sum
-from app.services.normal_price import Market, Night, Rule, fills, night, squeeze, unraised
+from app.services.normal_price import Market, Night, Rule, night, squeeze, unraised
 from app.services.pricing import PricingInputs, compute
 
 RAISED = Night(100, 0.4).note()
 
 
-def ask(own=100.0, move=0.0, typed=None, last=None, full=False, often=(0, 0), level=100.0, **more):
+def ask(own=100.0, move=0.0, typed=None, last=None, average=None, level=100.0, **more):
     known = dict(comp_prices=[90, 100, 110, 120, 130], market_price=level * (1 + move), market_raw=level * (1 + move), market_low=level * (1 + move),
                  market_high=level * (1 + move), own_level=level) if level else dict(comp_prices=[90, 100, 110, 120, 130])
-    return compute(PricingInputs(**{**known, **dict(own_price=own, comp_known=8, lead_days=14, normal=Rule(typed, last, full, often)), **more}))
+    return compute(PricingInputs(**{**known, **dict(own_price=own, comp_known=8, lead_days=14, normal=Rule(typed, last, average)), **more}))
 
 
 # ------------------------------------------------------------------ zam payı
@@ -34,10 +34,6 @@ def test_two_rivals_are_not_a_market():
 
 def test_sold_out_rivals_count_as_a_squeeze():
     assert squeeze(Market(move=0.1, extra=3, known=8)) == 0.1 and squeeze(Market(move=0.1, extra=1, known=8)) == 0
-
-
-def test_one_full_weekend_is_not_often_full():
-    assert fills(0, 0) == fills(1, 5) == 0 and 0 < fills(6, 10) < fills(10, 10) <= np.FILL_MOST
 
 
 # ------------------------------------------------------------------ zamsız fiyatın hatırlanması
@@ -98,20 +94,18 @@ def test_unusual_single_nights_are_only_pointed_out():
     assert ask(own=140).rationale["scenario"] == "above_usual" and ask(own=140).price == 140
 
 
-def test_full_room_type_is_left_alone():
-    r = ask(own=140, last=RAISED, full=True)
-    assert r.price == 140 and r.rationale["action"] == "hold" and r.rationale["scenario"] == "type_full"
-
-
 def test_nearly_full_hotel_is_not_told_to_go_back():
     r = ask(own=140, last=RAISED, own_occ=0.95)
     assert r.price == 140 and r.rationale["scenario"] == "hold_full"
 
 
-def test_room_type_that_fills_often_asks_for_a_little_more():
-    r = ask(often=(9, 10))
-    assert 100 < r.price <= 100 * (1 + np.FILL_MOST) + 1 and r.rationale["scenario"] == "often_full"
-    assert "10 hafta içi gecesinin 9 tanesinde doldu" in r.rationale["headline"]
+def test_half_empty_hotel_is_not_asked_for_a_raise():
+    """Otelci odalarının yarısından azının dolu olduğunu yazdı: pazar sıkışıkken önce boş odası dolsun."""
+    r = ask(move=0.5, typed=100, average=0.3)
+    assert r.price == 100 and r.rationale["action"] == "hold" and r.rationale["scenario"] == "half_empty" and "ortalama %30'i dolu" in r.rationale["headline"]
+    assert ask(move=0.5, typed=100, average=0.6).price == 150 == ask(move=0.5, typed=100).price
+    back = ask(own=150, move=0.5, typed=100, average=0.3, last=Night(100, 0.5, 100).note())
+    assert back.price == 100 and back.rationale["headline"].endswith("normal fiyatınıza dönün")
 
 
 def test_normal_price_wins_over_the_upper_limit():
@@ -141,7 +135,7 @@ def test_no_input_at_all_puts_the_suggestion_under_the_normal_price():
             own_occ=rng.choice([None, 0, 0.5, 0.9, 1]), comp_occ=rng.choice([None, 0.1, 0.95]), special_night=rng.random() < 0.2, demand_score=rng.uniform(0, 100),
             season_coef=rng.uniform(0.4, 1.8), compression=rng.uniform(0, 1), strategy=rng.choice(["conservative", "balanced", "aggressive"]),
             min_price=rng.choice([None, typed * rng.uniform(0.2, 1.5)]), max_price=rng.choice([None, typed * rng.uniform(0.3, 2)]), room_premium=rng.uniform(1, 2),
-            upper_room=rng.choice([None, None, "Suit"]), control=rng.random() < 0.1, normal=Rule(typed, last, rng.random() < 0.2, rng.choice([(0, 0), (9, 10)])))
+            upper_room=rng.choice([None, None, "Suit"]), control=rng.random() < 0.1, normal=Rule(typed, last, rng.choice([None, 0, 0.3, 0.8])))
         r = compute(inp)
         q = r.rationale
         assert r.price >= typed, (i, inp, r.price)

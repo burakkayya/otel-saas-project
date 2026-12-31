@@ -25,6 +25,7 @@ MIN_COVERAGE = 0.5  # takvimler otelin odalarının en az yarısını temsil etm
 MIN_ROOMS = 4       # bundan az odada satış sayısı tesadüften ayrılmaz
 KEEP_DAYS = 400     # geçmiş geceler bu kadar saklanır: kanallar geçen geceyi takvimden siler, satış geçmişi bizde kalır
 FINE_UNITS = 2      # satış sayısı yalnız bir-iki odalık takvimlerden okunur; on odalık takvim ancak hepsi dolunca kapanır
+STALE_DAYS = 7      # bu kadar gündür okunamayan takvim sayılmaz: donmuş takvim "oda satılmıyor" gibi görünür
 SHUT_RUN, SHUT_RUN_UNKNOWN = 21, 45  # aynı gün topluca kapanan bu kadar gece satış değil, odanın satıştan çekilmesidir
 
 
@@ -182,26 +183,44 @@ def _shut(busy: dict[date, date | None]) -> set[date]:
 
 @dataclass
 class TypeCalendar:
-    """Oda tipinin tek bağlantısından okunan: hangi geceler bütün odalar dolu ya da satışa kapalı. Satış sayısı değildir."""
+    """Takvimden okunan: hangi geceler oda tipinin (ya da bağlı bütün odaların) hepsi dolu ya da satışa kapalı. Satış sayısı değildir."""
     closed: set[date]     # o gece bu tipten oda satılamaz
     sold: set[date]       # bunlardan uzun kapanış (bakım, sezon sonu) olmayanlar
     since: date           # izlenmeye başlandığı gün
 
-    def often(self, night: date, today: date, back: int) -> tuple[int, int]:
-        """(dolan, bilinen) gece: son `back` gecede ve takvimde görülen yakın gecelerde, aynı gün türünden (hafta içi / hafta sonu)."""
-        weekend = night.weekday() in (4, 5)
-        past = [d for k in range(1, back + 1) if (d := today - timedelta(days=k)) >= self.since and (d.weekday() in (4, 5)) == weekend and (d in self.sold or d not in self.closed)]
+    def filled(self, today: date, back: int, like: date | None = None) -> tuple[int, int]:
+        """(dolan, izlenen) gece: son `back` gecede; like verilirse yalnız onun gün türünden (hafta içi / hafta sonu)."""
+        past = [d for k in range(1, back + 1) if (d := today - timedelta(days=k)) >= self.since and (d in self.sold or d not in self.closed)
+                and (like is None or (d.weekday() in (4, 5)) == (like.weekday() in (4, 5)))]
         return sum(d in self.sold for d in past), len(past)
 
 
-def type_calendars(db: Session, hotel: Hotel) -> dict[int, TypeCalendar]:
+def fresh(f: IcalFeed, today: date) -> bool:
+    return bool(f.synced_at and (today - f.synced_at.date()).days <= STALE_DAYS)
+
+
+def type_calendars(db: Session, hotel: Hotel, today: date) -> dict[int, TypeCalendar]:
     """Oda tipi → tek bağlantıyla izlenen takvimi. Aynı tip birkaç kanaldan bağlandıysa gece ancak hepsinde kapalıysa kapalıdır."""
     found: dict[int, list[TypeCalendar]] = {}
     for f in feeds_for(db, hotel.id):
-        if f.room and f.room.whole and f.synced_at:
-            busy = {date.fromisoformat(k): date.fromisoformat(v) if v else None for k, v in (f.busy or {}).items()}
-            found.setdefault(f.room.room_type_id, []).append(TypeCalendar(set(busy), set(busy) - _shut(busy), f.created_at.date()))
-    return {rid: TypeCalendar(set.intersection(*(c.closed for c in v)), set.intersection(*(c.sold for c in v)), max(c.since for c in v)) for rid, v in found.items()}
+        if f.room and f.room.whole and fresh(f, today):
+            found.setdefault(f.room.room_type_id, []).append(_nights(f))
+    return {rid: _together(v) for rid, v in found.items()}
+
+
+def hotel_calendar(db: Session, hotel: Hotel, today: date) -> TypeCalendar | None:
+    """Bağlı bütün takvimler birlikte: gece ancak hepsinde kapalıysa kapalıdır. Hiç takvim okunmadıysa None: otel iCal paylaşmıyor."""
+    every = [_nights(f) for f in feeds_for(db, hotel.id) if fresh(f, today)]
+    return _together(every) if every else None
+
+
+def _nights(f: IcalFeed) -> TypeCalendar:
+    busy = {date.fromisoformat(k): date.fromisoformat(v) if v else None for k, v in (f.busy or {}).items()}
+    return TypeCalendar(set(busy), set(busy) - _shut(busy), f.created_at.date())
+
+
+def _together(cals: list[TypeCalendar]) -> TypeCalendar:
+    return TypeCalendar(set.intersection(*(c.closed for c in cals)), set.intersection(*(c.sold for c in cals)), max(c.since for c in cals))
 
 
 @dataclass
@@ -250,7 +269,7 @@ def sales_calendar(db: Session, hotel: Hotel, as_of: date) -> SalesCalendar | No
     lo, hi = as_of - timedelta(days=60), as_of + timedelta(days=60)
     feeds = []
     for f in feeds_for(db, hotel.id):
-        if f.synced_at and countable(f) and f.created_at.date() <= as_of:
+        if fresh(f, as_of) and countable(f) and f.created_at.date() <= as_of:
             busy = {date.fromisoformat(k): date.fromisoformat(v) if v else None for k, v in (f.busy or {}).items()}
             if not _shut({d: s for d, s in busy.items() if lo <= d <= hi}):
                 feeds.append((f, busy))

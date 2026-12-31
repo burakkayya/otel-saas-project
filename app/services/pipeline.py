@@ -26,7 +26,7 @@ from app.models import (
     utcnow,
 )
 from app.services import backtest as backtest_svc
-from app.services import billing, hotel_type, ical, offers, own_sales
+from app.services import billing, guest_scores, hotel_type, ical, offers, own_sales
 from app.services.compset import build_compset
 from app.services.demand import refresh_demand
 from app.services.market import compset_ids, latest_observations, subscriber_hotels
@@ -237,6 +237,7 @@ def job_daily(db: Session, today: date | None = None, tracker: UsageTracker | No
             upsert_hotel(db, info, providers)
     observed = datetime.combine(today, time(6, 0), tzinfo=timezone.utc)
     store_listing_prices(db, infos, observed, providers.rates.name)
+    guest_scores.store(db, infos, today)
     horizon = int(get_setting(db, "horizon_days", settings.horizon_days))
     stays = [today + timedelta(days=i) for i in range(horizon + 1)]
     # Yeni abonenin rakipleri taramadan ÖNCE belirlenir; yoksa ilk gün fiyatları çekilmez ve öneri çıkmaz.
@@ -365,7 +366,7 @@ def job_ical(db: Session, today: date | None = None, **_) -> tuple[int, str]:
     today = today or date.today()
     ahead = today + timedelta(days=PICKUP_DAYS)
     before = {h.id: ical.own_occupancy(db, h, today, ahead) for h in subscriber_hotels(db)}
-    shut = {h.id: ical.type_calendars(db, h) for h in subscriber_hotels(db)}
+    shut = {h.id: ical.type_calendars(db, h, today) for h in subscriber_hotels(db)}
     ok, failed = ical.sync_all(db)
     db.flush()
     for h in subscriber_hotels(db):
@@ -373,7 +374,7 @@ def job_ical(db: Session, today: date | None = None, **_) -> tuple[int, str]:
         if jumped:
             refresh_night(db, h, min(jumped), max(jumped), today, "Odalarınız hızla doluyor")
         # Oda tipinin tek bağlantısı: tip yeni kapandıysa ya da açıldıysa o gecelerin önerisi beklemeden yenilenir
-        turned = [d for rid, c in ical.type_calendars(db, h).items() if rid in shut[h.id] for d in c.closed ^ shut[h.id][rid].closed if today <= d <= ahead]
+        turned = [d for rid, c in ical.type_calendars(db, h, today).items() if rid in shut[h.id] for d in c.closed ^ shut[h.id][rid].closed if today <= d <= ahead]
         if turned:
             refresh_night(db, h, min(turned), max(turned), today, "Oda tipiniz doldu ya da yeniden açıldı")
     raised = sum(billing.check_rooms(db, h) for h in subscriber_hotels(db))

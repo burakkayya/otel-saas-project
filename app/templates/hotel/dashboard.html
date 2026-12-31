@@ -51,6 +51,12 @@
     <p>Pazar sakinken istediğiniz en düşük gecelik fiyat. Öneriler bunun altına inmez.</p></div></div>
   <div class="panel-body">{% set nereden, rows = "panel", ask_normal %}{% include "partials/normal_prices.html" %}</div>
 </section>
+{% elif ask_average %}
+<section class="panel" aria-labelledby="doluluk-title">
+  <div class="panel-head"><div><h2 id="doluluk-title">Son 30 gecede ortalama kaç odanız doluydu?</h2>
+    <p>Yaklaşık bir sayı yeter. Odalarınızın yarısı boşken zam önerilmez.</p></div></div>
+  <div class="panel-body">{% set nereden = "panel" %}{% include "partials/average_rooms.html" %}</div>
+</section>
 {% endif %}
 
 <section class="panel focus-panel" aria-labelledby="focus-title">

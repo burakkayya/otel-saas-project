@@ -5,17 +5,18 @@
 {% block head %}{{ super() }}{% if preparing %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
 {% block content_class %}narrow{% endblock %}
 {% block content %}
-{% set done_n = steps.values()|select|list|length %}
+{% set skip = 1 if ready.shares else 0 %}{# takvim bağlayana normal fiyat adımı gösterilmez (o adım tamam sayılır) #}
+{% set total = steps|length - skip %}{% set done_n = steps.values()|select|list|length - skip %}
 <div class="onboard-progress" role="group" aria-label="Kurulum ilerlemesi">
-  <div class="op-bar"><span style="width: {{ (done_n / steps|length * 100)|round|int }}%"></span></div>
-  <p><b>{{ done_n }} / {{ steps|length }}</b> adım tamam</p>
+  <div class="op-bar"><span style="width: {{ (done_n / total * 100)|round|int }}%"></span></div>
+  <p><b>{{ done_n }} / {{ total }}</b> adım tamam</p>
 </div>
 <div class="panel">
   <ol class="steps-list">
     <li class="done"><div><b>Otelinizi bulduk</b><div class="small ink-2">{{ hotel.district ~ ', ' if hotel.district }}{{ hotel.province }}{% if hotel.star_rating %}, {{ hotel.star_rating }} yıldız{% endif %}</div></div><a class="btn sm ghost" href="/panel/ayarlar">Düzelt</a></li>
     <li class="{{ 'done' if steps.competitors }}"><div><b>Rakip setinizi onaylayın</b><div class="small ink-2">{% if preparing %}Çevrenizdeki otellerin fiyatı toplanıyor, birkaç dakika sürebilir. Sayfa kendiliğinden yenilenir.{% else %}Size {{ comps|length }} rakip önerdik.{% endif %}</div></div><a class="btn sm" href="/panel/rakipler">{{ 'Gözden geçir' if steps.competitors else 'Onayla' }}</a></li>
-    <li class="{{ 'done' if steps.normal }}"><div><b>Normal fiyatınızı girin</b><div class="small ink-2">Pazar sakinken istediğiniz en düşük fiyat. Öneriler bunun altına inmez.</div></div><a class="btn sm" href="/panel/ayarlar#normal-fiyatlar">{{ 'Düzenle' if steps.normal else 'Gir' }}</a></li>
-    <li class="{{ 'done' if steps.calendars }}"><div><b>Oda takvimlerinizi bağlayın</b><div class="small ink-2">{% if ready.on %}Öneriler kendi satışınızdan da öğreniyor.{% elif steps.calendars %}Oda tipiniz dolduğunda öneriler bunu biliyor.{% else %}Oda tipi başına tek bağlantı yeter. Oda oda bağlarsanız öneriler kendi satışınızdan öğrenir.{% endif %}</div></div><a class="btn sm" href="/panel/ayarlar#takvimler">{{ 'Görüntüle' if steps.calendars else 'Bağla' }}</a></li>
+    {% if not ready.shares %}<li class="{{ 'done' if steps.normal }}"><div><b>Normal fiyatınızı girin</b><div class="small ink-2">Pazar sakinken istediğiniz en düşük fiyat. Öneriler bunun altına inmez.</div></div><a class="btn sm" href="/panel/ayarlar#normal-fiyatlar">{{ 'Düzenle' if steps.normal else 'Gir' }}</a></li>{% endif %}
+    <li class="{{ 'done' if steps.calendars }}"><div><b>Oda takvimlerinizi bağlayın</b><div class="small ink-2">{% if ready.on %}Öneriler kendi satışınızdan da öğreniyor.{% elif steps.calendars %}Öneriler dolan gecelerinize bakıyor.{% else %}Oda tipi başına tek bağlantı yeter. Oda oda bağlarsanız öneriler kendi satışınızdan öğrenir.{% endif %}</div></div><a class="btn sm" href="/panel/ayarlar#takvimler">{{ 'Görüntüle' if steps.calendars else 'Bağla' }}</a></li>
     <li class="{{ 'done' if steps.room_types }}"><div><b>Oda tiplerinizi kontrol edin</b><div class="small ink-2">{{ hotel.room_types|length }} oda tipi bulundu.</div></div><a class="btn sm" href="/panel/oda-tipleri">Kontrol et</a></li>
     <li class="{{ 'done' if steps.limits }}"><div><b>Fiyat sınırınızı girin</b><div class="small ink-2">İsteğe bağlı. Öneriler bu aralığın dışına çıkmaz.</div></div><a class="btn sm" href="/panel/ayarlar">Gir</a></li>
   </ol>

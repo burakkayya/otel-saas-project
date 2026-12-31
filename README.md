@@ -88,7 +88,9 @@ app/
     seasonality.py   aylık katsayı (gözlem + bölgesel ön bilgi)
     demand.py        talep skoru: 50 = normal; uçuş ve arama ilgisi temel, etkinlik ve tatil ek
     market_level.py  pazarın o gece otele söylediği fiyat (rakip rakip olağan fark)
-    normal_price.py  satışı sayılamayan otelin kuralı: normal fiyatın altına inme, yalnız pazar sıkışınca zam iste
+    normal_price.py  iCal paylaşmayan otelin kuralı: normal fiyatın altına inme, yalnız pazar sıkışınca zam iste
+    calendar_price.py takvimi olan ama satışı sayılamayan otelin kuralı: dolan geceler ve pazar kanıtıyla in ya da çık
+    guest_scores.py  Google puanı benzeyen otellere göre fiyat farkı
     ical.py          oda ve oda tipi takvimleri: hangi gece kaç oda satıldı, hangi tip doldu
     demand_model.py  otelin kendi satışından gecenin talebi, fiyat duyarlılığı ve en kazançlı fiyat (saf hesap)
     own_sales.py     takvim ve fiyat kayıtlarını demand_model ile impact'e bağlar; karşılaştırma geceleri
@@ -109,8 +111,11 @@ tests/               birim, entegrasyon, tarayıcı (E2E) testleri
 
 1. **Pazarın sözü.** Rakiplerin o geceki fiyatı, her rakibin otele göre olağan farkıyla düzeltilir; ortancası otelin
    o geceki pazar fiyatıdır.
-2. **Normal fiyat** (satışı sayılamayan otelde: takvim yok ya da yalnız oda tipi takvimi var). Öneri, otelcinin yazdığı normal
-   fiyatın altına inmez. Yalnız rakipler o geceye özgü pahalanır ya da dolarsa zam istenir; sıkışma geçince normal fiyata dönülür.
+2. **Normal fiyat** (yalnız iCal paylaşmayan otelde). Öneri, otelcinin yazdığı normal fiyatın altına inmez. Yalnız rakipler o
+   geceye özgü pahalanır ya da dolarsa zam istenir; sıkışma geçince normal fiyata dönülür. Otelci odalarının yarısının boş
+   olduğunu yazdıysa zam istenmez.
+   **Takvimin kanıtı** (oda tipi takvimi bağlı ya da satışı henüz öğrenilmemiş otelde). Normal fiyat tabanı yoktur. İndirim iki
+   kanıt ister: benzer geceler dolmuyor ve pazar ucuzladı ya da otel, puanı benzeyen otellerden pahalı.
 3. **Otelin kendi satışı** (oda takvimleri bağlıysa). Gecenin beklenen talebi, misafirin fiyata duyarlılığı ve kalan oda
    birlikte hesaplanır; oda gideri düşüldükten sonra en çok kazandıran fiyat seçilir. Duyarlılık her fiyat değişikliğinden
    öğrenilir: aynı gecenin rezervasyonu yeni fiyatla hızlandı mı, yavaşladı mı? **Deneme gecelerinde** öneri kurayla en çok %8

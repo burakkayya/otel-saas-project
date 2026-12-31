@@ -90,17 +90,18 @@ def dashboard(db: Session, hotel: Hotel) -> dict:
         "expected": data["expected_occ"][:30],
     }
     ready = own_sales.readiness(db, hotel)
-    return {"data": data, "rooms": rooms, "occ": occ, "ready": ready, "ask_normal": [] if ready["on"] else unasked(normal_prices(db, hotel))}
+    return {"data": data, "rooms": rooms, "occ": occ, "ready": ready, "ask_normal": [] if ready["shares"] else unasked(normal_prices(db, hotel)),
+            "ask_average": asks_average(hotel, ready, occ["tonight"])}
 
 
-def asks_average(*_) -> bool:
-    """Ortalama doluluk artık sorulmaz (normal fiyat kuralı kullanmıyor); yalnız uygulama çağırıyor, o bırakınca silinir."""
-    return False
+def asks_average(hotel: Hotel, ready: dict, tonight: dict) -> bool:
+    """iCal paylaşmayan otele ortalama doluluğu sorulsun mu? Yarısından azı doluysa zam önerilmez (normal_price)."""
+    return bool(not ready["shares"] and hotel.room_count and not ready["average_fresh"] and tonight.get("own") is None)
 
 
 # --------------------------------------------------------------------------- normal fiyat
 def normal_prices(db: Session, hotel: Hotel) -> list[dict]:
-    """Oda tipi başına normal fiyat: yazılan (price) ve yazılmadıysa önerilen başlangıç değeri (start)."""
+    """Oda tipi başına normal fiyat: yazılan (price) ve yazılmadıysa önerilen başlangıç değeri (start). Yalnız iCal paylaşmayan otelde taban olur."""
     today = date.today()
     found = rooms_with_ratio(db, hotel)
     ids = [r.id for r in found["rts"]]
@@ -142,8 +143,8 @@ def save_normal_prices(db: Session, hotel: Hotel, values: dict[int, str]) -> str
     for rid, price in out.items():
         normal_price.save(db, rid, price)
     regenerate(db, hotel)
-    if own_sales.readiness(db, hotel)["on"]:
-        return "Normal fiyatlarınız kaydedildi. Takvimleriniz oda oda bağlı olduğu için öneriler kendi satışınızdan hesaplanıyor."
+    if own_sales.readiness(db, hotel)["shares"]:
+        return "Kaydedildi. Takviminiz bağlı olduğu için bu fiyat şu an kullanılmıyor; öneriler takviminizden hesaplanıyor."
     today = date.today()
     seen = [(o.price_eur, out[rid]) for (rid, _), o in latest_observations(db, [r for r, p in out.items() if p], today, today + timedelta(days=normal_price.START_DAYS)).items() if o.price_eur]
     under = sum(own * normal_price.KEEP < price for own, price in seen)
@@ -165,8 +166,8 @@ def onboarding(db: Session, hotel: Hotel) -> dict:
         "competitors": any(c.feedback == "confirmed" or c.is_manual for c in comps),
         "room_types": any(rt.reviewed or rt.mapped_by == "manual" for rt in hotel.room_types),
         "limits": hs.min_price_eur is not None or hs.max_price_eur is not None,
-        "normal": bool(normal_price.typed_prices(db, [r.id for r in hotel.room_types])),
-        "calendars": ready["on"] or any(f.room and f.room.whole for f in ical.feeds_for(db, hotel.id)),
+        "normal": ready["shares"] or bool(normal_price.typed_prices(db, [r.id for r in hotel.room_types])),  # takvimini bağlayana normal fiyat gerekmez
+        "calendars": ready["shares"],
     }
     return {"comps": comps, "steps": steps, "ready": ready, "preparing": bool(preparing)}
 
@@ -180,8 +181,13 @@ def regenerate(db: Session, hotel: Hotel) -> int:
 
 
 def set_average_rooms(db: Session, hotel: Hotel, rooms: str) -> int:
-    """Artık sorulmuyor ve kullanılmıyor; eski uygulama sürümü hata almasın diye duruyor (asks_average ile birlikte silinir)."""
-    return int(rooms) if rooms.strip().isdigit() else 0
+    """iCal paylaşmayan otelin son 30 gecedeki ortalama dolu oda sayısı."""
+    total = hotel.room_count or 0
+    if not rooms.strip().isdigit() or int(rooms) > total:
+        raise Refused(f"Dolu oda sayısını 0 ile {total} arasında bir rakamla yazın.")
+    own_sales.set_average_full(db, hotel.id, int(rooms), date.today())
+    regenerate(db, hotel)
+    return int(rooms)
 
 
 def suggestion(db: Session, hotel: Hotel, s: PriceSuggestion) -> dict:
@@ -214,9 +220,9 @@ def suggestion(db: Session, hotel: Hotel, s: PriceSuggestion) -> dict:
 def waterfall_steps(s: PriceSuggestion) -> list[dict]:
     """Rakip medyanından önerilen fiyata adım adım geçiş (şelale grafiği)."""
     r = s.rationale or {}
-    if r.get("normal"):
+    if facade.by_rule(r):
         steps, cur = [], 0
-        for i, (label, v) in enumerate(facade.normal_steps(r, float(s.suggested_price))):
+        for i, (label, v) in enumerate(facade.rule_steps(r, float(s.suggested_price))):
             steps.append({"label": label, "start": cur, "end": cur + v, "kind": "delta" if i else "base"})
             cur += v
         return _drawn([*steps, {"label": "Önerilen fiyat", "start": 0, "end": float(s.suggested_price), "kind": "total"}])

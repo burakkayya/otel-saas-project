@@ -119,10 +119,26 @@ def _normal_drivers(r: dict) -> list[dict]:
     mm = r.get("market_move_pct")
     if mm is not None:
         out.append({"dir": "up" if mm >= 3 else "flat", "text": f"Rakipler bu gece alışılmış fiyatlarının %{mm:.0f} üzerinde" if mm >= 3 else "Rakipler bu geceye özgü zam yapmadı"})
-    if n["often"][1]:
-        out.append({"dir": "up" if n["often_pct"] else "flat", "text": f"Bu oda tipi benzer {n['often'][1]} gecenin {n['often'][0]} tanesinde doldu"})
     if r.get("comp_occ") is not None:
         out.append({"dir": "flat", "text": f"Rakiplerin tahmini doluluğu %{float(r['comp_occ']) * 100:.0f}"})
+    return out
+
+
+def _calendar_drivers(r: dict) -> list[dict]:
+    """Takvimin kanıtıyla verilen önerinin etkenleri. Kaç oda satıldığı söylenmez: bu takvim yalnız "doldu" der."""
+    n, out = r["calendar"], []
+    (full, seen), moved = n["alike"], n["moved_pct"]
+    if seen:
+        out.append({"dir": "up" if full >= 0.3 * seen else "flat" if full else "down",
+                    "text": f"{'Bu oda tipi' if n['by_type'] else 'Bağlı odalarınızın hepsi'} benzer {seen} gecenin {full} tanesinde doldu"})
+    mm = r.get("market_move_pct")
+    if mm is not None:
+        out.append({"dir": "up" if mm >= 3 else "down" if mm <= -3 else "flat",
+                    "text": f"Rakipler bu gece alışılmış fiyatlarının %{abs(mm):.0f} {'üzerinde' if mm > 0 else 'altında'}" if abs(mm) >= 3 else "Rakipler bu geceye özgü fiyat değiştirmedi"})
+    if abs(moved) >= 4:
+        out.append({"dir": "up" if moved > 0 else "down", "text": f"Rakipler son haftalarda size göre %{abs(moved)} {'pahalandı' if moved > 0 else 'ucuzladı'}"})
+    if n["gap_pct"] is not None and abs(n["gap_pct"]) >= 10:
+        out.append({"dir": "down" if n["gap_pct"] > 0 else "up", "text": f"Puanı size benzeyen otellerden yaklaşık %{abs(n['gap_pct'])} {'pahalısınız' if n['gap_pct'] > 0 else 'ucuzsunuz'}"})
     return out
 
 
@@ -135,6 +151,8 @@ def rationale_drivers(r: dict | None, limit: int = 3, brief: bool = False) -> li
         return []
     if r.get("normal"):
         return _normal_drivers(r)[:limit]
+    if r.get("calendar"):
+        return _calendar_drivers(r)[:limit]
     adj = r.get("adjustments_pct") or {}
     out: list[tuple[float, dict]] = []
     pi = r.get("position_index")

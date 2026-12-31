@@ -190,7 +190,8 @@ class DataForSeoClient(_DataForSeo):
             except (TypeError, ValueError):
                 stars = None
             items.append({"id": gid, "title": title, "lat": loc.get("latitude"), "lng": loc.get("longitude"), "stars": stars,
-                          "price": (it.get("prices") or {}).get("price") or None, "night": night.isoformat()})
+                          "price": (it.get("prices") or {}).get("price") or None, "night": night.isoformat(),
+                          "rating": (it.get("reviews") or {}).get("value") or None, "votes": (it.get("reviews") or {}).get("votes_count") or None})
         return items
 
     @staticmethod
@@ -198,7 +199,7 @@ class DataForSeoClient(_DataForSeo):
         return HotelInfo(
             source_id=f"{ID_PREFIX}{it['id']}", name=it["title"], province=province, district=city,
             lat=it["lat"], lng=it["lng"], star_rating=it["stars"], hint_price=it["price"] if fresh else None,
-            hint_date=date.fromisoformat(it["night"]) if fresh and it["price"] else None)
+            hint_date=date.fromisoformat(it["night"]) if fresh and it["price"] else None, guest_rating=it.get("rating"), votes=it.get("votes"))
 
     @staticmethod
     def _near(province: str, items: list[dict]) -> list[dict]:

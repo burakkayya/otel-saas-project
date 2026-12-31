@@ -51,7 +51,7 @@ def test_welcome_steps_follow_real_actions(hotel_browser, db, demo_hotel):
     db.commit()
     html = hotel_browser.get("/panel/hos-geldiniz").text
     before = html.count('class="done"')
-    assert f"{before} / 5" in html
+    assert f"{before} / 6" in html  # takvimsiz otelde normal fiyat adımı da var
     assert re.search(r'<li class="">\s*<div><b>Rakip setinizi onaylayın', html), "rakip adımı onay olmadan tamam sayılmamalı"
     comp = db.query(CompetitorSet).filter(CompetitorSet.hotel_id == demo_hotel.id).first()
     hotel_browser.post(f"/panel/rakipler/{comp.competitor_hotel_id}/geri-bildirim", {"verdict": "confirmed"})

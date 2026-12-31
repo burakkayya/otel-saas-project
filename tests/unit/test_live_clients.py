@@ -173,13 +173,13 @@ def test_hotel_sold_out_tonight_is_recorded_as_sold_out_not_as_unknown():
     assert tonight["C"] == []  # iki hafta sonra açılan otel dolu değil kapalıdır
 
 
-def test_night_prices_and_the_listing_come_from_one_request(tmp_path):
+def test_night_prices_and_guest_rating_come_from_one_listing(tmp_path):
     asked = []
 
     def handler(req):
         asked.append(json.loads(req.content)[0])
         here = {"latitude": 37.03, "longitude": 27.43}
-        items = [{"hotel_identifier": "A", "title": "A", "location": here, "prices": {"price": 70}},
+        items = [{"hotel_identifier": "A", "title": "A", "location": here, "prices": {"price": 70}, "reviews": {"value": 4.4, "votes_count": 210}},
                  {"hotel_identifier": "B", "title": "B", "location": here}]
         return httpx.Response(200, json={"status_code": 20000, "tasks": [{"status_code": 20000, "result": [{"items": items}]}]})
 
@@ -187,7 +187,7 @@ def test_night_prices_and_the_listing_come_from_one_request(tmp_path):
     assert c.night_prices("Muğla", "Bodrum", date(2026, 12, 5)) == {"google-A": 70, "google-B": None}
     assert len(asked) == 1 and asked[0]["check_in"] == "2026-12-05"
     a, b = c.list_city("Muğla", "Bodrum")
-    assert (a.hint_price, b.hint_price) == (70, None)
+    assert (a.guest_rating, a.votes, b.guest_rating) == (4.4, 210, None)
 
 
 def test_trends_momentum_is_cached_weekly(tmp_path):

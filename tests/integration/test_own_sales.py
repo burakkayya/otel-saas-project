@@ -90,6 +90,7 @@ class Bench:
         self._calendars(view)
         for f in self.feeds:
             assert ical.sync_feed(f, today=view.today)
+            f.synced_at = _at(view.today)  # sanal gün: gerçek saat kalırsa takvim bayat sayılır
         if (view.today - CONNECTED).days % 5 == 0 or view.today == S.DAY0 - timedelta(days=1):
             self.scan(view)
 
@@ -231,6 +232,7 @@ def test_cancelled_night_leaves_a_trace(monkeypatch):
         for i, f in enumerate(bench.feeds):
             bench.texts[f.url] = f"BEGIN:VCALENDAR\r\n{event if i < busy else ''}END:VCALENDAR\r\n"
             assert ical.sync_feed(f, today=start + timedelta(days=day))
+            f.synced_at = _at(start + timedelta(days=day))  # sanal gün: gerçek saat kalırsa takvim bayat sayılır
         bench.db.flush()
     row = bench.db.execute(select(IcalRelease)).scalars().one()
     assert (row.night, row.closed_on, row.opened_on) == (night, start + timedelta(days=5), start + timedelta(days=12))

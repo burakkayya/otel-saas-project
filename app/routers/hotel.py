@@ -99,6 +99,18 @@ def suggestion_detail(suggestion_id: int, request: Request, hc: HotelContext = D
     return render(request, "hotel/suggestion_detail.html", **ctx(request, hc, db, "suggestions", status_labels=STATUS_LABELS, **panel.suggestion(db, hc.hotel, s)))
 
 
+@router.post("/doluluk", dependencies=[Depends(csrf_protect)])
+def average_rooms(request: Request, rooms: str = Form(""), nereden: str = Form(""), hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
+    back = "/panel/ayarlar#doluluk" if nereden == "ayarlar" else "/panel"
+    try:
+        n = panel.set_average_rooms(db, hc.hotel, rooms)
+    except panel.Refused as exc:
+        return redirect(back, request, str(exc), exc.level)
+    audit(db, request, hc.user, "average_rooms", "hotel", hc.hotel.id, {"rooms": n})
+    db.commit()
+    return redirect(back, request, "Kaydedildi. Öneriler doluluğunuza göre yenilendi.")
+
+
 @router.post("/oneriler/yenile", dependencies=[Depends(csrf_protect)])
 def regenerate(request: Request, hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
     n = panel.regenerate(db, hc.hotel)

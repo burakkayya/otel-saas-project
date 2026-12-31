@@ -36,7 +36,7 @@ def test_many_calendars_are_pasted_at_once(hotel_browser, db, monkeypatch):
     hotel_browser.post("/panel/ayarlar/takvim", {"url": links})
     feeds = list(db.execute(ADDED).scalars())
     assert sorted(f.label for f in feeds) == ["Oda 1", "Oda 2", "Oda 3"]
-    assert "Öneriler henüz kendi satışınızdan öğrenmiyor" in hotel_browser.get("/panel/ayarlar").text  # üç oda öğrenmeye yetmez, eksik söylenir
+    assert "odanın takvimi tek tek bağlanmalı" in hotel_browser.get("/panel/ayarlar").text  # üç oda öğrenmeye yetmez, eksik söylenir
     db.rollback()
     for f in feeds:
         hotel_browser.post(f"/panel/ayarlar/takvim/{f.id}/sil")

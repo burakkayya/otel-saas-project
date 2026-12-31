@@ -321,9 +321,9 @@ class View:
     def gone(self, d: date) -> int:
         return sum(1 for v in self.quotes.values() if d in v and v[d] is None)
 
-    def level(self, d: date, own: dict, world: World, since: date | None = None):
+    def level(self, d: date, own: dict, world: World, since: date | None = None, chosen=None):
         """Yayındaki pazar hesabı (generate_for_hotel ile aynı girdiler): dolan rakipler ve önceki haftalarda görülen fiyatlar.
-        since: otelin izlenmeye başladığı gün (yeni bağlanan otel)."""
+        since: otelin izlenmeye başladığı gün (yeni bağlanan otel). chosen(fiyat, gece): önerilerimiz çıkarılmış fiyat."""
         from app.services.market_level import EARLY_LOOKS, LEAD_BAND, LOOKS, market_level
         from app.services.pricing import unusual_gone
 
@@ -336,7 +336,7 @@ class View:
                 for k in range(HORIZON + LEAD_BAND):
                     n = then + timedelta(days=k)
                     if p := [p for lead, p in self.prices_seen.get(n, []) if lead >= k]:
-                        mine[n] = p[-1]
+                        mine[n] = chosen(p[-1], n) if chosen else p[-1]
                 if mine:
                     self._before[back] = (mine, {j: {n: p for n, p in q.items() if p} for j, q in world.rival_prices(then, 0).items()})
             nights = {n for q in self.quotes.values() for n in q}
@@ -379,9 +379,9 @@ def engine_inputs(v: View, d: date, level, occ_near: float | None, occ: float, *
                          compression=v.squeeze(d), comp_gone=v.gone(d), expected_occ=occ_near, **extra)
 
 
-def normal_engine(world: World, typed: float | None = None, types: bool = False, since: date | None = None):
-    """Satışı sayılamayan otelin motoru (normal_price): normal fiyatın altına inmez, yalnız pazar o gece sıkışınca zam ister.
-    typed: otelcinin yazdığı normal fiyat, önündeki 60 gecenin bu yüzdeliği (None: yazmadı). types: oda tipi takvimi bağlı."""
+def normal_engine(world: World, typed: float | None = None, since: date | None = None, average: float | None = None):
+    """iCal paylaşmayan otelin motoru (normal_price): normal fiyatın altına inmez, yalnız pazar o gece sıkışınca zam ister.
+    typed: otelcinin yazdığı normal fiyat, önündeki 60 gecenin bu yüzdeliği (None: yazmadı). average: "ortalama kaç odanız doluydu" cevabı (0–1)."""
     from app.services import normal_price
     from app.services.pricing import compute
 
@@ -393,12 +393,10 @@ def normal_engine(world: World, typed: float | None = None, types: bool = False,
             ahead = sorted(v.price[v.today + timedelta(days=k)] for k in range(normal_price.START_DAYS))
             state["typed"] = round(ahead[int(typed * (len(ahead) - 1))])
         own = {d: normal_price.unraised(p, notes.get(d))[0] for d, p in v.price.items() if -40 <= (d - v.today).days <= HORIZON}
-        past = [v.today - timedelta(days=k) for k in range(1, normal_price.FILL_DAYS + 1)] if types else []
         out = {}
         for k in range(HORIZON + 1):
             d = v.today + timedelta(days=k)
-            alike = [n for n in past if (n.weekday() in (4, 5)) == (d.weekday() in (4, 5))]
-            rule = normal_price.Rule(state["typed"], notes.get(d), types and v.sold(d) >= v.rooms, (sum(v.sold(n) >= v.rooms for n in alike), len(alike)))
+            rule = normal_price.Rule(state["typed"], notes.get(d), average)
             level = v.level(d, own, world, since)
             res = compute(engine_inputs(v, d, level, None, None, normal=rule, comp_extra=v.gone_more(d)))
             notes[d] = res.rationale["normal"]
@@ -408,15 +406,72 @@ def normal_engine(world: World, typed: float | None = None, types: bool = False,
     return policy
 
 
+class Watched:
+    """Takvimi bağlı ama satışı sayılamayan otelin gördüğü (calendar_price.Evidence): yalnız hangi gecelerin tamamen dolduğu.
+    since: takvimin bağlandığı gün. rated: otelin Google puanı biliniyor; puanı benzeyen otellerin fiyatı doğru düzeyi kaba bir
+    hatayla gösterir (gerçek Beyoğlu: log hata 0,33)."""
+
+    def __init__(self, world: World, since: date | None = None, rated: bool = True, rating_error: float = 0.35):
+        self.world, self.since, self.rated, self.notes = world, since, rated, {}
+        self.fair = math.exp(random.Random(f"puan{world.seed}").gauss(0, rating_error)) * world.best_ratio
+
+    def chosen(self, p: float, d: date) -> float:
+        from app.services.calendar_price import own_choice
+
+        return own_choice(p, self.notes.get(d))[0]
+
+    def gap(self, v: View, own: dict[date, float]) -> float | None:
+        return statistics.median(own[d] / self.world.fair[d] for d in (v.today + timedelta(days=k) for k in range(30))) / self.fair - 1 if self.rated else None
+
+    def look(self, v: View) -> None:
+        from app.services import calendar_price as rule
+        from app.services.market_level import moved
+
+        self.own = {d: self.chosen(p, d) for d, p in v.price.items() if -40 <= (d - v.today).days <= HORIZON}
+        self.past = [d for k in range(1, rule.WINDOW + 1) if (d := v.today - timedelta(days=k)) and (self.since is None or d >= self.since)]
+        self.now = self.gap(v, self.own)
+        self.level(v, v.today)
+        self.shift = moved({d: p for d, p in self.own.items() if d >= v.today}, v.rivals, v._before)
+
+    def level(self, v: View, d: date):
+        return v.level(d, self.own, self.world, self.since, self.chosen)
+
+    def advise(self, v: View, d: date):
+        from app.services.calendar_price import Evidence
+        from app.services.pricing import compute
+
+        def nights(alike: date | None) -> tuple[int, int]:
+            same = [x for x in self.past if alike is None or (x.weekday() in (4, 5)) == (alike.weekday() in (4, 5))]
+            return sum(v.sold(x) >= v.rooms for x in same), len(same)
+
+        seen = Evidence(v.sold(d) >= v.rooms, nights(d), nights(None), self.now, self.shift, last=self.notes.get(d))
+        res = compute(engine_inputs(v, d, self.level(v, d), None, None, evidence=seen, comp_extra=v.gone_more(d)))
+        self.notes[d] = res.rationale["calendar"]
+        return res
+
+
+def calendar_rule(world: World, since: date | None = None, rated: bool = True, rating_error: float = 0.35):
+    """Oda tipi takvimi bağlı otelin motoru (calendar_price)."""
+    watched = Watched(world, since, rated, rating_error)
+
+    def policy(v: View) -> dict[date, float]:
+        watched.look(v)
+        told = {d: watched.advise(v, d) for d in (v.today + timedelta(days=k) for k in range(HORIZON + 1))}
+        return {d: r.price for d, r in told.items() if r.rationale["action"] != "hold"}
+    return policy
+
+
 LEARN = 150  # own_sales.LEARN_DAYS
 
 
-def new_engine(world: World, log: list | None = None, knows_cost: bool = False):
-    """Yayındaki motor: pazar düzeyi + otelin kendi satışından öğrenilen talep ve duyarlılık (demand_model). knows_cost: otel oda giderini girdi."""
+def new_engine(world: World, log: list | None = None, knows_cost: bool = False, rated: bool = True, rating_error: float = 0.35, since: date | None = None):
+    """Yayındaki motor: pazar düzeyi + otelin kendi satışından öğrenilen talep ve duyarlılık (demand_model). Satışı henüz öğrenilmemiş
+    gecede takvim kuralı çalışır (calendar_price). knows_cost: otel oda giderini girdi. since: takvimin bağlandığı gün."""
     from app.services import demand_model
     from app.services.pricing import compute
 
     spent = world.cost * statistics.median(world.fair.values()) if knows_cost else None
+    watched = Watched(world, since, rated, rating_error)
 
     def policy(v: View) -> dict[date, float]:
         own = {d: p for d, p in v.price.items() if -LEARN <= (d - v.today).days <= HORIZON}
@@ -429,6 +484,8 @@ def new_engine(world: World, log: list | None = None, knows_cost: bool = False):
         f, plans = demand_model.plan(own, rivals, sales, v.prices_seen, v.rooms, v.today, nights, arms=arms, stays=v.stays, arrivals=v.arrivals(), cost_eur=spent)
         if log is not None:
             log.append((v.today, f))
+        if any(d not in plans for d in nights):
+            watched.look(v)
         out = {}
         for d in nights:
             p = plans.get(d)
@@ -436,6 +493,8 @@ def new_engine(world: World, log: list | None = None, knows_cost: bool = False):
             res = compute(engine_inputs(v, d, v.level(d, own, world), statistics.median(near), v.sold(d) / v.rooms,
                                         level_factor=p.level if p else None, scarcity=p.scarcity if p else 1.0, trial=p.trial if p else 0.0, sales_change=p.change if p else None,
                                         control=arms[d] == 0))
+            if p is None:
+                res = watched.advise(v, d)
             if res.rationale["action"] != "hold":
                 out[d] = res.price
         return out

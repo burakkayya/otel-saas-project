@@ -102,7 +102,7 @@ def test_night_is_repriced_the_hour_a_room_type_closes(db, demo_hotel, monkeypat
     monkeypatch.setattr(pipeline, "subscriber_hotels", lambda db: [demo_hotel])
     monkeypatch.setattr(ical, "own_occupancy", lambda db, h, a, b: {})
     state = {"closed": set()}
-    monkeypatch.setattr(ical, "type_calendars", lambda db, h: {1: ical.TypeCalendar(set(state["closed"]), set(), TODAY)})
+    monkeypatch.setattr(ical, "type_calendars", lambda db, h, today: {1: ical.TypeCalendar(set(state["closed"]), set(), TODAY)})
     monkeypatch.setattr(ical, "sync_all", lambda db: state.update(closed=state.get("next", set())) or (1, 0))
     seen = []
     monkeypatch.setattr(pipeline, "refresh_night", lambda db, h, a, b, t, title: seen.append((a, b)))

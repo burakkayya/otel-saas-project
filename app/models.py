@@ -95,7 +95,7 @@ class RoomType(Base):
 
 
 class RoomNormal(Base):
-    """Otelcinin yazdığı normal fiyat: satışı sayılamayan otelde öneri bunun altına inmez (services/normal_price)."""
+    """Otelcinin yazdığı normal fiyat: iCal paylaşmayan otelde öneri bunun altına inmez (services/normal_price)."""
 
     __tablename__ = "room_normals"
 
