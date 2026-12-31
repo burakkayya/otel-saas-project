@@ -1,7 +1,7 @@
-import { router } from "expo-router";
+import { router, useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useRef, useState, type ComponentRef } from "react";
-import { Image, Platform, StyleSheet, useWindowDimensions, View, type TextInput } from "react-native";
+import { Image, StyleSheet, useWindowDimensions, View, type TextInput } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ApiError, messageOf } from "@/lib/api";
@@ -15,6 +15,7 @@ import { T } from "@/ui/Type";
 export default function SignIn() {
   const { signIn, notice } = useSession();
   const insets = useSafeAreaInsets();
+  const focused = useIsFocused();
   const { width } = useWindowDimensions();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -23,6 +24,7 @@ export default function SignIn() {
   const second = useRef<ComponentRef<typeof TextInput>>(null);
 
   const submit = async () => {
+    if (busy) return; // klavyenin "git" tuşuna ikinci kez basılabilir
     if (!email.trim() || !password) return setError({ text: "E-posta adresinizi ve parolanızı yazın.", offline: false });
     setBusy(true);
     setError(null);
@@ -35,9 +37,10 @@ export default function SignIn() {
   };
 
   return (
-    <Frame testID="giris">
-      <StatusBar style="light" />
-      <View style={[styles.sky, { width, paddingTop: insets.top + 28, marginTop: Platform.OS === "ios" ? -insets.top - 12 : -12 }]}>
+    <Frame testID="giris" bleed>
+      {/* Üstüne açılan açık renkli ekranlarda saat ve pil simgeleri okunur kalsın */}
+      <StatusBar style={focused ? "light" : "auto"} />
+      <View style={[styles.sky, { width, paddingTop: insets.top + 28 }]}>
         <Image source={require("../../assets/acilis.png")} style={styles.mark} accessible={false} />
         <T variant="title" style={styles.name}>OtelRadar</T>
         <T style={styles.line}>Her gece için doğru oda fiyatı</T>
@@ -50,9 +53,9 @@ export default function SignIn() {
         <Field ref={second} label="Parola" testID="parola" secret value={password} onChangeText={setPassword} autoCapitalize="none" autoCorrect={false} autoComplete="current-password" textContentType="password"
           returnKeyType="go" onSubmitEditing={() => void submit()} />
         <Button kind="primary" label="Giriş yap" testID="giris-yap" busy={busy} onPress={() => void submit()} />
-        <Button kind="quiet" label="Parolamı unuttum" onPress={() => router.push("/forgot")} />
+        <Button kind="quiet" label="Parolamı unuttum" disabled={busy} onPress={() => router.push("/forgot")} />
         <T variant="small" tone="muted" center>Uygulama, OtelRadar hesabı olan oteller içindir.</T>
-        <Button kind="quiet" label="Gizlilik ve kullanım koşulları" onPress={() => router.push("/legal")} />
+        <Button kind="quiet" label="Gizlilik ve kullanım koşulları" disabled={busy} onPress={() => router.push("/legal")} />
       </View>
     </Frame>
   );

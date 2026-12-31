@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { amount, clock, date, eur, num, pct, value, weekIndex, when } from "../../src/lib/format.ts";
+import { amount, change, clock, date, eur, num, pct, value, weekIndex, when } from "../../src/lib/format.ts";
 import { screenFor } from "../../src/lib/routes.ts";
 
 test("para ve sayı sitedeki gibi yazılır", () => {
@@ -22,6 +22,13 @@ test("yüzde işareti sayının önündedir", () => {
   assert.equal(pct(-5.3, 0, true), "−%5");
   assert.equal(pct(-0.2, 0, true), "%0");
   assert.equal(pct(null), "—");
+});
+
+test("fiyat farkı listede ve takvimde aynı yuvarlanır", () => {
+  assert.equal(change(-13.5), "−%14");
+  assert.equal(change(13.5), "+%14");
+  assert.equal(change(-0.4), "aynı");
+  assert.equal(change(null), "—");
 });
 
 test("tarih her saat diliminde aynı gündür", () => {

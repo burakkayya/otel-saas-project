@@ -61,7 +61,7 @@ function Body({ data }: { data: TodayData }) {
           {data.rooms.length > 1 ? (
             <Chips label="Oda tipi seçin" options={data.rooms.map((r, i) => ({ id: String(i), name: r.name }))} value={String(room)} onChange={(id) => setRoom(Number(id))} />
           ) : null}
-          <Facade nights={now.nights} selected={index} onSelect={setIndex} />
+          <Facade room={now.name} nights={now.nights} selected={index} onSelect={setIndex} />
           <Answer night={night} />
           <FacadeKey closed={now.nights.some((n) => n.look === "shut")} />
         </>

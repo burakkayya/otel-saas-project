@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, useNavigation } from "expo-router";
 import { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -15,14 +15,18 @@ import { T } from "@/ui/Type";
 
 export default function Setup() {
   const theme = useTheme();
+  const navigation = useNavigation();
   const setup = useData<SetupData>("/kurulum");
   const { act, busy } = useAct();
   const { reload } = setup;
   const preparing = setup.data?.preparing;
   useEffect(() => {
     if (!preparing) return;
-    const timer = setInterval(() => void reload(), 10_000); // rakip fiyatları toplanırken
-    return () => clearInterval(timer);
+    // Rakip fiyatları toplanırken: sıradaki istek öncekinin yanıtını bekler, yoksa yavaş bağlantıda hiçbir yanıt gösterilmez
+    let live = true, timer: ReturnType<typeof setTimeout>;
+    const next = () => { timer = setTimeout(async () => { await reload(); if (live) next(); }, 10_000); };
+    next();
+    return () => { live = false; clearTimeout(timer); };
   }, [preparing, reload]);
   return (
     <Screen from={setup}>
@@ -42,7 +46,7 @@ export default function Setup() {
               title: s.title, sub: s.text, icon: s.done ? "check" : "arrow-right", to: screenFor(s.to) ?? undefined, done: s.done,
             }))} />
             <T variant="small" tone="muted">Bu adımları sonra da tamamlayabilirsiniz.</T>
-            <Button kind="primary" label="Kurulumu bitir" busy={!!busy} onPress={() => void act({ path: "/kurulum", after: () => router.back() })} />
+            <Button kind="primary" label="Kurulumu bitir" busy={!!busy} onPress={() => void act({ path: "/kurulum", leave: () => { if (navigation.isFocused()) router.back(); } })} />
           </>
         );
       }}

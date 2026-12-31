@@ -45,7 +45,13 @@ final class OtelRadarTest: XCTestCase {
         let e = id(name)
         see(e, name, file: file, line: line); e.tap()
         if let old = e.value as? String, !old.isEmpty { e.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: max(old.count, 30))) }
-        e.typeText(value)
+        guard let first = value.first else { return }
+        // Benzeticinin klavyesi ilk harften sonra kısa süre takılır ve ardından gelen harfleri düşürür: ilki yazılır, beklenir, kalanı yazılır
+        e.typeText(String(first)); usleep(700_000)
+        if value.count > 1 { e.typeText(String(value.dropFirst())) }
+        let typed = e.value as? String ?? ""
+        if e.elementType == .secureTextField { XCTAssertEqual(typed.count, value.count, "\(name): yazılan harf sayısı", file: file, line: line) }
+        else { XCTAssertEqual(typed, value, "\(name): alandaki yazı", file: file, line: line) }
     }
     func server(_ path: String) {
         let done = expectation(description: path)
@@ -97,15 +103,17 @@ final class OtelRadarTest: XCTestCase {
     }
 
     func test3_rakipler_ve_talep() {
-        open(); tab("Pazar"); tap("rakiplere-git"); see("OpenStreetMap katkıcıları"); sleep(2); shot("12-rakipler")
+        open(); tab("Pazar"); tap("rakiplere-git"); see(id("harita"), "harita zemini"); see("OpenStreetMap katkıcıları"); shot("12-rakipler")
         tap(button("rakibimiz değil"), "Çıkar"); see(app.alerts.firstMatch, "onay penceresi"); shot("13-onay"); app.alerts.buttons["Vazgeç"].tap()
         app.navigationBars.buttons.firstMatch.tap(); tap(button("Talep takvimi"), "Talep takvimi"); see(id("talep"), "talep"); sleep(1); shot("14-talep")
     }
 
     func test4_kurallar_ve_rapor() {
         open(); tab("Ayarlar"); tap("fiyat-kurallari")
-        type("min_price_eur", "900"); type("max_price_eur", "100"); tap("kaydet"); app.swipeDown(); app.swipeDown()
-        see("Minimum fiyat, maksimum fiyattan küçük olmalı"); shot("15-alan-hatasi")
+        type("min_price_eur", "900"); type("max_price_eur", "100"); tap("kaydet")
+        see(id("min_price_eur-hata"), "alan hatası"); sleep(6) // alttaki sonuç yazısı kaybolur; ekran hatalı alana kendisi kaymış olmalı
+        XCTAssertTrue(id("min_price_eur").isHittable, "ekran hatalı alana kaymalı")
+        see("Minimum fiyat, maksimum fiyattan küçük olmalı", 5); shot("15-alan-hatasi")
         type("min_price_eur", ""); type("max_price_eur", ""); tap("kaydet"); see("Ayarlar kaydedildi"); shot("16-kurallar")
         app.navigationBars.buttons.firstMatch.tap()
 

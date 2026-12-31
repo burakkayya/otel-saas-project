@@ -43,7 +43,7 @@ from app.services.market import category_price_by_hotel, compset_ids, latest_obs
 from app.services.occupancy import compset_occupancy
 from app.services.onboarding import FIRST_SCAN_TITLES
 from app.services.outcomes import outcome_summary, status_map
-from app.services.pipeline import ensure_hotel_settings, get_setting
+from app.services.pipeline import ensure_hotel_settings, get_setting, set_setting
 from app.services.pricing import STRATEGY_LABEL, generate_for_hotel
 from app.services.seasonality import monthly_coefficients
 from app.services.uptake import uptake_stats
@@ -329,13 +329,13 @@ READ_SECONDS = 18  # telefon yanıtı 25 saniye bekler
 def _read(feeds: list[IcalFeed]) -> tuple[list[IcalFeed], dict[str, str]]:
     """Takvimleri aynı anda okur: (okunanlar, okunamayan adres → neden). Süresi içinde yanıt vermeyen adres beklenmez."""
     pool = ThreadPoolExecutor(max_workers=12)
-    jobs = [(pool.submit(ical.sync_feed, f), f) for f in feeds]
+    jobs = [(pool.submit(ical.sync_safely, f), f) for f in feeds]
     done, _ = wait([j for j, _ in jobs], timeout=READ_SECONDS)
     pool.shutdown(wait=False, cancel_futures=True)
     ok, errors = [], {}
     for job, feed in jobs:
         if job not in done:
-            errors[feed.url] = "Takvim adresi zamanında yanıt vermedi."
+            errors[feed.url] = ical.LATE
         elif job.result():
             ok.append(feed)
         else:
@@ -355,8 +355,9 @@ def add_calendars(db: Session, hotel: Hotel, label: str, url: str, units: int) -
     feeds, errors = _read([
         IcalFeed(hotel_id=hotel.id, label=(f"{name} {i}" if len(urls) > 1 else name) if name else f"Oda {i}" if units == 1 else f"Takvim {i}", url=u, units=units)
         for i, u in enumerate(urls, start=len(known) + 1)])
-    # Aynı istek iki kez gelmiş olabilir: otel satırı kilitlenir, bu arada eklenen bağlantı ikinci kez yazılmaz
-    db.execute(select(Hotel.id).where(Hotel.id == hotel.id).with_for_update(key_share=True))
+    # Aynı istek iki kez gelmiş olabilir: otel satırı kilitlenir, bu arada eklenen bağlantı ikinci kez yazılmaz.
+    # Okuma sürerken değişmiş olabilecek oda sayısı da yeniden alınır
+    db.refresh(hotel, with_for_update={"key_share": True})
     known = {f.url for f in ical.feeds_for(db, hotel.id)}
     fresh = [f for f in feeds if f.url not in known][:max(ical.MAX_FEEDS - len(known), 0)]
     if feeds and not fresh:
@@ -443,8 +444,9 @@ def save_settings(db: Session, hotel: Hotel, form: dict[str, str], notify_email:
 
     before = identity()
     offers.choose(db, hotel.id, f["board"])
-    if star in ("0", "1", "2", "3", "4", "5"):  # 0: yıldızı yok; boş: dokunulmaz
+    if star in ("0", "1", "2", "3", "4", "5") and star != str(hotel.star_rating or ""):  # 0: yıldızı yok; boş: dokunulmaz
         hotel.star_rating = int(star) or None
+        set_setting(db, f"star:{hotel.id}", star)  # tarama, otelcinin seçimini kaynaktaki yıldızla değiştirmez
     hotel.hotel_type = hotel_types.chosen(hotel, f["hotel_type"])
     changed = identity() != before
     if changed:
@@ -499,7 +501,7 @@ def delete_account(db: Session, user: User, hotel: Hotel) -> None:
             db.execute(delete(table).where(table.hotel_id == hotel.id))
         for table in (AppliedObservation, PriceSuggestion):
             db.execute(delete(table).where(table.room_type_id.in_(rooms)))
-        db.execute(delete(AppSetting).where(AppSetting.key.in_([f"{k}:{hotel.id}" for k in ("room_cost", "average_rooms", "board", "measure_off", "backtest")])))
+        db.execute(delete(AppSetting).where(AppSetting.key.in_([f"{k}:{hotel.id}" for k in ("room_cost", "average_rooms", "board", "measure_off", "backtest", "star")])))
     db.execute(delete(AppSession).where(AppSession.user_id == user.id))
     db.execute(update(AuditLog).where(AuditLog.user_id == user.id).values(ip=None))
     db.execute(update(AuditLog).where(AuditLog.entity == "user", AuditLog.entity_id == user.email).values(entity_id=str(user.id)))  # eski kayıtlar e-postayla yazılmıştı

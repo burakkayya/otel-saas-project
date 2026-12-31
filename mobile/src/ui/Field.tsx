@@ -43,7 +43,7 @@ export function Field({ label, help, error, secret, multiline, style, ref, ...in
         ) : null}
       </View>
       {error ? (
-        <View style={styles.error} accessibilityLiveRegion="polite"><Icon name="alert" size={16} color={theme.bad} /><T variant="small" tone="bad" style={styles.grow}>{error}</T></View>
+        <View testID={`${input.testID}-hata`} style={styles.error} accessibilityLiveRegion="polite"><Icon name="alert" size={16} color={theme.bad} /><T variant="small" tone="bad" style={styles.grow}>{error}</T></View>
       ) : help ? <T variant="small" tone="muted">{help}</T> : null}
     </View>
   );

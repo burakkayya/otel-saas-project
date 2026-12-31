@@ -14,8 +14,10 @@ const OFFLINE = "Bağlantı kurulamadı. İnternetinizi kontrol edip yeniden den
 const BUSY = "OtelRadar şu an yanıt vermiyor. Birkaç dakika sonra yeniden deneyin.";
 
 let token: string | null = null;
+let session = 0; // giriş ve çıkışta artar: önceki oturumun geç gelen yanıtı ayırt edilir
 let onEnded: () => void = () => {};
-export const setToken = (value: string | null) => { token = value; };
+export const setToken = (value: string | null) => { token = value; session += 1; };
+export const sessionNow = () => session;
 export const whenSessionEnds = (fn: () => void) => { onEnded = fn; };
 
 type Options = { method?: "GET" | "POST" | "DELETE"; body?: unknown; text?: boolean };

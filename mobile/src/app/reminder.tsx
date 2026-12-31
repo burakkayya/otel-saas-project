@@ -21,7 +21,7 @@ export default function ReminderScreen() {
   useEffect(() => {
     const look = async () => {
       const [saved, allowed] = await Promise.all([reminder.read(), reminder.allowed()]);
-      setNow(saved);
+      setNow((was) => (was && !saved.on ? { ...saved, hour: was.hour, minute: was.minute } : saved)); // kapalıyken seçilen saat, izin için ayarlara gidip dönünce kaybolmaz
       setBlocked((was) => !allowed && (was || saved.on));
     };
     void look();

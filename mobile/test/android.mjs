@@ -22,10 +22,19 @@ const top = () => /topResumedActivity=.*? ([\w.]+\/[\w.$]+)/.exec(sh("dumpsys ac
 const launch = () => sh(`am start -W -n ${APP}/.MainActivity`);
 const back = () => sh("input keyevent 4");
 
-async function until(what, fn, ms = 30000) {
-  for (const end = Date.now() + ms; ; await wait(300)) {
+// Yavaş öykünücünün kendi "System UI yanıt vermiyor" penceresi ekranı örter; uygulamanınki sonda kütükten yakalanır
+function calm() {
+  const all = nodes(), stuck = all.find((n) => /^(Wait|Bekle)$/.test(n.text));
+  if (!stuck || !all.some((n) => /System UI/.test(n.text))) return false;
+  sh(`input tap ${stuck.x} ${stuck.y}`);
+  return true;
+}
+
+async function until(what, fn, ms = 45000) {
+  for (let end = Date.now() + ms; ; await wait(300)) {
     let v; try { v = await fn(); } catch { v = null; }
     if (v) return v;
+    try { if (calm()) end += 15000; } catch { /* ekran okunamadı */ }
     if (Date.now() > end) { shot("HATA"); throw new Error(`Beklenen olmadı: ${what}\nEkranda: ${words().slice(0, 900)}`); }
   }
 }
@@ -44,6 +53,7 @@ const hit = (n, q) => typeof q === "string" ? n.id === q : q.test(n.text) || q.t
 const find = (q) => nodes().find((n) => n.w > 0 && n.h > 0 && hit(n, q)); // metin: düzenli ifade, düz yazı: testID
 const see = (q, ms) => until(String(q), () => find(q), ms);
 const [W, H] = sh("wm size").match(/(\d+)x(\d+)/).slice(1).map(Number);
+const DP = Number(/(\d+)\s*$/.exec(sh("wm density"))[1]) / 160;
 const swipe = (from, to) => sh(`input swipe ${W >> 1} ${Math.round(H * from)} ${W >> 1} ${Math.round(H * to)} 350`);
 async function reach(q, max = 12) { // görünene dek aşağı kaydırır
   await wait(300);
@@ -72,7 +82,9 @@ async function signIn(email, password) {
 try {
   if (sh(`pm list packages ${APP}`).trim()) adb("uninstall", APP);
   adb("install", APK);
-  online(true); sh("cmd uimode night no; settings put system accelerometer_rotation 0; settings put system user_rotation 0; settings put system font_scale 1.0; settings put global heads_up_notifications_enabled 0; settings put secure show_ime_with_hard_keyboard 1; settings put global hide_error_dialogs 1"); // öykünücünün kendi uyarıları ekranı örtmesin; uygulamanınkiler sonda kütükten okunur
+  online(false); await wait(3000); online(true); sh("cmd uimode night no; settings put system accelerometer_rotation 0; settings put system user_rotation 0; settings put system font_scale 1.0; settings put global heads_up_notifications_enabled 0; settings put secure show_ime_with_hard_keyboard 1; settings put global hide_error_dialogs 1; settings put global window_animation_scale 0; settings put global transition_animation_scale 0"); // öykünücünün kendi uyarıları ekranı örtmesin; uygulamanınkiler sonda kütükten okunur
+  const stuck = find(/^(Wait|Bekle)$/); if (stuck) { sh(`input tap ${stuck.x} ${stuck.y}`); await wait(1500); } // yeni açılan öykünücünün kendi "yanıt vermiyor" penceresi
+  await until("telefon demo sunucuya ulaşır", () => sh("nc -w 3 10.0.2.2 8020 </dev/null; echo $?").trim() === "0", 90000);
   sh("logcat -c"); launch();
 
   await see("eposta", 60000); await wait(600); shot("01-giris");
@@ -82,7 +94,7 @@ try {
   await tap("giris-yap"); await see(/E-posta adresinizi ve parolanızı yazın/);
   ok("Uygulamanın kendi giriş ekranı açılır; web görünümü, kayıt ve fiyat yok");
 
-  await tap(/^Gizlilik ve kullanım koşulları$/); await see(/^Gizlilik/); await wait(900); shot("02-yasal"); back(); await see("eposta");
+  await tap(/^Gizlilik ve kullanım koşulları$/); await see(/^Gizlilik Politikası$/); await wait(900); shot("02-yasal"); back(); await see("eposta");
   ok("Yasal metinler girişten önce okunur");
 
   await signIn(demo("EMAIL"), "yanlis-parola"); await see(/hatalı/); shot("03-yanlis-parola");
@@ -107,14 +119,17 @@ try {
   await tap(/^Öneriler$/); await tap(/^Takvim$/); await wait(900); shot("13-oneri-takvimi"); await tap(/^Liste$/); await tap(/^14 gün$/); await see(/14 gün/);
   ok("Öneriler takvim olarak da görünür, dönem değişir");
 
-  await tap(/^Pazar$/); await tap("rakiplere-git", reach); await see("rakipler"); await wait(2500); shot("14-rakipler");
-  await see(/OpenStreetMap katkıcıları/); swipe(0.8, 0.3); await wait(700); shot("15-rakip-listesi");
+  await tap(/^Pazar$/); await tap("rakiplere-git", reach); await see("rakipler"); await see("harita"); await see(/OpenStreetMap katkıcıları/); await wait(800); shot("14-rakipler"); // "harita": zemin gerçekten yüklendi
+  swipe(0.8, 0.3); await wait(700); shot("15-rakip-listesi");
   const out = await reach(/çıkar$/); sh(`input tap ${out.x} ${out.y}`); await see(/Rakip çıkarılsın mı/); shot("16-onay"); await tap("android:id/button2");
   back(); await see("pazar"); await tap(/^Talep takvimi/, reach); await see("talep"); await wait(900); shot("17-talep"); back();
   ok("Harita, rakip listesi ve talep takvimi çalışır; silmeden önce sorulur");
 
   await tap(/^Ayarlar$/); await tap("fiyat-kurallari"); await fill("min_price_eur", "900"); await fill("max_price_eur", "100"); await hideKeyboard(); shot("18-kurallar");
-  await tap("kaydet", reach); await wait(1500); swipe(0.3, 0.9); swipe(0.3, 0.9); await see(/Minimum fiyat, maksimum fiyattan küçük olmalı/); await wait(400); shot("19-alan-hatasi");
+  await tap("kaydet", reach);
+  await see("min_price_eur-hata"); await wait(5500); // alttaki sonuç yazısı kaybolur; ekran hatalı alana kendisi kaymış olmalı
+  const wrong = find("min_price_eur"), why = find("min_price_eur-hata"); shot("19-alan-hatasi");
+  assert(wrong && why && find(/Minimum fiyat, maksimum fiyattan küçük olmalı/), "hatalı alan ekranda değil"); const gap = (why.y - why.h / 2) - (wrong.y + wrong.h / 2); assert(gap >= 0 && gap < 16 * DP, `hata alanın hemen altında yazmalı: ${gap} px`);
   await fill("min_price_eur", ""); await fill("max_price_eur", ""); await hideKeyboard(); await tap("kaydet", reach); await see(/Ayarlar kaydedildi/); back(); await see("ayarlar");
   ok("Fiyat kuralları kaydedilir; yanlış değerde hata alanın altında yazar");
 
@@ -124,8 +139,8 @@ try {
 
   await tap(/^Ayarlar$/); await tap("hatirlatma"); await tap("hatirlatma-ac");
   await tap(/^(Don.t allow|İzin verme)$/i); await see(/bildirim izni kapalı/); shot("22-izin-yok"); assert(!find("hatirlatma-ac").checked, "izin yokken açık görünüyor");
-  sh(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`); launch(); await see("hatirlatma-ac"); await tap("hatirlatma-ac"); await see(/için hatırlatma kuruldu/);
-  await tap(/^Saat: /); await see(/Hatırlatma saati/); shot("23-saat"); await tap(/^00:30$/); await see(/00:30 için hatırlatma kuruldu/); await until("açık", () => find("hatirlatma-ac").checked); shot("24-hatirlatma");
+  sh(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`); launch(); await see("hatirlatma-ac"); await tap("hatirlatma-ac"); await until("hatırlatma açılır", () => find("hatirlatma-ac").checked);
+  await tap(/^Saat: /); await see(/Hatırlatma saati/); shot("23-saat"); await tap(/^00:30$/); await until("saat 00:30", () => find(/^Saat: 00:30/) && find("hatirlatma-ac").checked); shot("24-hatirlatma");
   assert(new RegExp(APP).test(sh("dumpsys alarm")), "telefonda alarm yok");
   assert(!/SCHEDULE_EXACT_ALARM|USE_EXACT_ALARM/.test(sh(`dumpsys package ${APP}`)), "kesin alarm izni istenmemeli");
   back(); ok("Günlük hatırlatma: izin yoksa söyler, izinle kurulur, kesin alarm izni istemez");
@@ -135,7 +150,7 @@ try {
   await tap(/^Ayarlar$/); await tap("hatirlatma"); await until("hatırlatma açık", () => find("hatirlatma-ac").checked); back();
   ok("Uygulama kapatılıp açılınca oturum ve hatırlatma sürer");
 
-  online(false); await wait(2500); await tap(/^Pazar$/); await see("pazar"); await see(/Gösterilen veri/); await wait(500); shot("25-cevrimdisi");
+  online(false); await wait(2500); await tap(/^Pazar$/); await see("pazar"); swipe(0.3, 0.8); await see(/Gösterilen veri/); /* taze veri kendiliğinden yenilenmez: aşağı çekilir */ await wait(500); shot("25-cevrimdisi");
   await tap(/^Talep takvimi/, reach); await wait(1500); back();
   await tap(/^Sonuçlar$/); await tap(/^Geçmiş test/, reach); await see(/Veri alınamadı/); shot("26-veri-yok");
   online(true); await wait(6000); await tap(/^Yeniden dene$/); await see(/gün önceden/, 60000); shot("27-geri-geldi"); back();
@@ -152,7 +167,8 @@ try {
   }
 
   sh("cmd uimode night yes"); await wait(1500); shot("29-koyu-bugun"); await tap(/^Öneriler$/); await wait(900); shot("30-koyu-oneriler"); await tap(/^Pazar$/); await wait(900); shot("31-koyu-pazar"); await tap(/^Ayarlar$/); await wait(700); shot("32-koyu-ayarlar"); await tap(/^Bugün$/);
-  sh("cmd uimode night no; settings put system font_scale 1.3"); await wait(2500); shot("33-buyuk-yazi"); await tap(/^Öneriler$/); await wait(900); shot("34-buyuk-yazi-oneriler"); sh("settings put system font_scale 1.0"); await wait(1500);
+  sh("cmd uimode night no; settings put system font_scale 1.3"); await wait(2500); shot("33-buyuk-yazi"); await tap(/^Öneriler$/); await wait(900); shot("34-buyuk-yazi-oneriler");
+  sh("settings put system font_scale 2.0"); await wait(2500); shot("42-en-buyuk-oneriler"); await tap(/^Pazar$/); await wait(900); shot("43-en-buyuk-pazar"); await tap("rakiplere-git", reach); await see("rakipler"); swipe(0.8, 0.2); await wait(700); shot("44-en-buyuk-rakipler"); back(); await see("pazar"); sh("settings put system font_scale 1.0"); await wait(1500);
   await tap(/^Bugün$/); sh("settings put system user_rotation 1"); await wait(2500); shot("35-yatay"); sh("settings put system user_rotation 0"); await wait(2000); await see("bugun");
   ok("Koyu tema, büyük yazı ve yatay ekran açılır");
 
@@ -175,14 +191,17 @@ try {
   ok("Çıkışta oturum ve hatırlatma silinir; yeniden açılınca giriş istenir");
 
   sh("wm size 720x1280; wm density 320"); await wait(3000); sh(`am force-stop ${APP}`); launch(); await see("eposta", 60000); shot("40-kucuk-telefon"); // 360 × 640
-  await tap("eposta"); await until("klavye", () => /mInputShown=true/.test(sh("dumpsys input_method"))); sh("input keyevent 66"); await wait(1200); shot("41-klavye");
-  const body = find("giris"), field = find("parola");
-  assert(body.y + body.h / 2 < 1280 * 0.75, "ekran gövdesi klavyenin üstünde bitmeli");
-  assert(field.y + field.h / 2 <= body.y + body.h / 2 && field.y - field.h / 2 >= body.y - body.h / 2, "yazılan alan klavyenin altında kalıyor");
+  await tap("eposta"); await until("klavye", () => /mInputShown=true/.test(sh("dumpsys input_method"))); await wait(2500); sh("input tap 662 1130"); await wait(2500); shot("41-klavye"); /* klavyenin “ileri” tuşu (720 × 1280); donanım Enter tuşu klavyeyi kapatır */
+  assert(/mInputShown=true/.test(sh("dumpsys input_method")), "sonraki alana geçince klavye kapandı");
+  const keys = sh("dumpsys window InputMethod"), field = find("parola"), body = find("giris");
+  const keyboard = Number((/mGivenContentInsets=\[\d+,(\d+)\]/.exec(keys) || [])[1]) + Number((/mFrame=\[-?\d+,(-?\d+)\]|frame=\[-?\d+,(-?\d+)\]/.exec(keys) || []).slice(1).find(Boolean) ?? 0);
+  assert(keyboard > 300 && keyboard < 1200, `klavyenin yeri okunamadı: ${keyboard}`);
+  assert(field.h >= 96, `yazılan alanın tamamı görünmüyor: ${field.h} px`); // 48 dp
+  assert(field.y + field.h / 2 <= keyboard && body.y + body.h / 2 <= keyboard + 2, `yazılan alan klavyenin altında: alan ${field.y + field.h / 2}, klavye ${keyboard}`);
   ok("Küçük telefonda klavye yazılan alanı örtmez");
 
   const log = sh(`logcat -d -s AndroidRuntime:E ReactNativeJS:W ReactNativeJS:E ActivityManager:E`).split("\n").filter((l) => / ActivityManager: /.test(l) ? l.includes(`ANR in ${APP}`) : /FATAL|Error|Warn/i.test(l));
   assert.equal(log.length, 0, "Uygulama günlüğünde hata: " + log.slice(0, 5).join("\n"));
   console.log(`\n${done.length} adımın hepsi geçti`);
 } catch (e) { console.error("✗", e.message); try { shot("HATA"); } catch { /* öykünücü kapandı */ } process.exitCode = 1; }
-finally { try { online(true); sh("settings delete global hide_error_dialogs; wm size reset; wm density reset; cmd uimode night no; settings put system user_rotation 0; settings put system font_scale 1.0"); } catch { /* öykünücü kapandı */ } }
+finally { try { online(true); sh("settings delete global hide_error_dialogs; settings put global window_animation_scale 1; settings put global transition_animation_scale 1; wm size reset; wm density reset; cmd uimode night no; settings put system user_rotation 0; settings put system font_scale 1.0"); } catch { /* öykünücü kapandı */ } }

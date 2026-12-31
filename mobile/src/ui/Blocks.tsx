@@ -75,12 +75,30 @@ function Rows({ items }: { items: RowData[] }) {
   );
 }
 
-/** İlk sütun yerinde durur, rakamlar yana kayar. */
+/** İlk sütun yerinde durur, rakamlar yana kayar. Çok büyük yazıda adlar kesilmesin diye her satır alt alta yazılır. */
 function Table({ head, rows }: { head: string[]; rows: string[][] }) {
   const theme = useTheme();
   const scale = Math.max(1, useWindowDimensions().fontScale);
   const height = 48 * scale;
   const line = { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.line };
+  const label = (r: string[]) => `${r[0]}: ${r.slice(1).map((v, k) => `${head[k + 1]} ${v}`).join(", ")}`;
+  if (scale > 1.4) {
+    return (
+      <View>
+        {rows.map((r, i) => (
+          <View key={i} accessible accessibilityLabel={label(r)} style={[styles.stacked, line]}>
+            <T variant="strong">{r[0]}</T>
+            {r.slice(1).map((v, k) => (
+              <View key={k} style={styles.between}>
+                <T variant="small" tone="muted" style={styles.shrink}>{head[k + 1]}</T>
+                <T variant="small" numeric>{v}</T>
+              </View>
+            ))}
+          </View>
+        ))}
+      </View>
+    );
+  }
   const cell = (text: string, i: number, first: boolean, header: boolean) => (
     <View key={i} style={[styles.cell, line, { height }, first ? styles.first : { width: 92 * scale }]}>
       <T variant={header || first ? "smallStrong" : "small"} tone={header ? "muted" : "ink"} numeric={!first} numberOfLines={2} style={!first && styles.right}>{text}</T>
@@ -92,7 +110,7 @@ function Table({ head, rows }: { head: string[]; rows: string[][] }) {
       <ScrollView horizontal showsHorizontalScrollIndicator style={styles.scroll}>
         <View>
           {[head, ...rows].map((r, i) => (
-            <View key={i} style={styles.tableRow} accessible accessibilityLabel={i ? `${r[0]}: ${r.slice(1).map((v, k) => `${head[k + 1]} ${v}`).join(", ")}` : undefined}>
+            <View key={i} style={styles.tableRow} accessible accessibilityLabel={i ? label(r) : undefined}>
               {r.slice(1).map((v, k) => cell(v, k, false, i === 0))}
             </View>
           ))}
@@ -164,6 +182,7 @@ const styles = StyleSheet.create({
   firstColumn: { width: "42%" },
   scroll: { flex: 1 },
   tableRow: { flexDirection: "row" },
+  stacked: { paddingVertical: 10, gap: 4 },
   cell: { justifyContent: "center", paddingLeft: 10 },
   first: { paddingLeft: 0, paddingRight: 6 },
   steps: { gap: 12 },

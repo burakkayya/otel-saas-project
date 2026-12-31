@@ -18,15 +18,26 @@ const STARS = ["0", "1", "2", "3", "4", "5"].map((id) => ({ id, name: id === "0"
 
 export default function PriceRules() {
   const rules = useData<Rules>("/ayarlar");
-  // Kayıttan sonra gelen yeni değerlerle form baştan kurulur
-  return <Screen from={rules} testID="kurallar">{(d) => <Form key={JSON.stringify(d.values)} rules={d} />}</Screen>;
+  return <Screen from={rules} testID="kurallar">{(d) => <Form rules={d} />}</Screen>;
 }
 
 function Form({ rules }: { rules: Rules }) {
   const theme = useTheme();
   const { act, busy, fields } = useAct();
-  const [form, setForm] = useState(rules.values);
-  const set = (name: string) => (value: string) => setForm((f) => ({ ...f, [name]: value }));
+  // Yalnız dokunulan alanlar tutulur ve gönderilir: telefondaki eski kopyadan açılan form, sitede yapılan değişikliği geri almaz
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  // Kayıttan sonra yenileme başarısız olursa kaydedilen değerler görünür kalır; yeni veri gelince yerini ona bırakır
+  const [saved, setSaved] = useState<{ over: Rules; values: Record<string, string> } | null>(null);
+  const base = saved?.over === rules ? saved.values : rules.values;
+  const form = { ...base, ...edits };
+  const set = (name: string) => (value: string) => setEdits((e) => ({ ...e, [name]: value }));
+  const save = () => void act({
+    path: "/ayarlar", body: { values: edits },
+    after: () => {
+      setSaved({ over: rules, values: { ...base, ...edits } });
+      setEdits((now) => Object.fromEntries(Object.entries(now).filter(([name, value]) => edits[name] !== value)));
+    },
+  });
   const field = (name: string, label: string, help?: string, keyboardType: KeyboardTypeOptions = "decimal-pad") => (
     <Field label={label} help={help} value={form[name] ?? ""} onChangeText={set(name)} error={fields[name]} keyboardType={keyboardType} testID={name} />
   );
@@ -84,7 +95,7 @@ function Form({ rules }: { rules: Rules }) {
           </More>,
         ]}
       </MoreGroup>
-      <Button kind="primary" label="Kaydet" testID="kaydet" busy={busy === "/ayarlar"} onPress={() => void act({ path: "/ayarlar", body: { values: form } })} />
+      <Button kind="primary" label="Kaydet" testID="kaydet" busy={busy === "/ayarlar"} onPress={save} />
       {rules.average ? (
         <MoreGroup>
           {[

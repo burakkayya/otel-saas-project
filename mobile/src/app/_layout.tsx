@@ -1,16 +1,15 @@
 import * as Notifications from "expo-notifications";
 import { Stack } from "expo-router";
-import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
+import { Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { go } from "@/lib/go";
 import { useHeader } from "@/lib/screens";
 import { SessionProvider, useSession } from "@/lib/session";
+import { hideSplash } from "@/lib/splash";
 import { NoticeProvider } from "@/ui/Notice";
-
-void SplashScreen.preventAutoHideAsync();
 
 export default function Root() {
   return (
@@ -29,7 +28,9 @@ function Screens() {
   const { phase } = useSession();
   const header = useHeader();
   useEffect(() => {
-    if (phase !== "loading") void SplashScreen.hideAsync();
+    if (phase === "loading") return;
+    const timer = setTimeout(hideSplash, 3000); // ilk ekran bunu yerleşince kendisi yapar; bu yalnız emniyet
+    return () => clearTimeout(timer);
   }, [phase]);
   useEffect(() => {
     // Günlük hatırlatmaya dokunan kullanıcı Bugün ekranına gelir
@@ -59,7 +60,7 @@ function Screens() {
         <Stack.Screen name="delete-account" options={{ title: "Hesabı sil" }} />
       </Stack.Protected>
       <Stack.Protected guard={phase === "out"} redirectTo="(tabs)">
-        <Stack.Screen name="sign-in" options={{ headerShown: false, title: "Giriş" }} />
+        <Stack.Screen name="sign-in" options={{ headerShown: false, title: "Giriş", ...(Platform.OS === "ios" && { statusBarStyle: "light" as const }) }} />
         <Stack.Screen name="forgot" options={{ title: "Parola sıfırlama" }} />
       </Stack.Protected>
       <Stack.Screen name="legal" options={{ title: "Yasal metinler" }} />

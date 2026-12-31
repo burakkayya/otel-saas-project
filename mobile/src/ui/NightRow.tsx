@@ -1,7 +1,7 @@
 import { router } from "expo-router";
 import { Pressable, StyleSheet, View } from "react-native";
 
-import { date, eur, pct } from "@/lib/format";
+import { change as gap, date, eur } from "@/lib/format";
 import { useTheme } from "@/lib/theme";
 import type { NightRow as Night } from "@/lib/types";
 import { Badge } from "./Badge";
@@ -38,7 +38,7 @@ export function NightRow({ night: n, short }: { night: Night; short?: boolean })
       </View>
       <View style={styles.price}>
         <T variant="heading" numeric accessibilityRole="none">{eur(price)}</T>
-        {change ? <T variant="small" tone="muted" numeric>{eur(n.own)}, {pct(n.change, 0, true)}</T> : null}
+        {change ? <T variant="small" tone="muted" numeric>{eur(n.own)}, {gap(n.change)}</T> : null}
       </View>
     </Pressable>
   );

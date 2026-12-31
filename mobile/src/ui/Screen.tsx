@@ -5,16 +5,18 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { when } from "@/lib/format";
 import { RevealContext } from "@/lib/reveal";
 import { useSession } from "@/lib/session";
+import { hideSplash } from "@/lib/splash";
 import { MAX_WIDTH, useTheme } from "@/lib/theme";
 import type { Data } from "@/lib/useData";
 import { Button } from "./Button";
 import { Icon } from "./Icon";
 import { T } from "./Type";
 
-type FrameProps = { children: ReactNode; refreshing?: boolean; onRefresh?: () => void; testID?: string };
+type FrameProps = { children: ReactNode; refreshing?: boolean; onRefresh?: () => void; testID?: string; bleed?: boolean };
 
-/** Kaydırılan ekran gövdesi: başlık ve sekme çubuğunun payını sistem verir, geniş ekranda satırlar uzamaz. */
-export function Frame({ children, refreshing = false, onRefresh, testID }: FrameProps) {
+/** Kaydırılan ekran gövdesi: başlık ve sekme çubuğunun payını sistem verir, geniş ekranda satırlar uzamaz.
+ * bleed: başlıksız ekran, içerik durum çubuğunun altından başlar. Payı sistem verirse iPhone klavye kapanınca ekranı kaymış bırakır. */
+export function Frame({ children, refreshing = false, onRefresh, testID, bleed }: FrameProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const box = useRef<ComponentRef<typeof View>>(null);
@@ -32,14 +34,14 @@ export function Frame({ children, refreshing = false, onRefresh, testID }: Frame
       ref={scroll}
       testID={testID}
       style={{ backgroundColor: theme.bg }}
-      contentInsetAdjustmentBehavior="automatic"
+      contentInsetAdjustmentBehavior={bleed ? "never" : "automatic"}
       automaticallyAdjustKeyboardInsets
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
       refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.muted} colors={[theme.brand]} progressBackgroundColor={theme.surface} /> : undefined}
-      contentContainerStyle={[styles.content, { paddingLeft: Math.max(16, insets.left), paddingRight: Math.max(16, insets.right), paddingBottom: 32 + (Platform.OS === "android" ? insets.bottom : 0) }]}
+      contentContainerStyle={[styles.content, { paddingLeft: Math.max(16, insets.left), paddingRight: Math.max(16, insets.right), paddingBottom: 32 + (Platform.OS === "android" || bleed ? insets.bottom : 0) }, bleed && styles.bleed]}
     >
-      <View ref={column} collapsable={false} style={styles.column}><RevealContext value={reveal}>{children}</RevealContext></View>
+      <View ref={column} collapsable={false} style={styles.column} onLayout={hideSplash}><RevealContext value={reveal}>{children}</RevealContext></View>
     </ScrollView>
   );
   // iPhone'da kaydırma alanı en dışta kalmalı: başlık ve sekme çubuğu ona göre davranır
@@ -113,6 +115,7 @@ export function Empty({ icon = "info", title, text, children }: { icon?: string;
 const styles = StyleSheet.create({
   box: { flex: 1 },
   content: { flexGrow: 1, paddingTop: 12, alignItems: "center" },
+  bleed: { paddingTop: 0 },
   column: { width: "100%", maxWidth: MAX_WIDTH, flexGrow: 1, gap: 16 },
   center: { flex: 1, minHeight: 260, alignItems: "center", justifyContent: "center" },
   strip: { flexDirection: "row", gap: 10, borderRadius: 8, paddingHorizontal: 14, paddingVertical: 10, alignItems: "flex-start" },

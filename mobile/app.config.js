@@ -31,6 +31,7 @@ module.exports = {
       infoPlist: {
         CFBundleDevelopmentRegion: "tr",
         CFBundleLocalizations: ["tr"],
+        UIViewControllerBasedStatusBarAppearance: true, // iOS 27: saat ve pil simgelerinin rengi ancak böyle değişir
         NSAppTransportSecurity: { NSAllowsArbitraryLoads: false, NSAllowsLocalNetworking: deneme },
       },
       privacyManifests: {
@@ -48,7 +49,7 @@ module.exports = {
       package: "com.otelradar.app",
       versionCode: 1,
       allowBackup: false,
-      predictiveBackGestureEnabled: true,
+      predictiveBackGestureEnabled: false, // açıkken Android 13-15 geri tuşunu uygulamaya iletmez, uygulama kapanır
       adaptiveIcon: { backgroundColor: "#0a1848", foregroundImage: "./assets/simge-on.png", monochromeImage: "./assets/simge-tek.png" },
       blockedPermissions: ["android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE", "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.SCHEDULE_EXACT_ALARM", "com.google.android.c2dm.permission.RECEIVE"],

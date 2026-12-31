@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select, update
 
 from app.config import settings
+from app.db import SessionLocal
 from app.main import app
 from app.models import (
     AppSession,
@@ -27,6 +28,7 @@ from app.models import (
     utcnow,
 )
 from app.security import hash_password, login_limiter
+from app.services import panel
 from tests.conftest import ADMIN_EMAIL, ADMIN_PASSWORD, HOTEL_EMAIL, HOTEL_PASSWORD, csrf_from, login
 
 API = "/api/app/v1"
@@ -222,6 +224,22 @@ def test_suggestion_of_another_hotel_is_hidden(phone, db, demo_hotel):
     assert phone.get(f"oneriler/{other or 10**9}").status_code == 404
 
 
+def test_an_old_suggestion_opens_as_the_latest_one(phone, db, demo_hotel):
+    """Uygulamada açık kalan öneri, yeni hesaplamadan sonra eski fiyatı göstermez."""
+    old_id = phone.get("oneriler").json()["rows"][3]["id"]
+    old = db.get(PriceSuggestion, old_id)
+    new = PriceSuggestion(**{c.name: getattr(old, c.name) for c in PriceSuggestion.__table__.columns if c.name not in ("id", "created_at", "suggested_price")},
+                          suggested_price=777, created_at=utcnow())
+    db.add(new)
+    db.commit()
+    try:
+        assert phone.get(f"oneriler/{old_id}").json() == phone.get(f"oneriler/{new.id}").json()
+        assert "777" in phone.get(f"oneriler/{old_id}").text
+    finally:
+        db.delete(new)
+        db.commit()
+
+
 def test_rival_map_is_a_drawing_not_a_page(phone):
     r = phone.get("rakipler/harita.svg")
     assert r.headers["content-type"] == "image/svg+xml" and r.text.startswith("<svg")
@@ -260,6 +278,22 @@ def test_settings_are_saved_and_errors_name_the_field(phone, db, demo_hotel):
         assert phone.post("ayarlar", {"values": before}).status_code == 200
 
 
+def test_only_the_changed_field_is_written(phone, db, demo_hotel):
+    """Telefondaki eski kopyadan açılan form, bu arada sitede değiştirilen ayarı geri almaz."""
+    before = phone.get("ayarlar").json()["values"]
+    hs = db.execute(select(HotelSettings).where(HotelSettings.hotel_id == demo_hotel.id)).scalar_one()
+    try:
+        hs.min_price_eur = 43
+        db.commit()
+        other = "aggressive" if before["strategy"] != "aggressive" else "balanced"
+        assert phone.post("ayarlar", {"values": {"strategy": other}}).status_code == 200
+        assert phone.get("ayarlar").json()["values"] == {**before, "min_price_eur": "43", "strategy": other}
+        r = phone.post("ayarlar", {"values": {"max_price_eur": "40"}})  # sitede yazılan alt sınırla birlikte denetlenir
+        assert r.status_code == 422 and "max_price_eur" in r.json()["errors"]
+    finally:
+        assert phone.post("ayarlar", {"values": before}).status_code == 200
+
+
 def test_saving_in_the_app_keeps_the_email_choice(phone, db, demo_hotel):
     from app.models import HotelSettings
 
@@ -280,7 +314,7 @@ def test_calendars_are_added_and_removed(phone, monkeypatch, db, demo_hotel):
 
     r = phone.post("takvimler", {"label": "", "url": "", "units": 1})
     assert r.status_code == 422 and r.json()["detail"]
-    monkeypatch.setattr(ical, "sync_feed", lambda feed: [setattr(feed, "synced_at", utcnow()), setattr(feed, "busy", {})])
+    monkeypatch.setattr(ical, "sync_feed", lambda feed, *_: [setattr(feed, "synced_at", utcnow()), setattr(feed, "busy", {})])
     r = phone.post("takvimler", {"label": "Oda 101", "url": "https://ornek.test/101.ics", "units": 1})
     assert r.status_code == 200, r.text
     feed = next(f for f in phone.get("ayarlar").json()["calendars"] if f["label"].startswith("Oda 101"))
@@ -291,7 +325,7 @@ def test_calendars_are_added_and_removed(phone, monkeypatch, db, demo_hotel):
 def test_unreadable_and_repeated_calendars_are_told(phone, monkeypatch, db, demo_hotel):
     from app.services import ical
 
-    def read(feed):
+    def read(feed, *_):
         feed.busy, feed.error = {}, "Takvim okunamadı."
         return "bozuk" not in feed.url
 
@@ -305,6 +339,84 @@ def test_unreadable_and_repeated_calendars_are_told(phone, monkeypatch, db, demo
     finally:
         db.execute(delete(IcalFeed).where(IcalFeed.url.in_([good, bad])))
         db.commit()
+
+
+def test_one_broken_calendar_does_not_stop_the_others(phone, monkeypatch, db, demo_hotel):
+    from app.services import ical
+
+    def read(feed, *_):
+        if "bozuk" in feed.url:
+            raise RuntimeError("beklenmeyen")
+        feed.busy, feed.synced_at = {}, utcnow()
+        return True
+
+    monkeypatch.setattr(ical, "sync_feed", read)
+    good, bad = "https://ornek.test/iyi2.ics", "https://ornek.test/bozuk2.ics"
+    try:
+        r = phone.post("takvimler", {"label": "", "url": f"{bad}\n{good}", "units": 1})
+        assert r.status_code == 200 and r.json()["failed"] == [bad], r.text
+        feed = db.execute(select(IcalFeed).where(IcalFeed.url == good)).scalar_one()
+        db.add(IcalFeed(hotel_id=feed.hotel_id, label="Bozuk", url=bad, units=1, busy={}))
+        db.commit()
+        ok, failed = ical.sync_all(db)
+        assert ok >= 1 and failed == 1
+    finally:
+        db.rollback()
+        db.execute(delete(IcalFeed).where(IcalFeed.url.in_([good, bad])))
+        db.commit()
+
+
+def test_room_count_saved_while_calendars_are_read_is_kept(phone, monkeypatch, db, demo_hotel):
+    from app.services import ical
+
+    before, urls = demo_hotel.room_count, [f"https://ornek.test/oda{i}.ics" for i in range(3)]
+    had = sum(f.units for f in db.execute(select(IcalFeed).where(IcalFeed.hotel_id == demo_hotel.id)).scalars())
+
+    def read(feed, *_):
+        feed.busy, feed.synced_at = {}, utcnow()
+        return True
+
+    def colleague(feeds):  # okuma sürerken iş arkadaşı sitede oda sayısını yükseltir
+        with SessionLocal() as other:
+            other.get(Hotel, demo_hotel.id).room_count = had + 50
+            other.commit()
+        return [f for f in feeds if read(f)], {}
+
+    monkeypatch.setattr(panel, "_read", colleague)
+    monkeypatch.setattr(ical, "sync_feed", read)
+    try:
+        demo_hotel.room_count = 1
+        db.commit()
+        assert phone.post("takvimler", {"label": "", "url": "\n".join(urls), "units": 1}).status_code == 200
+        db.expire_all()
+        assert db.get(Hotel, demo_hotel.id).room_count == had + 50
+    finally:
+        db.execute(delete(IcalFeed).where(IcalFeed.url.in_(urls)))
+        db.get(Hotel, demo_hotel.id).room_count = before
+        db.commit()
+
+
+def test_the_scan_keeps_the_star_the_hotel_chose(phone, db, demo_hotel):
+    from app.services.pipeline import upsert_hotel
+    from app.services.providers.base import HotelInfo
+
+    h = db.get(Hotel, demo_hotel.id)
+    before, star = phone.get("ayarlar").json()["values"], h.star_rating
+    listed = HotelInfo(h.source_id, h.name, h.province, h.district, star_rating=star)
+    try:
+        h.star_rating = None  # yıldızı hiç bilinmeyen otel "Yıldızı yok" derse o da seçimdir
+        db.commit()
+        for choice, kept in (("0", None), ("2", 2)):
+            assert phone.post("ayarlar", {"values": {"star_rating": choice}}).status_code == 200
+            db.expire_all()
+            assert upsert_hotel(db, listed).star_rating == kept
+    finally:
+        db.rollback()
+        assert phone.post("ayarlar", {"values": before}).status_code == 200
+        db.execute(delete(AppSetting).where(AppSetting.key == f"star:{demo_hotel.id}"))
+        db.commit()
+    db.expire_all()
+    assert upsert_hotel(db, HotelInfo(h.source_id, h.name, h.province, h.district, star_rating=star)).star_rating == star
 
 
 def test_star_rating_can_be_cleared_and_room_count_is_required(phone, db, demo_hotel):

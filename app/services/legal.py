@@ -16,11 +16,14 @@ _PARTS = {
         ("Haklarınız", "KVKK madde 11 kapsamındaki haklarınız için {contact}."),
     ],
     "gizlilik": [
-        ("Topladığımız veriler", "Hesap bilgileri, otel için girdiğiniz fiyat, gider, doluluk ve takvim bilgileri ve hizmet kullanım kayıtları. Rakip analizi için kullanılan fiyat verileri halka açık kaynaklardan ve lisanslı API sağlayıcılarından alınır."),
+        ("Topladığımız veriler", "Ad soyad, e-posta adresi, oturum ve işlem kayıtları (IP adresi, zaman), otel için girdiğiniz fiyat, gider, doluluk ve takvim bilgileri. Rakip analizi için kullanılan fiyat verileri halka açık kaynaklardan ve lisanslı API sağlayıcılarından alınır."),
+        ("Verilerin paylaşımı", "{app} verilerinizi satmaz ve reklam için kullanmaz. Veriler yalnızca hizmetin çalışması için gereken sağlayıcılarda işlenir (barındırma ve e-posta sağlayıcılarının adları yayına alınmadan önce buraya eklenecek)."),
+        ("Güvenlik", "Parolanız ve telefon uygulamasının oturum anahtarı sunucuda açık halde tutulmaz, yalnızca geri çevrilemeyen özetleri saklanır. Telefon uygulaması sunucuya şifreli bağlantıyla (https) ulaşır."),
         ("Çerezler", "Yalnızca oturum açık kalsın diye zorunlu bir oturum çerezi kullanılır. Reklam veya izleme çerezi kullanılmaz."),
         ("Telefon uygulaması", "Uygulama, oturum anahtarınızı telefonunuzun güvenli alanında, son açtığınız ekranların verisini de uygulamanın kendi alanında saklar; çıkış yaptığınızda ikisi de silinir. "
                                "Bildirim izni yalnızca sizin kurduğunuz günlük hatırlatma içindir. Uygulamada reklam ve izleme aracı yoktur."),
         ("Saklama süresi", "Abonelik iptalinden sonra hesap verileri 30 gün saklanır, ardından silinir veya anonimleştirilir. Hesabınızı uygulamadaki Hesabım ekranından silerseniz ad, e-posta ve oturum bilgileriniz hemen silinir; otelin başka kullanıcısı yoksa takvimleriniz, kurallarınız, önerileriniz ve bildirimleriniz de silinir. Fatura kayıtları yasal süreleri boyunca saklanır."),
+        ("İletişim", "Gizlilikle ilgili sorularınız ve silme talepleriniz için {contact}."),
     ],
     "kullanim-kosullari": [
         ("Hizmetin kapsamı", "{app}, fiyat önerisi sunan bir karar destek aracıdır. Fiyatların uygulanması ve sonuçları tamamen tesisin sorumluluğundadır."),

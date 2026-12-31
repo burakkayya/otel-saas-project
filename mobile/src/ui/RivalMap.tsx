@@ -9,22 +9,30 @@ import type { RivalMap as MapData } from "@/lib/types";
 import { T } from "./Type";
 
 /** Otelin gerçek çevresi. Zemin çizimi sunucudan gelir, işaretleri uygulama koyar. */
-export function RivalMap({ map }: { map: MapData }) {
+export function RivalMap({ map, at }: { map: MapData; at: number }) {
   const theme = useTheme();
-  const [ground, setGround] = useState<string | null>(null);
+  const [ground, setGround] = useState<{ svg: string; scale: number } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const ready = ground?.scale === map.scale;
   const [width, setWidth] = useState(0);
   useEffect(() => {
+    if (ready) return; // zemin gelmediyse ekran her yenilendiğinde (at) yeniden istenir
     let live = true;
-    request<string>("/rakipler/harita.svg", { text: true }).then((svg) => { if (live && svg.startsWith("<svg")) setGround(svg); }, () => {});
+    const done = (svg: string) => {
+      if (!live) return;
+      if (svg.startsWith("<svg")) setGround({ svg, scale: map.scale });
+      setFailed(!svg.startsWith("<svg"));
+    };
+    request<string>("/rakipler/harita.svg", { text: true }).then(done, () => done(""));
     return () => { live = false; };
-  }, [map.scale]);
+  }, [map.scale, at, ready]);
   const height = (width * map.h) / map.w;
   const far = map.points.filter((p) => p.far).length;
   return (
     <View style={styles.box}>
-      <View accessible accessibilityRole="image" accessibilityLabel={`Harita: oteliniz ortada, çevresinde ${map.points.map((p) => `${p.rank}: ${p.name}, ${num(p.km, 1)} km`).join("; ")}`}
+      <View testID={ready ? "harita" : undefined} accessible accessibilityRole="image" accessibilityLabel={`Harita: oteliniz ortada, çevresinde ${map.points.map((p) => `${p.rank}: ${p.name}, ${num(p.km, 1)} km`).join("; ")}`}
         onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={[styles.map, { height, backgroundColor: "#0c1c53" }]}>
-        {ground && width ? <View style={StyleSheet.absoluteFill}><SvgXml xml={ground} width={width} height={height} /></View> : null}
+        {ground && ready && width ? <View style={StyleSheet.absoluteFill}><SvgXml xml={ground.svg} width={width} height={height} /></View> : null}
         {width ? (
           <Svg width={width} height={height} viewBox={`${-map.w / 2} ${-map.h / 2} ${map.w} ${map.h}`} style={StyleSheet.absoluteFill}>
             {map.rings.map(([km, r]) => (
@@ -51,6 +59,7 @@ export function RivalMap({ map }: { map: MapData }) {
           </Svg>
         ) : null}
       </View>
+      {failed && !ready ? <T variant="small" tone="ink2">Harita zemini yüklenemedi. Yeniden denemek için ekranı aşağı çekin.</T> : null}
       <T variant="small" tone="muted">{far ? "Kesik çizgili oteller haritanın dışındadır. " : ""}Harita © OpenStreetMap katkıcıları</T>
     </View>
   );

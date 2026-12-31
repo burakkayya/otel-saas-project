@@ -44,6 +44,41 @@ def test_redirect_to_private_address_is_rejected():
     assert "VEVENT" in ical.fetch("webcal://93.184.216.34/a.ics", ok)
 
 
+def _answers(handler) -> httpx.Client:
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_malformed_addresses_are_told_not_raised():
+    ok = _answers(lambda r: httpx.Response(200, text=ICS))
+    for url in ("https://93.184.216.34/1.ics?s=x\tOda 101", "https://[x/a.ics"):  # tablodan iki sütun yapıştırılmış; bozuk adres
+        with pytest.raises(ical.IcalError):
+            ical.fetch(url, ok)
+    broken = _answers(lambda r: httpx.Response(302, headers={"location": "https://[x"}))
+    with pytest.raises(ical.IcalError):
+        ical.fetch("https://93.184.216.34/a.ics", broken)
+
+
+def test_a_dripping_server_cannot_hold_the_job(monkeypatch):
+    now = iter(range(0, 10_000, 4))  # her okumada dört saniye geçer
+    monkeypatch.setattr(ical.time, "monotonic", lambda: next(now))
+    read = []
+
+    def drip():
+        for _ in range(1000):
+            read.append(1)
+            yield b"BEGIN:VCALENDAR"
+
+    with pytest.raises(ical.IcalError, match="zamanında"):
+        ical.fetch("https://93.184.216.34/a.ics", _answers(lambda r: httpx.Response(200, content=drip())))
+    assert len(read) < 10
+
+
+def test_secret_calendar_links_stay_out_of_the_log(caplog):
+    with caplog.at_level("INFO"):
+        ical.fetch("https://93.184.216.34/a.ics?s=gizli", _answers(lambda r: httpx.Response(200, text=ICS)))
+    assert "gizli" not in caplog.text
+
+
 def test_market_compression_uses_only_active_competitors():
     d = date(2027, 2, 1)
 

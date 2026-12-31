@@ -12,15 +12,15 @@ const SHUTTERS = slats([10, 67]), CLOSED = slats([27.5, 49]);
 const RAILS = [8, 15.8, 23.6, 31.4, 39.2, 47, 54.8, 62.6, 70.4, 78.2].map((x) => `M${x} 80v24`).join("");
 
 /** Otelin cephesi: her pencere bir gece. Işığın rengi ne yapılacağını, tabela fiyatı söyler. */
-export function Facade({ nights, selected, onSelect }: { nights: Night[]; selected: number; onSelect: (i: number) => void }) {
+export function Facade({ nights, selected, onSelect, room }: { nights: Night[]; selected: number; onSelect: (i: number) => void; room: string }) {
   const theme = useTheme();
   const list = useRef<FlatList<Night>>(null);
   const scale = Math.min(useWindowDimensions().fontScale, 1.5);
   const width = WIDTH * Math.max(1, scale * 0.9);
-  // Yeni veri ya da başka oda: seçili gece görünür kalır
+  // Başka oda ya da yeni gün: seçili gece görünür kalır. Sessiz yenileme, kaydırılmış şeridi yerinden oynatmaz
   const start = useRef(0);
   start.current = Math.max(0, selected - 1) * width;
-  useEffect(() => { list.current?.scrollToOffset({ offset: start.current, animated: false }); }, [nights]);
+  useEffect(() => { list.current?.scrollToOffset({ offset: start.current, animated: false }); }, [room, nights[0]?.day, nights.length]);
   return (
     <FlatList
       ref={list}

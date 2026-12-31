@@ -25,7 +25,7 @@ export default function Rivals() {
             <T variant="title">{d.title}</T>
             <T tone="ink2">Gerçek rakibiniz mi? Onaylayın ya da çıkarın.</T>
           </View>
-          {d.map ? <RivalMap map={d.map} /> : null}
+          {d.map ? <RivalMap map={d.map} at={rivals.at} /> : null}
           <Panel flush>
             {d.rivals.map((r, i) => (
               <View key={r.id}>

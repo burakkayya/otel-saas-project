@@ -20,7 +20,15 @@ npm run typecheck
 npm test
 export OTELRADAR_SUNUCU=https://alan-adiniz      # öykünücüde deneme: http://10.0.2.2:8020
 npx expo prebuild --platform android --no-install
-cd android && ./gradlew assembleRelease          # mağaza paketi: bundleRelease
+cd android && ./gradlew assembleRelease          # deneme paketi
+```
+
+Böyle derlenen paket deneme anahtarıyla imzalanır, Google Play kabul etmez (GitHub'ın ürettiği `android-paket` de böyledir). Mağaza paketi kendi yükleme anahtarınızla, aynı klasörde:
+
+```bash
+./gradlew bundleRelease \
+  -Pandroid.injected.signing.store.file=<anahtar dosyasının tam yolu> -Pandroid.injected.signing.store.password=<parola> \
+  -Pandroid.injected.signing.key.alias=<ad> -Pandroid.injected.signing.key.password=<parola>
 ```
 
 iPhone (macOS'ta, aynı terminalde; Xcode adresi derlerken de okur):
@@ -42,8 +50,8 @@ open build/OtelRadar.xcarchive                   # Organizer: Distribute App
 ## Mağazaya çıkmadan önce
 
 1. Sunucu https ile yayında olmalı, `OTELRADAR_SUNUCU` onu göstermeli.
-2. Yasal metinler onaylanmalı (`app/services/legal.py`, `DRAFT = False`) ve gizlilik metninin site adresi mağaza sayfasına yazılmalı.
-3. Apple Developer ve Google Play hesapları, imza anahtarları (depoya konmaz).
-4. İnceleme için, verisi dolu bir otelin deneme hesabı ve "hesaplar site üzerinden açılır, uygulamada satış yoktur" notu.
+2. Destek adresi (`SUPPORT_EMAIL`) ile barındırma ve e-posta sağlayıcılarının adı yazılmalı, yasal metinler onaylanmalı (`app/services/legal.py`, `DRAFT = False`) ve gizlilik metninin site adresi mağaza sayfasına yazılmalı.
+3. Apple Developer ve Google Play hesapları, imza anahtarları (depoya konmaz; Android için yukarıdaki imzalı komut).
+4. İnceleme için, verisi dolu bir otelin deneme hesabı ve şu not: "OtelRadar is a business service (guideline 3.1.3(c)) that we sell directly to hotels only, not to consumers. The app is for existing customers: it has no prices, purchases, sign-up or links to a purchase page."
 5. Google Play veri güvenliği formu ve Apple gizlilik etiketi: ad, e-posta, kullanıcı kimliği, uygulama içi işlemler ve otelin girdiği bilgiler; yalnız uygulamanın çalışması için, izleme yok; hesap uygulamadan silinir.
 6. Her yeni sürümde `app.config.js` içinde `version`, `buildNumber` ve `versionCode` artırılmalı.

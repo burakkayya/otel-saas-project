@@ -29,6 +29,12 @@ export function pct(v: number | null | undefined, decimals = 0, sign = false): s
   return `${zero ? "" : v < 0 ? "−" : sign ? "+" : ""}%${text}`;
 }
 
+/** Fiyat farkı: "+%14", "−%14"; yuvarlanınca sıfır kalan fark "aynı" */
+export function change(v: number | null | undefined): string {
+  const text = pct(v, 0, true);
+  return text === "%0" ? "aynı" : text;
+}
+
 /** "2026-12-30" → yerel gün. new Date(metin) UTC sayar ve batıdaki saat dilimlerinde bir gün geri kayar. */
 export function day(iso: string): Date {
   const [y, m, d] = iso.slice(0, 10).split("-").map(Number);

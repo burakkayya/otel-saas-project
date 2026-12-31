@@ -113,7 +113,8 @@ jobs:
         run: |
           M=$(find android/app/build/intermediates/merged_manifests/release -name AndroidManifest.xml | head -1)
           grep -E "uses-permission|targetSdkVersion|usesCleartextTraffic" "$M"
-          if grep 'uses-permission' "$M" | grep -E 'SCHEDULE_EXACT_ALARM|SYSTEM_ALERT_WINDOW|EXTERNAL_STORAGE|c2dm.permission.RECEIVE'; then echo "::error::Gereksiz izin var"; exit 1; fi
+          # Birden çok özelliği olan izin birkaç satıra yazılır: önce satırlar birleştirilir
+          if tr '\n' ' ' < "$M" | grep -oE '<uses-permission[^>]*>' | grep -E 'SCHEDULE_EXACT_ALARM|SYSTEM_ALERT_WINDOW|EXTERNAL_STORAGE|c2dm.permission.RECEIVE'; then echo "::error::Gereksiz izin var"; exit 1; fi
           if grep 'usesCleartextTraffic="true"' "$M"; then echo "::error::http izni kalmış"; exit 1; fi
       - uses: actions/upload-artifact@v4
         with: { name: android-paket, path: mobile/android/app/build/outputs/bundle/release/app-release.aab }

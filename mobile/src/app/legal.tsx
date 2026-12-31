@@ -12,10 +12,10 @@ import { T } from "@/ui/Type";
 export default function Legal() {
   const { metin } = useLocalSearchParams<{ metin?: string }>();
   const texts = useData<Texts>("/yasal");
-  // Metin açıkken oturum biterse altta dönülecek ekran kalmaz
+  // Metin açıkken oturum açılır ya da biterse altta dönülecek ekran kalmaz
   const { phase } = useSession();
-  const signedIn = useRef(phase === "in");
-  useEffect(() => { if (signedIn.current && phase === "out") router.replace("/sign-in"); }, [phase]);
+  const opened = useRef(phase);
+  useEffect(() => { if (phase !== opened.current) router.replace(phase === "in" ? "/" : "/sign-in"); }, [phase]);
   return (
     <Screen from={texts}>
       {(d) => (
