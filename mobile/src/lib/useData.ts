@@ -9,12 +9,12 @@ const FRESH = 60_000; // bir dakikadan yeni veri ekrana dönüşte yeniden isten
 const LATE = 1_500; // yeni veri bu kadar gecikirse görünen kopyanın zamanı yazılır
 
 let version = 0;
-const watching = new Set<() => Promise<void>>();
+const mounted = new Set<() => Promise<void> | undefined>(); // kurulu ekranlar; yalnız görünen yeniden ister
 
 /** Bir işlem öneriyi, rakibi ya da ayarı değiştirdi: görünen ekran hemen, ötekiler bir sonraki bakışta yenilenir. */
 export async function markChanged(): Promise<void> {
   version += 1;
-  await Promise.all([...watching].map((load) => load()));
+  await Promise.all([...mounted].map((load) => load()));
 }
 
 export type Data<T> = {
@@ -82,11 +82,14 @@ export function useData<T>(path: string): Data<T> {
     const timer = setTimeout(() => { if (navigation.isFocused()) open(); }, 300);
     return () => clearTimeout(timer);
   }, [open, navigation]);
-  useFocusEffect(useCallback(() => {
-    open();
-    watching.add(reload);
-    return () => { watching.delete(reload); };
-  }, [open, reload]));
+  useFocusEffect(useCallback(() => { open(); }, [open]));
+
+  // İşlemden sonra yenileme odak bildirimine bağlı değildir: o an ekranda olup olmadığı sorulur
+  useEffect(() => {
+    const load = () => (navigation.isFocused() ? reload() : undefined);
+    mounted.add(load);
+    return () => { mounted.delete(load); };
+  }, [reload, navigation]);
 
   useEffect(() => {
     const sub = AppState.addEventListener("change", (s) => { if (s === "active") check(); });

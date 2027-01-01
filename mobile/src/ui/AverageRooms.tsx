@@ -15,7 +15,7 @@ export function AverageRooms({ total, now = "", busy, onSave }: { total: number;
   return (
     <>
       <Field label={`Ortalama dolu oda (toplam ${total})`} value={rooms} onChangeText={setRooms} error={error} keyboardType="number-pad" maxLength={4} />
-      <Button label="Kaydet" busy={busy} onPress={save} />
+      <Button label="Kaydet" testID="ortalama-kaydet" busy={busy} onPress={save} />
     </>
   );
 }

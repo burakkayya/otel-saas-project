@@ -296,6 +296,27 @@ def calendars_add(body: Calendars, request: Request, c: AppContext = Depends(sig
     return {"message": message, "failed": failed}
 
 
+class TypeCalendar(BaseModel):
+    room_type: int | None = None  # None: tip listede yok, new_room adıyla eklenir
+    new_room: str = Field("", max_length=200)
+    url: str = Field(max_length=2000)
+    rooms: str = Field(max_length=10)
+
+
+@api.post("/takvimler/oda-tipi")
+def type_calendar_add(body: TypeCalendar, request: Request, c: AppContext = Depends(signed_in), db: Session = Depends(get_db)):
+    rooms = int(body.rooms) if body.rooms.strip().isdecimal() else 0
+    try:
+        added, message, _, _ = panel.add_type_calendar(db, c.hotel, body.room_type, body.new_room, body.url, rooms)
+    except LookupError as exc:
+        raise HTTPException(404, "Bu oda tipi artık yok.") from exc
+    if not added:
+        raise panel.Refused(message)
+    audit(db, request, c.user, "calendar_added", "hotel", c.hotel.id, {"count": added})
+    db.commit()
+    return {"message": message}
+
+
 @api.delete("/takvimler/{feed_id}")
 def calendar_remove(feed_id: int, request: Request, c: AppContext = Depends(signed_in), db: Session = Depends(get_db)):
     feed = db.get(IcalFeed, feed_id)

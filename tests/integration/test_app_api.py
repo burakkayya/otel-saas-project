@@ -322,6 +322,39 @@ def test_calendars_are_added_and_removed(phone, monkeypatch, db, demo_hotel):
     assert phone.client.delete(f"{API}/takvimler/{feed['id']}").status_code == 404
 
 
+def test_average_occupancy_is_asked_and_shown_in_the_suggestion(phone, db, demo_hotel):
+    asked = phone.get("bugun").json()["ask_rooms"]
+    assert asked and asked["total"] == demo_hotel.room_count
+    try:
+        assert phone.post("doluluk", {"rooms": "3"}).status_code == 200
+        assert phone.get("bugun").json()["ask_rooms"] is None
+        for row in phone.get("oneriler").json()["rows"][:10]:
+            assert phone.get(f"oneriler/{row['id']}").status_code == 200
+    finally:
+        db.execute(delete(AppSetting).where(AppSetting.key == f"average_rooms:{demo_hotel.id}"))
+        db.commit()
+
+
+def test_one_link_per_room_type(phone, monkeypatch, db, demo_hotel):
+    from app.services import ical
+
+    monkeypatch.setattr(ical, "sync_feed", lambda feed, *_: [setattr(feed, "synced_at", utcnow()), setattr(feed, "busy", {})] and True)
+    room = phone.get("ayarlar").json()["room_types"][0]
+    url = "https://ornek.test/tip.ics"
+    body = {"room_type": int(room["id"]), "url": url, "rooms": "4"}
+    try:
+        assert phone.post("takvimler/oda-tipi", {**body, "rooms": "x"}).status_code == 422
+        assert phone.post("takvimler/oda-tipi", {**body, "room_type": 999999}).status_code == 404
+        r = phone.post("takvimler/oda-tipi", body)
+        assert r.status_code == 200, r.text
+        form = phone.get("ayarlar").json()
+        assert any(c["label"].endswith("(oda tipi)") for c in form["calendars"])
+    finally:
+        for feed in db.execute(select(IcalFeed).where(IcalFeed.url == url)).scalars():
+            db.delete(feed)
+        db.commit()
+
+
 def test_unreadable_and_repeated_calendars_are_told(phone, monkeypatch, db, demo_hotel):
     from app.services import ical
 

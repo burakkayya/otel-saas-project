@@ -29,7 +29,9 @@ final class OtelRadarTest: XCTestCase {
     /// Görünene dek kaydırıp dokunur; sekme çubuğunun altında kalana dokunmaz.
     func tap(_ e: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         see(e, what, file: file, line: line)
-        for _ in 0..<10 where !e.isHittable || e.frame.midY > app.frame.height * 0.86 { app.swipeUp(velocity: .slow) }
+        // Klavyenin altında kalan öğe "dokunulabilir" görünür ama dokunuş tuşa gider: klavyenin üstüne kaydırılır
+        let limit = { self.app.keyboards.firstMatch.exists ? self.app.keyboards.firstMatch.frame.minY - 8 : self.app.frame.height * 0.86 }
+        for _ in 0..<10 where !e.isHittable || e.frame.midY > limit() { app.swipeUp(velocity: .slow) }
         if !e.isHittable { fail("Dokunulamadı: \(what)", file, line) }
         e.tap()
     }
@@ -145,6 +147,22 @@ final class OtelRadarTest: XCTestCase {
         tab("Sonuçlar"); tap(button("Geçmiş test"), "Geçmiş test"); see("Veri alınamadı"); shot("21-veri-yok")
         server("basla"); button("Yeniden dene").tap(); see("gün önceden", 60); shot("22-geri-geldi"); app.navigationBars.buttons.firstMatch.tap() // üstteki ekranda sekme çubuğu yok
         server("bozuk"); tab("Bugün"); see(id("bugun"), "bugün"); pull(); see("Gösterilen veri"); server("basla")
+    }
+
+    func test8_doluluk_ve_oda_tipi() {
+        open(); tab("Bugün")
+        let rooms = app.textFields.matching(NSPredicate(format: "label BEGINSWITH %@", "Ortalama dolu oda")).firstMatch
+        tap(rooms, "ortalama doluluk"); rooms.typeText("3"); shot("29-doluluk-sor"); tap(id("ortalama-kaydet"), "ortalama-kaydet")
+        let before = "klavye \(app.keyboards.firstMatch.exists ? "\(app.keyboards.firstMatch.frame)" : "yok")"
+        if !rooms.waitForNonExistence(timeout: 30) { // tek satırda yazılır: kütükte yalnız hata satırı görünür
+            XCTFail("soru kalkmadı; düğme \(id("ortalama-kaydet").frame), \(before); ekranda: " + app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ").replacingOccurrences(of: "\n", with: " "))
+        }
+        tab("Ayarlar")
+
+        tap(button("Doluluk takvimleri"), "Doluluk takvimleri"); see(id("takvimler"), "takvimler"); tap("tip-ekle")
+        see(id("tip-adresi-hata"), "bağlantı hatası"); shot("32-oda-tipi-hata")
+        type("tip-oda", "4"); type("tip-adresi", "https://ornek.invalid/tip.ics"); tap("tip-ekle")
+        see("ulaşılamadı"); shot("33-oda-tipi-okunamadi")
     }
 
     func test7_koyu_yatay_ve_cikis() {

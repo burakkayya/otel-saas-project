@@ -75,7 +75,7 @@ function Body({ data }: { data: TodayData }) {
       {data.ask_rooms ? (
         <Panel>
           <T variant="heading">Son 30 gecede ortalama kaç odanız doluydu?</T>
-          <T tone="ink2">Yaklaşık bir sayı yeter. Oteliniz boşken gereksiz zam önerilmez.</T>
+          <T tone="ink2">Yaklaşık bir sayı yeter. Öneriler buna göre zam ya da indirim ister.</T>
           <AverageRooms total={data.ask_rooms.total} busy={!!busy} onSave={(rooms) => void act({ path: "/doluluk", body: { rooms } })} />
         </Panel>
       ) : null}

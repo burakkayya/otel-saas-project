@@ -85,6 +85,8 @@ try {
   online(false); await wait(3000); online(true); sh("cmd uimode night no; settings put system accelerometer_rotation 0; settings put system user_rotation 0; settings put system font_scale 1.0; settings put global heads_up_notifications_enabled 0; settings put secure show_ime_with_hard_keyboard 1; settings put global hide_error_dialogs 1; settings put global window_animation_scale 0; settings put global transition_animation_scale 0"); // öykünücünün kendi uyarıları ekranı örtmesin; uygulamanınkiler sonda kütükten okunur
   const stuck = find(/^(Wait|Bekle)$/); if (stuck) { sh(`input tap ${stuck.x} ${stuck.y}`); await wait(1500); } // yeni açılan öykünücünün kendi "yanıt vermiyor" penceresi
   await until("telefon demo sunucuya ulaşır", () => sh("nc -w 3 10.0.2.2 8020 </dev/null; echo $?").trim() === "0", 90000);
+  // Deneme verisinde ortalama doluluk yazılı olabilir: Bugün ekranındaki soru için silinir
+  if (process.env.SUNUCU) docker("exec", process.env.SUNUCU, "python", "-c", "from app.db import SessionLocal as S\nfrom app.models import AppSetting\nfrom sqlalchemy import delete\ndb=S(); db.execute(delete(AppSetting).where(AppSetting.key.like('average_rooms:%'))); db.commit()");
   sh("logcat -c"); launch();
 
   await see("eposta", 60000); await wait(600); shot("01-giris");
@@ -133,6 +135,21 @@ try {
   await fill("min_price_eur", ""); await fill("max_price_eur", ""); await hideKeyboard(); await tap("kaydet", reach); await see(/Ayarlar kaydedildi/); back(); await see("ayarlar");
   ok("Fiyat kuralları kaydedilir; yanlış değerde hata alanın altında yazar");
 
+  if (process.env.SUNUCU) {
+  await tap(/^Bugün$/); await see("bugun"); // etiket de aynı adı taşır: yazı kutusuna dokunulur
+  const box = async () => { await reach(/^Ortalama dolu oda/); return until("ortalama doluluk kutusu", () => nodes().find((n) => /EditText/.test(n.cls) && /Ortalama dolu oda/.test(n.desc))); };
+  await fill(/^Ortalama dolu oda/, "3", box); await hideKeyboard(); shot("45-doluluk-sor"); await tap(/^Kaydet$/, reach);
+  await until("soru kalkar", () => !find(/^Ortalama dolu oda/)); await wait(700); shot("46-doluluk-kaydedildi");
+  ok("Ortalama doluluk Bugün ekranında sorulur; yazınca soru kalkar");
+  }
+
+  await tap(/^Ayarlar$/); await see("ayarlar");
+  await tap(/^Doluluk takvimleri$/); await see("takvimler"); await tap("tip-ekle", reach); await see("tip-adresi-hata"); assert(find("tip-oda-hata") || (await reach("tip-oda-hata"))); shot("48-oda-tipi-hata");
+  await fill("tip-oda", "4", reach); await hideKeyboard(); await fill("tip-adresi", "https://ornek.invalid/tip.ics", reach); await hideKeyboard(); // uyarı 4 saniye görünür: yavaş öykünücü kaçırırsa yeniden basılır
+  await until("okunamayan bağlantı uyarısı", async () => { await tap("tip-ekle", reach); return see(/ulaşılamadı|okunamadı/, 6000).catch(() => null); }, 90000); await wait(500); shot("49-oda-tipi-okunamadi");
+  back(); await see("ayarlar");
+  ok("Oda tipi takvimi formu eksik alanı ve okunamayan bağlantıyı söyler");
+
   await tap(/^Sonuçlar$/); await tap("raporlara-git", reach); await see("raporlar"); shot("20-raporlar"); await tap(/dosyayı al/);
   await until("paylaşım penceresi", () => /chooser|resolver/i.test(top()), 40000); await wait(1000); shot("21-paylas"); back(); await until("uygulamaya dönüş", () => top().startsWith(APP)); back();
   ok("Rapor dosyası telefonun paylaşım penceresinde açılır");
@@ -150,7 +167,7 @@ try {
   await tap(/^Ayarlar$/); await tap("hatirlatma"); await until("hatırlatma açık", () => find("hatirlatma-ac").checked); back();
   ok("Uygulama kapatılıp açılınca oturum ve hatırlatma sürer");
 
-  online(false); await wait(2500); await tap(/^Pazar$/); await see("pazar"); swipe(0.3, 0.8); await see(/Gösterilen veri/); /* taze veri kendiliğinden yenilenmez: aşağı çekilir */ await wait(500); shot("25-cevrimdisi");
+  online(false); await wait(2500); await tap(/^Pazar$/); await see("pazar"); swipe(0.3, 0.8); await see(/Gösterilen veri/, 8000).catch(() => { swipe(0.3, 0.8); return see(/Gösterilen veri/); }); // yavaş öykünücüde ilk çekme kaçabiliyor /* taze veri kendiliğinden yenilenmez: aşağı çekilir */ await wait(500); shot("25-cevrimdisi");
   await tap(/^Talep takvimi/, reach); await wait(1500); back();
   await tap(/^Sonuçlar$/); await tap(/^Geçmiş test/, reach); await see(/Veri alınamadı/); shot("26-veri-yok");
   online(true); await wait(6000); await tap(/^Yeniden dene$/); await see(/gün önceden/, 60000); shot("27-geri-geldi"); back();

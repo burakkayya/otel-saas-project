@@ -131,7 +131,7 @@ def state(db: Session, user, hotel: Hotel) -> dict:
 # --------------------------------------------------------------------------- bugün
 def today(db: Session, hotel: Hotel) -> dict:
     v = panel.dashboard(db, hotel)
-    data, tonight, ready = v["data"], v["occ"]["tonight"], v["ready"]
+    data, tonight = v["data"], v["occ"]["tonight"]
     counts, k, c = data["action_counts"], data["kpi"], data["chart"]
     priced = counts["raise"] + counts["lower"] + counts["hold"]
     est, expected = tonight.get("own_est"), (data["today_row"] or {}).get("expected_occ")
@@ -145,7 +145,7 @@ def today(db: Session, hotel: Hotel) -> dict:
             {"id": n["i"], "look": n["c"], "day": n["d"], "price": n["p"], "now": n["n"], "head": n["h"], "why": n["y"], "confidence": n["g"],
              "outcome": n["o"], "label": n["l"], "sum": n["m"]} for n in r["nights"]]} for r in v["rooms"]],
         "setup": bool(hotel.settings and not hotel.settings.onboarding_done),
-        "ask_rooms": {"total": hotel.room_count} if panel.asks_average(hotel, ready) else None,
+        "ask_rooms": {"total": hotel.room_count} if v["ask_average"] else None,
         "focus": {
             "text": f"Önümüzdeki 30 günde {action_sentence(counts, '', '')}." if counts["raise"] or counts["lower"]
             else "Önümüzdeki 30 gün fiyatlarınız yerinde." if priced else "Şu anki fiyatınız henüz gözlenmedi.",
@@ -170,6 +170,11 @@ def today(db: Session, hotel: Hotel) -> dict:
                         band={"label": "Rakiplerin orta yarısı", "low": c["p25"], "high": c["p75"], "color": "series-3"})),
         ],
     }
+
+
+def amount(value) -> str:
+    """Forma yazılan sayı: virgüllü, boşsa boş."""
+    return "" if value is None else f"{float(value):g}".replace(".", ",")
 
 
 def night_row(r: dict) -> dict:
@@ -219,7 +224,7 @@ def suggestion(db: Session, hotel: Hotel, s: PriceSuggestion) -> dict:
                        + ([("Bu tarihte beklenen", occ(r["expected_occ"]), None)] if r.get("expected_occ") is not None else [])
                        + [("Rakiplerin doluluğu", occ(occupancy.get("comp")), None)]),
         "sections": [
-            section("fiyat", "Fiyat nasıl oluştu?", f"{fmt_eur(r.get('comp_median'))} rakip fiyatından {fmt_eur(price)} öneriye",
+            section("fiyat", "Fiyat nasıl oluştu?", _price_from(r, price),
                     {"t": "steps", "items": [{"label": STEP_LABELS.get(st["label"], st["label"]), "kind": st["kind"], "left": st["left"], "width": st["width"], "up": st["delta"] > 0,
                                               "value": (("+" if st["delta"] > 0 else "") + fmt_eur(st["delta"])) if st["kind"] == "delta" else fmt_eur(st["end"])} for st in v["steps"]]},
                     text(f"Öneri {fmt_eur(floor)} ile {fmt_eur(ceiling)} sınırları içinde tutuldu. Strateji: {STRATEGY_LABEL.get(r.get('strategy'), r.get('strategy') or '—')}.", "note")),
@@ -234,6 +239,12 @@ def suggestion(db: Session, hotel: Hotel, s: PriceSuggestion) -> dict:
                              [[fmt_date(h.created_at, "datetime"), fmt_eur(h.suggested_price), fmt_eur(h.price_floor), fmt_eur(h.price_ceiling)] for h in reversed(v["history"])]))] if len(v["history"]) > 1 else []),
         ],
     }
+
+
+def _price_from(r: dict, price: float) -> str:
+    """Önerinin başladığı fiyat: otelin kendi fiyatından başlayan kuralda o, değilse rakipler."""
+    base, what = (r["calendar"]["base"], "kendi fiyatınızdan") if r.get("calendar") else (r.get("comp_median"), "rakip fiyatından")
+    return f"{fmt_eur(base)} {what} {fmt_eur(price)} öneriye"
 
 
 def _rival_note(c: dict) -> str | None:
@@ -277,6 +288,13 @@ def _inputs(s: PriceSuggestion, r: dict, v: dict) -> list[dict]:
         out.append(row("Satışınızdan öğrenilen düzey", "1,00 düzeyiniz doğru", fmt_number(r["level_factor"], 2)))
     if r.get("trial_pct"):
         out.append(row("Fiyat denemesi", "Kurayla; misafirin tepkisi ölçülüyor", fmt_pct(r["trial_pct"], 1, True)))
+    if n := r.get("calendar"):
+        near = f"; puanı benzeyen otellere göre {fmt_pct(n['gap_pct'], 0, True)}" if n.get("gap_pct") is not None else ""
+        if n.get("calendar", True):
+            full, seen = n["all"]
+            out.append(row("Takviminiz", f"Son {seen} gecenin {full} tanesinde {'bu oda tipi' if n['by_type'] else 'bağlı odalarınızın hepsi'} doldu{near}"))
+        else:
+            out.append(row("Ortalama doluluğunuz", (f"%{n['average']}" if n.get("average") is not None else "Girilmedi") + near))
     out += [row("Toplam ayarlama", None, fmt_pct((r.get("adjustments_pct") or {}).get("total"), 1, True)),
             row("Tahmini üst sınır", r.get("wtp_note"), fmt_eur(r.get("wtp_upper_estimate")))]
     if o and o.revpar_index is not None:
@@ -539,23 +557,26 @@ def settings_form(db: Session, hotel: Hotel) -> dict:
     v = panel.settings_state(db, hotel)
     hs, ready = v["hs"], v["ready"]
 
-    def number(value) -> str:
-        return "" if value is None else f"{float(value):g}".replace(".", ",")
-
     found = BOARDS[v["board_found"]] if v["board_found"] else "henüz bilinmiyor"
     avg = ready["average"]
-    learning = (f"Öneriler kendi satışınızdan öğreniyor. Takvimlerden {ready['rooms']} odanızın satışı izleniyor." if ready["on"] else
-                f"Öneriler henüz kendi satışınızdan öğrenmiyor. Her odanın takvimini ayrı ayrı bağlayın: en az {ready['need']} oda gerekiyor, şu an {ready['rooms']} oda bağlı.")
+    if ready["on"]:
+        learning = ("Öneriler kendi satışınızdan öğreniyor.", f"Takvimlerden {ready['rooms']} odanızın satışı izleniyor.")
+    elif ready["shares"]:
+        learning = ("Öneriler dolan gecelerinize bakıyor.", "İndirim ancak benzer geceleriniz dolmuyorsa ve rakipler de ucuzladıysa ya da siz benzer otellerden pahalıysanız önerilir. "
+                    f"Kendi satışınızdan öğrenmesi için en az {ready['need']} odanın takvimi tek tek bağlanmalı, şu an {ready['rooms']} oda bağlı.")
+    else:
+        learning = ("Takvim bağlarsanız öneriler dolan gecelerinizi de görür.", "Bağlı değilken öneriler yazdığınız ortalama doluluğa dayanır.")
     return {
-        "values": {"strategy": hs.strategy, "min_price_eur": number(hs.min_price_eur), "max_price_eur": number(hs.max_price_eur), "room_cost_eur": number(v["room_cost"]),
-                   "floor_below_p25_pct": number(hs.floor_below_p25_pct), "ceiling_margin_pct": number(hs.ceiling_margin_pct), "tolerance_pct": number(hs.tolerance_pct),
+        "values": {"strategy": hs.strategy, "min_price_eur": amount(hs.min_price_eur), "max_price_eur": amount(hs.max_price_eur), "room_cost_eur": amount(v["room_cost"]),
+                   "floor_below_p25_pct": amount(hs.floor_below_p25_pct), "ceiling_margin_pct": amount(hs.ceiling_margin_pct), "tolerance_pct": amount(hs.tolerance_pct),
                    "room_count": str(hotel.room_count or ""), "star_rating": str(hotel.star_rating or ""), "hotel_type": hotel.hotel_type or "auto", "board": v["board"] or "auto"},
         "strategies": [{"id": k, "name": name, "text": {"conservative": "Küçük değişiklikler; rakiplere yakın kalır.", "balanced": "Talebe ölçülü tepki verir. Çoğu otel için uygun.",
                                                         "aggressive": "Talep değiştiğinde daha büyük adımlar atar."}[k]} for k, name in STRATEGY_LABEL.items()],
         "hotel_types": [{"id": "auto", "name": f"Otomatik ({hotel_types.LABELS[hotel_types.guess(hotel)[0]].lower()})"}, *options(hotel_types.LABELS)],
         "boards": [{"id": "auto", "name": f"Otomatik ({found})"}, *options(BOARDS, True)],
-        "calendars": [{"id": f.id, "label": f.label, "units": f.units, "error": f.error, "text": f.error or f"{len(f.busy or {})} dolu gece, {fmt_date(f.synced_at, 'datetime')}"} for f in v["feeds"]],
-        "learning": {"on": ready["on"], "text": learning}, "measuring": ready["measuring"] if ready["on"] else None,
+        "room_types": [{"id": str(r.id), "name": r.raw_name} for r in v["room_list"]],
+        "calendars": [{"id": f.id, "label": f.label + (" (oda tipi)" if f.room and f.room.whole else ""), "units": f.units, "error": f.error, "text": f.error or f"{len(f.busy or {})} dolu gece, {fmt_date(f.synced_at, 'datetime')}"} for f in v["feeds"]],
+        "learning": {"title": learning[0], "text": learning[1]}, "measuring": ready["measuring"] if ready["on"] else None,
         "average": None if ready["shares"] else {"rooms": avg["rooms"] if avg and ready["average_fresh"] else None, "total": hotel.room_count,
                                               "text": (f"Yaklaşık {avg['rooms']} oda" if ready["average_fresh"] else "Yenilenmeli") if avg else "Girilmedi"},
     }
@@ -591,12 +612,14 @@ def onboarding(db: Session, hotel: Hotel) -> dict:
     v = panel.onboarding(db, hotel)
     done, preparing = v["steps"], v["preparing"]
     place = (f"{hotel.district}, " if hotel.district else "") + hotel.province + (f", {hotel.star_rating} yıldız" if hotel.star_rating else "")
+    calendars = ("Öneriler kendi satışınızdan da öğreniyor." if v["ready"]["on"] else "Öneriler dolan gecelerinize bakıyor." if done["calendars"]
+                 else "Oda tipi başına tek bağlantı yeter. Oda oda bağlarsanız öneriler kendi satışınızdan öğrenir.")
     return {
         "hotel": hotel.name, "preparing": preparing, "text": "Rakipleriniz ve ilk önerileriniz hazırlanıyor." if preparing else "İlk önerileriniz hazır.",
         "steps": [{"title": t, "text": x, "done": done[k], "to": to} for k, t, x, to in (
             ("profile", "Otelinizi bulduk", place, "/panel/ayarlar"),
             ("competitors", "Rakip setinizi onaylayın", "Çevrenizdeki otellerin fiyatı toplanıyor, birkaç dakika sürebilir." if preparing else f"Size {len(v['comps'])} rakip önerdik.", "/panel/rakipler"),
-            ("calendars", "Oda takvimlerinizi bağlayın", "Öneriler kendi satışınızdan da öğreniyor." if done["calendars"] else f"Öneriler kendi satışınızdan öğrensin, etkisi ölçülsün. En az {v['ready']['need']} oda.", "/panel/ayarlar#takvimler"),
+            ("calendars", "Oda takvimlerinizi bağlayın", calendars, "/panel/ayarlar#takvimler"),
             ("room_types", "Oda tiplerinizi kontrol edin", f"{len(hotel.room_types)} oda tipi bulundu.", "/panel/oda-tipleri"),
             ("limits", "Fiyat sınırınızı girin", "İsteğe bağlı. Öneriler bu aralığın dışına çıkmaz.", "/panel/ayarlar"))],
     }
