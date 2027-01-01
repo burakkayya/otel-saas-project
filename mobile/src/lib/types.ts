@@ -71,7 +71,8 @@ export type Option = { id: string; name: string; text?: string };
 export type Rules = {
   values: Record<string, string>; strategies: Required<Option>[]; hotel_types: Option[]; boards: Option[];
   calendars: { id: number; label: string; units: number; error: string | null; text: string }[];
-  learning: { on: boolean; text: string }; measuring: boolean | null; average: { rooms: number | null; total: number | null; text: string } | null;
+  room_types: Option[];
+  learning: { title: string; text: string }; measuring: boolean | null; average: { rooms: number | null; total: number | null; text: string } | null;
 };
 export type RoomTypes = { options: Option[]; rooms: { id: number; name: string; category: string; check: boolean; diff: string }[]; help: string[] };
 export type Subscription = { name: string; badge: BadgeData | null; lines: string[]; can_cancel: boolean };

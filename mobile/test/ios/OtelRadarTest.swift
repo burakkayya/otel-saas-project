@@ -147,6 +147,19 @@ final class OtelRadarTest: XCTestCase {
         server("bozuk"); tab("Bugün"); see(id("bugun"), "bugün"); pull(); see("Gösterilen veri"); server("basla")
     }
 
+    func test8_doluluk_ve_oda_tipi() {
+        open(); tab("Bugün")
+        let rooms = app.textFields.matching(NSPredicate(format: "label BEGINSWITH %@", "Ortalama dolu oda")).firstMatch
+        tap(rooms, "ortalama doluluk"); rooms.typeText("3"); shot("29-doluluk-sor"); tap(exact("Kaydet"), "Kaydet")
+        XCTAssertTrue(rooms.waitForNonExistence(timeout: 20), "kaydedince soru kalkmalı")
+        tab("Ayarlar")
+
+        tap(button("Doluluk takvimleri"), "Doluluk takvimleri"); see(id("takvimler"), "takvimler"); tap("tip-ekle")
+        see(id("tip-adresi-hata"), "bağlantı hatası"); shot("32-oda-tipi-hata")
+        type("tip-oda", "4"); type("tip-adresi", "https://ornek.invalid/tip.ics"); tap("tip-ekle")
+        see("ulaşılamadı"); shot("33-oda-tipi-okunamadi")
+    }
+
     func test7_koyu_yatay_ve_cikis() {
         open()
         XCUIDevice.shared.appearance = .dark; sleep(1); shot("23-koyu-bugun"); tab("Öneriler"); shot("24-koyu-oneriler"); tab("Pazar"); shot("25-koyu-pazar"); XCUIDevice.shared.appearance = .light
