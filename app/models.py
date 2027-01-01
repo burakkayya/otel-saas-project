@@ -94,16 +94,6 @@ class RoomType(Base):
     hotel: Mapped[Hotel] = relationship(back_populates="room_types")
 
 
-class RoomNormal(Base):
-    """Otelcinin yazdığı normal fiyat: iCal paylaşmayan otelde öneri bunun altına inmez (services/normal_price)."""
-
-    __tablename__ = "room_normals"
-
-    room_type_id: Mapped[int] = mapped_column(ForeignKey("room_types.id", ondelete="CASCADE"), primary_key=True)
-    price_eur: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
-
-
 class RateSnapshot(Base):
     __tablename__ = "rate_snapshots"
     __table_args__ = (Index("ix_rate_rt_stay_obs", "room_type_id", "stay_date", "observed_at"),)

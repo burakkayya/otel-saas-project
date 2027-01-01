@@ -1,29 +1,40 @@
-"""Takvimi bağlı ama satışı sayılamayan otelin kuralı: fiyat, takvimin gösterdiği kanıta göre iner ya da çıkar.
+"""Satışı sayılamayan otelin kuralı: fiyat, eldeki kanıta göre iner ya da çıkar.
 
-Oda tipinin tek bağlantısı kaç oda satıldığını söylemez; yalnız "bu tip bu gece doldu ya da kapalı" der. Bu bile düzeyi
-sınamaya yeter: benzer geceleri dolmayan otelde indirim yer açar, dolan otelde para bırakır. Oda oda bağlı otel de satışından
-öğrenmeye yetecek gece birikene dek bu kuralla fiyatlanır.
+iCal paylaşmayan otel: otelci ayda bir son 30 gecede ortalama kaç odasının dolu olduğunu söyler; bu, gecelerin ne sıklıkla
+dolduğunun yerine geçer (from_average). iCal paylaşan ama satışı sayılamayan otel (oda tipinin tek bağlantısı ya da henüz
+öğrenilmemiş takvim): takvim yalnız "bu tip bu gece doldu ya da kapalı" der. İkisinde de düzey sınanabilir: dolmayan otelde
+indirim yer açar, dolan otelde para bırakır. Oda oda bağlı otel de satışından öğrenmeye yetecek gece birikene dek bu kuralla fiyatlanır.
 
-Çıkış noktası otelcinin o gece için kendi koyduğu fiyattır (önerilerimiz çıkarılmış). Normal fiyat tabanı yoktur; onun yerine
-her indirim iki ayrı kanıt ister: takvimde benzer geceler dolmuyor VE pazar o yönü gösteriyor. Kanıt yoksa fiyat korunur.
+Çıkış noktası otelcinin o gece için kendi koyduğu fiyattır (önerilerimiz çıkarılmış). Her indirim iki ayrı kanıt ister:
+benzer geceler dolmuyor VE pazar ya da benzer oteller o yönü gösteriyor. Kanıt yoksa fiyat korunur.
 
-- Rakipler bu gece alışılmışın altında ve benzer geceler dolmuyor: fark kadar indirim.
-- Rakipler son haftalarda aynı geceleri topluca ucuzlattı ve benzer geceler pek dolmuyor: indirim; puanı kendisine benzeyen
-  otellerin fiyatının altına inilmez.
-- Son haftalarda hiç dolmamış ve puanı benzeyen otellerden belirgin pahalı: düzey indirimi.
-- Pazar o gece sıkışmış: zam (normal_price.squeeze); hiç dolmayan otelde küçük, arada bir dolan otelde tam.
-- Benzer geceler sık doluyor: düzey zammı; rakipler topluca pahalandıysa onun yarısı da eklenir.
+- Rakipler bu gece alışılmışın altında ve otel pek dolmuyor: fark kadar indirim.
+- Rakipler son haftalarda aynı geceleri topluca ucuzlattı ve otel pek dolmuyor: indirim; puanı kendisine benzeyen otellerin
+  fiyatının altına inilmez.
+- Otel dolmuyor ve puanı benzeyen otellerden belirgin pahalı: düzey indirimi.
+- Pazar o gece sıkışmış: zam (squeeze); hiç dolmayan otelde küçük, arada bir dolan otelde tam.
+- Otel sık doluyor: düzey zammı; rakipler topluca pahalandıysa onun yarısı da eklenir.
 
-Ölçüm: docs/YAPILANLAR.md §36.
+Ölçüm: docs/YAPILANLAR.md §38.
 """
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta, timezone
 
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.models import PriceSuggestion
 from app.services.market_level import SOLD_OUT
-from app.services.normal_price import WRONG_HIGH, WRONG_LOW, Market, squeeze
 
+QUIET = 0.12           # pazarın o geceki hareketinin bu kadarı olağan oynamadır
+SHARE = 1.5            # fazlasının ne kadarı önerilir; öneri pazarın kendi hareketini hiçbir zaman aşmaz
+MOST = 1.5             # en büyük zam
+EVIDENCE = 3           # bundan az rakibin durumu biliniyorsa sıkışma denmez
+WRONG_LOW, WRONG_HIGH = 2.0, 3.0  # fiyat olması gerekenin yarısı ya da üç katıysa yanlış girilmiş sayılır
+AVERAGE_FROM, AVERAGE_SHARE, AVERAGE_MOST = 0.5, 0.9, 0.6  # ortalama doluluk → dolu geçen gecelerin payı
 SAME = 1.03            # fiyat, önerdiğimiz aralığın bu kadar yakınındaysa önerimizden kalmadır
 WINDOW = 35            # son bu kadar gecenin takvimine bakılır
 ENOUGH = 21            # bundan az gece izlenmişse indirim önerilmez
@@ -52,11 +63,14 @@ class Evidence:
     by_type: bool = True              # oda tipinin kendi takvimi; False: bağlı bütün takvimler birlikte
     partial: bool = False             # bağlı takvimler odaların yarısından azını gösteriyor: otelin dolup dolmadığı bilinmez
     last: dict | None = None          # gecenin son önerisinde saklanan Plan.note()
+    calendar: bool = True             # False: takvim yok, gece payları otelcinin söylediği ortalamadan
+    average: float | None = None      # takvim yokken otelcinin söylediği ortalama doluluk (0–1)
 
     def note(self) -> dict:
         """Ekranda gösterilen kanıt; öneriyle saklanır."""
         return {"alike": list(self.alike), "all": list(self.all), "gap_pct": None if self.gap is None else round(self.gap * 100), "moved_pct": round(math.expm1(self.moved) * 100),
-                "by_type": self.by_type, "full": self.full}
+                "by_type": self.by_type, "full": self.full,
+                "calendar": self.calendar, "average": None if self.average is None else round(self.average * 100)}
 
 
 @dataclass
@@ -68,7 +82,6 @@ class Plan:
     full: bool = False
     low: float = 0.0                  # bu gece için şimdiye dek önerilen fiyatların aralığı
     high: float = 0.0
-    typed: None = None                # normal_price.Night ile aynı biçim: burada yazılan taban yoktur
 
     @property
     def rise(self) -> float:
@@ -80,12 +93,38 @@ class Plan:
                 "parts": [[k, round(x * 100, 1)] for k, x in self.parts]}
 
 
+@dataclass
+class Market:
+    """O gecenin pazarı."""
+    move: float = 0.0    # rakipler o geceye özgü olarak alışılmışın ne kadar üstünde (dolanlar dahil)
+    extra: int = 0       # olağandan fazla dolan rakip
+    gone: int = 0        # satışta görünmeyen rakip
+    known: int = 0       # durumu bilinen rakip
+    shift: float = 1.0   # pazarın topluca kayması
+
+
+def from_average(average: float | None) -> tuple[int, int]:
+    """Takvimi olmayan otel için (dolan, izlenen) gece sayısı. Cevap yoksa olağan sayılır: ne düzey zammı ne indirim."""
+    share = USUAL_FULL if average is None else max(0.0, min(AVERAGE_MOST, (average - AVERAGE_FROM) * AVERAGE_SHARE))
+    return round(share * WINDOW), WINDOW
+
+
+def squeeze(m: Market, bold: float = 1.0) -> float:
+    """Pazarın o geceye özgü hareketinden zam payı. bold: otelcinin seçtiği strateji (temkinli < 1 < cesur)."""
+    if m.known < EVIDENCE:
+        return 0.0
+    share = SHARE * (m.move - QUIET)
+    if m.extra >= SOLD_OUT:
+        share = max(share, m.move)
+    return max(0.0, min(MOST, m.move, bold * share))
+
+
 def own_choice(own: float | None, last: dict | None) -> tuple[float | None, bool]:
     """(otelcinin o gece için kendi koyduğu fiyat, şu anki fiyat önerimizden mi kalma). Önerdiğimiz aralıktaki fiyat önerimizdir:
     onun üstüne yeniden indirim eklenirse fiyat her gün biraz daha düşer."""
     if not last:
         return own, False
-    low, high = last.get("low", last["base"]), last.get("high", last["base"] * (1 + last.get("rise_pct", 0) / 100))  # ikincisi: normal fiyat kuralının notu
+    low, high = last.get("low", last["base"]), last.get("high", last["base"] * (1 + last.get("rise_pct", 0) / 100))
     if own is None or low / SAME <= own <= high * SAME:
         return last["base"], own is not None and abs(own / last["base"] - 1) >= SAME - 1
     return own, False
@@ -143,6 +182,8 @@ def reason(p: Plan, e: Evidence, m: Market, action: str, own: float | None, comp
     filled = f"son {seen} {kind} gecesinin {full} tanesinde {'bu oda tipi doldu' if e.by_type else 'bağlı odalarınızın hepsi doldu'}"
     if not full:
         filled = f"{'bu oda tipi' if e.by_type else 'otel'} son {seen} {kind} gecesinde hiç dolmadı"
+    if not e.calendar:
+        filled = "doluluğunuz girilmedi" if e.average is None else f"odalarınızın ortalama %{e.average * 100:.0f}'i dolu"
     parts = dict(p.parts)
     lead = next(iter(parts), None)
     if action == "hold" and lead and abs(p.rise) >= 0.03:
@@ -159,6 +200,8 @@ def reason(p: Plan, e: Evidence, m: Market, action: str, own: float | None, comp
         return "few_rooms", "Bağlı takvimler odalarınızın yarısından azını gösteriyor: indirim önerilmez. Bu gece pazarda sıkışma yok"
     if nights < ENOUGH:
         return "watching", f"Takviminiz {nights} gecedir izleniyor; {ENOUGH} gece dolmadan indirim önerilmez. Bu gece pazarda sıkışma yok"
+    if not e.calendar and e.average is None:
+        return "no_average", "Fiyatınızı koruyun: pazarda sıkışma yok. Ortalama doluluğunuzu girerseniz indirim de önerilir"
     return "steady", f"Fiyatınızı koruyun: pazarda sıkışma yok, {filled}"
 
 
@@ -175,5 +218,17 @@ def _why(key: str, m: Market, e: Evidence, p: Plan, filled: str) -> str:
     if key == "market_down":
         return f"rakipler son haftalarda size göre %{-math.expm1(e.moved) * 100:.0f} ucuzladı ve {filled}"
     if key == "dear":
-        return f"puanı size benzeyen otellerden yaklaşık %{e.gap * 100:.0f} pahalısınız ve son {e.all[1]} gecenin {f'yalnız {e.all[0]} tanesinde' if e.all[0] else 'hiçbirinde'} dol{'dunuz' if e.all[0] else 'madınız'}"
+        never = f"son {e.all[1]} gecenin {f'yalnız {e.all[0]} tanesinde doldunuz' if e.all[0] else 'hiçbirinde dolmadınız'}"
+        return f"puanı size benzeyen otellerden yaklaşık %{e.gap * 100:.0f} pahalısınız ve {never if e.calendar else filled}"
     return f"rakipler bu gece alışılmış fiyatlarının %{max(0.0, -m.move) * 100:.0f} altında ve {filled}" if m.move <= -0.03 else f"fiyatınız bu gece pazarın üstünde ve {filled}"
+
+
+# ------------------------------------------------------------------------------------------------ saklama
+def last_notes(db: Session, room_ids: list[int], start: date, end: date, as_of: date) -> dict[tuple[int, date], dict]:
+    """(oda, gece) → o gecenin as_of gününe kadarki son önerisinde saklanan not."""
+    newest = (select(PriceSuggestion.room_type_id, PriceSuggestion.stay_date, func.max(PriceSuggestion.id).label("id"))
+              .where(PriceSuggestion.room_type_id.in_(room_ids or [0]), PriceSuggestion.stay_date.between(start, end),
+                     PriceSuggestion.created_at < datetime.combine(as_of + timedelta(days=1), time(), tzinfo=timezone.utc))
+              .group_by(PriceSuggestion.room_type_id, PriceSuggestion.stay_date).subquery())
+    rows = db.execute(select(PriceSuggestion.room_type_id, PriceSuggestion.stay_date, PriceSuggestion.rationale).join(newest, newest.c.id == PriceSuggestion.id))
+    return {(r, d): n for r, d, why in rows if (n := (why or {}).get("calendar"))}

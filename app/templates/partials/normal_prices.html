@@ -1,8 +1,0 @@
-{# Oda tipi başına normal fiyat. rows: panel.normal_prices, nereden: dönülecek ekran #}
-<form class="form" method="post" action="/panel/ayarlar/normal-fiyatlar">
-  {{ ui.csrf() }}<input type="hidden" name="nereden" value="{{ nereden }}">
-  <div class="two">{% for r in rows %}{% set k = "normal_" ~ r.id %}
-    <div class="field"><label for="{{ k }}">{{ r.name }} (€)</label><input id="{{ k }}" type="number" inputmode="decimal" step="any" min="1" name="{{ k }}" value="{{ typed[k] if typed is defined and typed and k in typed else ('%g'|format(r.price) if r.price else (r.start or '')) }}"{{ ui.invalid(fe, k) }}>{{ ui.field_error(fe, k) }}{% if not r.price and r.start %}<div class="hint">Önerilen değer; görülen fiyatlarınızdan. Kaydedince geçerli olur.</div>{% elif r.price and r.start and r.start < r.price %}<div class="hint">Görülen en düşük fiyatınız €{{ r.start }}.</div>{% endif %}</div>
-  {% endfor %}</div>
-  <div><button class="btn primary" type="submit">Normal fiyatları kaydet</button></div>
-</form>

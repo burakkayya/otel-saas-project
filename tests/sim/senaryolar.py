@@ -1,6 +1,6 @@
 """Senaryo sınaması: her durumun doğru fiyatı baştan yazılıdır, öneri gerçek yoldan (veritabanı → generate_for_hotel) alınır.
 
-Oteller takvimsizdir; kural: normal fiyatın altına inilmez, yalnız pazar o gece sıkışınca zam istenir (normal_price).
+Oteller takvimsizdir ve ortalama doluluklarını yazmamıştır (calendar_price): yalnız pazar o gece sıkışınca zam istenir.
 Otelin olağan fiyatı 100 €'dur, sekiz rakibi 72-150 € arasındadır, hafta sonu herkes %10 pahalıdır. Fiyatlar canlıdaki gibi birkaç haftadır
 okunmuştur; kalan oda sayısı bilinmez. Yeni bir yanlış öneri görülünce önce buraya senaryosu eklenir, sonra motor düzeltilir.
 """
@@ -49,7 +49,6 @@ class S:
     st: dict = field(default_factory=dict)
     rooms: dict = field(default_factory=dict)   # ek oda → f(gece, görüldüğü gün) ya da haftalık okumadaki oranı
     room: str = ""                          # hangi oda denetlenir
-    normal: dict = field(default_factory=dict)  # oda → otelcinin yazdığı normal fiyat
     last: dict | None = None                # o gecenin önceki önerisinde saklanan not (önceki zam)
     history: bool = True
     noise: float = 0.02
@@ -103,11 +102,9 @@ def suggest(s: S, seed: int = 0, days: int | None = None, own_now: dict | None =
             db.add(M.CompetitorSet(hotel_id=own.id, competitor_hotel_id=c.id, rank=j + 1, similarity_score=0.8, distance_km=0.1, is_manual=False))
             put(room(c), f"r{j}", lambda d, seen, j=j, lv=lv: (m := s.rival(j, d, seen) if s.rival else 1.0) and lv * s.base / 100 * we(d) * m)
         db.execute(M.RateSnapshot.__table__.insert(), rows)
-        for name, price in s.normal.items():
-            db.add(M.RoomNormal(room_type_id=rts[name].id, price_eur=price))
         memory = {N(s.night): s.last} if s.last else notes or {}
         for d, note in memory.items():
-            db.add(M.PriceSuggestion(room_type_id=rts[""].id, stay_date=d, suggested_price=1, rationale={"normal": note}, model_version="t",
+            db.add(M.PriceSuggestion(room_type_id=rts[""].id, stay_date=d, suggested_price=1, rationale={"calendar": note}, model_version="t",
                                      created_at=datetime.combine(today - timedelta(days=1), time(7), tzinfo=timezone.utc)))
         for d, (score, hol, ev) in s.demand.items():
             db.add(M.DemandSignal(province="İzmir", date=d, demand_score=score, holiday_score=hol, event_score=ev, source="t"))
@@ -232,7 +229,6 @@ g = "D Otelin kendi fiyatı"
 add("Yanlış girilmiş: 10 € (olağan 100)", g, 100, U, own=o1(10), tol=(.15, .3))
 add("Yanlış girilmiş: 1000 € (olağan 100)", g, 100, D, own=o1(1000), tol=(.15, .3))
 add("O gece %40 ucuz kalmış, normal fiyat yazılmamış", g, 60, H, own=o1(60))
-add("O gece %40 ucuz kalmış, normal fiyat 100", g, 100, U, own=o1(60), normal={"": 100})
 add("O gece %40 pahalı kalmış", g, 140, H, own=o1(140))
 add("O gece otelin fiyatı yok", g, 100, ("set",), own=lambda d, s: None if d == n else 100 * we(d))
 add("Bu gece son dakika indirimi yapmış (60), doluluk bilinmiyor", g, 60, H, night=1, own=o1(60, N(1)))
@@ -277,7 +273,6 @@ g = "H Oda, sınır, strateji"
 su = {"Suit": lambda d, s: 180 * we(d)}
 add("Suit, pazar aynı", g, 180, H, rooms=su, room="Suit")
 add("Suit, rakipler x1,6", g, 270, U, rooms=su, room="Suit", rival=one(1.6), tol=(.12, .25))
-add("Suit o gece standartla aynı fiyatta kalmış, normal fiyatı 180", g, 180, U, rooms={"Suit": lambda d, s: 100 if d == n else 180 * we(d)}, room="Suit", normal={"Suit": 180})
 add("En çok 120 € sınırı, rakipler x1,6", g, 120, U, st=dict(max_price_eur=120), rival=one(1.6))
 add("En az 95 € sınırı, rakipler x0,6", g, 100, H, st=dict(min_price_eur=95), rival=one(.6))
 add("En az 130 € sınırı, fiyat 100", g, 130, U, st=dict(min_price_eur=130))
@@ -291,18 +286,9 @@ add("Otel rakiplerinin %50 üstünde, rakipler x1,6", g, 195, U, own=lambda d, s
 add("Otel rakiplerinin yarısı fiyatta, rakipler x1,6", g, 75, U, own=lambda d, s: 50 * we(d), rival=one(1.6), tol=(.12, .25))
 add("Otel rakiplerinin yarısı fiyatta, rakipler x0,6", g, 50, H, own=lambda d, s: 50 * we(d), rival=one(.6))
 add("Otel rakiplerinin %50 üstünde, rakipler kalıcı x1,3", g, 150, H, own=lambda d, s: 150 * we(d), rival=since(1.3))
-g = "J Normal fiyat"
-raised = {"base": 100, "rise_pct": 40, "typed": None, "raised": False, "full": False, "often": [0, 0], "often_pct": 0}
-add("Normal 100, pazar aynı", g, 100, H, normal={"": 100})
-add("Normal 120, otel 100'e satıyor", g, 120, U, normal={"": 120})
-add("Normal 120, rakipler x0,6", g, 120, U, normal={"": 120}, rival=one(.6))
-add("Normal 90, otel 100'e satıyor, pazar aynı", g, 100, H, normal={"": 90})
-add("Normal 100, rakipler x1,6", g, 150, U, normal={"": 100}, rival=one(1.6), tol=(.12, .25))
-add("Normal 150, en yüksek sınır 120", g, 150, U, normal={"": 150}, st=dict(max_price_eur=120))
+g = "J Zamdan sonra"
+raised = {"base": 100, "low": 100, "high": 140, "parts": [["squeeze", 40]]}
 add("Zam uygulanmıştı, sıkışma geçti", g, 100, D, own=o1(140), last=raised)
 add("Zam uygulanmıştı, sıkışma sürüyor", g, 145, ("hold", "raise"), own=o1(140), last=raised, rival=one(1.6), tol=(.12, .25))
-add("Zam uygulanmıştı, sıkışma hafifledi", g, 117, D, own=o1(140), last={**raised, "rise_pct": 45}, rival=one(1.3), tol=(.12, .25))
+add("Zam uygulanmıştı, sıkışma hafifledi", g, 117, D, own=o1(140), last={**raised, "high": 145, "parts": [["squeeze", 45]]}, rival=one(1.3), tol=(.12, .25))
 add("Zam önerilmişti, otelci uygulamadı, sıkışma geçti", g, 100, H, last=raised)
-add("Fiyatı hiç görülmeyen otel, normal 100, pazar aynı", g, 100, ("set",), own=lambda d, s: None, normal={"": 100})
-add("Fiyatı hiç görülmeyen otel, normal 100, rakipler x1,6", g, 148, ("set",), own=lambda d, s: None, normal={"": 100}, rival=one(1.6), tol=(.12, .25))
-add("Fiyatı görülmeyen suit, normal 180, rakipler x1,6", g, 265, ("set",), rooms={"Suit": lambda d, s: None}, room="Suit", normal={"Suit": 180}, rival=one(1.6), tol=(.12, .25))

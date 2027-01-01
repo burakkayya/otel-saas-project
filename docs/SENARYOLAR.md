@@ -4,7 +4,7 @@
 Örnek otelin olağan fiyatı 100 €, 8 rakibi 72-150 € arasında, hafta sonu herkes %10 pahalı. Fiyatlar iki ayrı rastgele gürültüyle denendi, kötü olanı yazıldı.
 Doğru fiyatlar elle yazılmış beklentilerdir, gerçek satış verisi değildir. Aynı liste kalıcı testtir: `tests/integration/test_scenarios.py`.
 
-31 Aralık 2026 (v6): iCal paylaşmayan otelde artık normal fiyatın altına inilmez, takvimli otelin kuralı ayrıdır; aşağıdaki tablo ve sanal otel sayıları önceki motorundur. Güncel ölçüm: `YAPILANLAR.md` §36.
+31 Aralık 2026 (v6): iCal paylaşmayan otelin kuralı değişti (v7: ortalama doluluk, YAPILANLAR §38), takvimli otelin kuralı ayrıdır; aşağıdaki tablo ve sanal otel sayıları önceki motorundur. Güncel ölçüm: `YAPILANLAR.md` §38.
 
 | | Önceki motor | Şimdiki |
 |---|---|---|

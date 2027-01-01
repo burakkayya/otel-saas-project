@@ -100,7 +100,7 @@ function Form({ rules }: { rules: Rules }) {
         <MoreGroup>
           {[
             <More key="ortalama" title="Ortalama doluluk" hint={rules.average.text}>
-              <T tone="ink2">Son 30 gecede ortalama kaç odanızın dolu olduğunu yazın. Yaklaşık bir sayı yeter; ayda bir yenileyin. Oteliniz yarı boşken zam önerileri küçülür.</T>
+              <T tone="ink2">Son 30 gecede ortalama kaç odanızın dolu olduğunu yazın. Yaklaşık bir sayı yeter; ayda bir yenileyin. Öneriler buna göre zam ya da indirim ister.</T>
               {rules.average.total ? (
                 <AverageRooms total={rules.average.total} now={String(rules.average.rooms ?? "")} busy={busy === "/doluluk"} onSave={(rooms) => void act({ path: "/doluluk", body: { rooms } })} />
               ) : <T>Önce toplam oda sayınızı kaydedin.</T>}

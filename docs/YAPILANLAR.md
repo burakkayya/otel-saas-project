@@ -845,3 +845,24 @@ Benzetim, takvimsiz ve normal fiyat yazan 192 otel; "kaybeden" %1'den çok. Otel
 - Yeniden sorulunca yukarı da yazılabilirse sonuç kötüleşiyor (7000-7007: kaybeden 8'den 16'ya); bu yüzden yalnız düşükse sorulur.
 - Otelci soruyu yanıtlamazsa kazanım olmaz. Uygulamada bu soru henüz yok.
 
+## 38. Normal fiyat kuralı kaldırıldı; takvimsiz otel ortalama doluluğa göre (1 Ocak 2027, motor v7-kanit)
+
+§36-37'deki "normal fiyatın altına inme" kuralı takvimsiz oteli zararsıza yakın ama kazançsız bırakıyordu. Kaldırıldı (ekranları ve
+`room_normals` modeliyle birlikte; veritabanında kalan tablo kullanılmaz). Yerine oda tipi takvimli otelin kuralı (`calendar_price`):
+gecelerin ne sıklıkla dolduğu, otelcinin ayda bir yazdığı ortalama dolu oda sayısından tahmin edilir; puanı benzeyen oteller ve
+pazarın hareketiyle birlikte indirim ya da zam istenir.
+
+Benzetim, takvimsiz otel, 84 gün, 192'şer otel; cevap 10 puan hatalı. "Kazanan / kaybeden": %1'den çok.
+
+| Tohum | Ortalama kâr | Kazanan | Kaybeden | En kötü | Doluluk |
+|---|---|---|---|---|---|
+| 9000-9007 | +%5,5 | 86 | 11 | −%4,0 | +4,5 puan |
+| 11000-11007 | +%3,8 | 70 | 9 | −%3,2 | +3,6 puan |
+
+Kural 6000-6007'de seçildi; yukarıdakiler sonradan, ilk kez koşulan otellerdir.
+
+- Kazanç iki şeye bağlı: ayda bir doluluk cevabı (yoksa indirim önerilmez) ve otelin Google puanı (puan bilinmiyorsa kazanç yaklaşık sıfır).
+- Kazancın çoğu fiyatı yüksek olan otelde: %30 pahalı otelde +%13, %20 ucuz otelde +%1.
+- Sıfır zarar yoktur. Gerçek otellerde henüz sınanmadı.
+- Uygulamada doluluk sorusu zaten var.
+
