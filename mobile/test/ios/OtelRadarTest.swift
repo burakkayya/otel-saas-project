@@ -143,7 +143,7 @@ final class OtelRadarTest: XCTestCase {
         open(); tab("Pazar"); see(id("pazar"), "pazar"); sleep(1)
         server("dur"); pull(); see("Gösterilen veri"); shot("20-cevrimdisi")
         tab("Sonuçlar"); tap(button("Geçmiş test"), "Geçmiş test"); see("Veri alınamadı"); shot("21-veri-yok")
-        server("basla"); button("Yeniden dene").tap(); see("gün önceden", 60); shot("22-geri-geldi")
+        server("basla"); button("Yeniden dene").tap(); see("gün önceden", 60); shot("22-geri-geldi"); app.navigationBars.buttons.firstMatch.tap() // üstteki ekranda sekme çubuğu yok
         server("bozuk"); tab("Bugün"); see(id("bugun"), "bugün"); pull(); see("Gösterilen veri"); server("basla")
     }
 
