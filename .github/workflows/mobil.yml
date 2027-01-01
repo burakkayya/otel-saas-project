@@ -54,6 +54,9 @@ jobs:
           export TEST_RUNNER_PAROLA=$(sed -nE 's/^HOTEL_EMAIL, HOTEL_PASSWORD = "[^"]+", "([^"]+)".*/\1/p' ../tests/conftest.py)
           xcodebuild test -project test/ios/OtelRadarTest.xcodeproj -scheme OtelRadarTest \
             -destination 'platform=iOS Simulator,name=iPhone 17' -resultBundlePath sonuc.xcresult | tee test.log | grep -E "error:|failed|passed|Görünmedi|Dokunulamadı" ; test ${PIPESTATUS[0]} -eq 0
+      - name: Deneme sunucusunun kaydı
+        if: failure()
+        run: grep -E "doluluk|Error|Traceback" ../sunucu.log | tail -30 || true
       - name: Ekran görüntüleri
         if: always()
         run: xcrun xcresulttool export attachments --path sonuc.xcresult --output-path goruntu || true

@@ -152,8 +152,11 @@ final class OtelRadarTest: XCTestCase {
     func test8_doluluk_ve_oda_tipi() {
         open(); tab("Bugün")
         let rooms = app.textFields.matching(NSPredicate(format: "label BEGINSWITH %@", "Ortalama dolu oda")).firstMatch
-        tap(rooms, "ortalama doluluk"); rooms.typeText("3"); shot("29-doluluk-sor"); tap("ortalama-kaydet")
-        XCTAssertTrue(rooms.waitForNonExistence(timeout: 60), "kaydedince soru kalkmalı; alanda: \(rooms.exists ? "\(rooms.value ?? "")" : "-"), uyarı: \(text("arasında bir sayı").exists)")
+        tap(rooms, "ortalama doluluk"); rooms.typeText("3"); shot("29-doluluk-sor"); tap(id("ortalama-kaydet"), "ortalama-kaydet")
+        let before = "klavye \(app.keyboards.firstMatch.exists ? "\(app.keyboards.firstMatch.frame)" : "yok")"
+        if !rooms.waitForNonExistence(timeout: 30) { // tek satırda yazılır: kütükte yalnız hata satırı görünür
+            XCTFail("soru kalkmadı; düğme \(id("ortalama-kaydet").frame), \(before); ekranda: " + app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ").replacingOccurrences(of: "\n", with: " "))
+        }
         tab("Ayarlar")
 
         tap(button("Doluluk takvimleri"), "Doluluk takvimleri"); see(id("takvimler"), "takvimler"); tap("tip-ekle")
