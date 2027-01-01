@@ -145,7 +145,8 @@ try {
 
   await tap(/^Ayarlar$/); await see("ayarlar");
   await tap(/^Doluluk takvimleri$/); await see("takvimler"); await tap("tip-ekle", reach); await see("tip-adresi-hata"); assert(find("tip-oda-hata") || (await reach("tip-oda-hata"))); shot("48-oda-tipi-hata");
-  await fill("tip-oda", "4", reach); await hideKeyboard(); await fill("tip-adresi", "https://ornek.invalid/tip.ics", reach); await hideKeyboard(); await tap("tip-ekle", reach); await see(/ulaşılamadı|okunamadı/); await wait(500); shot("49-oda-tipi-okunamadi");
+  await fill("tip-oda", "4", reach); await hideKeyboard(); await fill("tip-adresi", "https://ornek.invalid/tip.ics", reach); await hideKeyboard(); // uyarı 4 saniye görünür: yavaş öykünücü kaçırırsa yeniden basılır
+  await until("okunamayan bağlantı uyarısı", async () => { await tap("tip-ekle", reach); return see(/ulaşılamadı|okunamadı/, 6000).catch(() => null); }, 90000); await wait(500); shot("49-oda-tipi-okunamadi");
   back(); await see("ayarlar");
   ok("Oda tipi takvimi formu eksik alanı ve okunamayan bağlantıyı söyler");
 
@@ -166,7 +167,7 @@ try {
   await tap(/^Ayarlar$/); await tap("hatirlatma"); await until("hatırlatma açık", () => find("hatirlatma-ac").checked); back();
   ok("Uygulama kapatılıp açılınca oturum ve hatırlatma sürer");
 
-  online(false); await wait(2500); await tap(/^Pazar$/); await see("pazar"); swipe(0.3, 0.8); await see(/Gösterilen veri/); /* taze veri kendiliğinden yenilenmez: aşağı çekilir */ await wait(500); shot("25-cevrimdisi");
+  online(false); await wait(2500); await tap(/^Pazar$/); await see("pazar"); swipe(0.3, 0.8); await see(/Gösterilen veri/, 8000).catch(() => { swipe(0.3, 0.8); return see(/Gösterilen veri/); }); // yavaş öykünücüde ilk çekme kaçabiliyor /* taze veri kendiliğinden yenilenmez: aşağı çekilir */ await wait(500); shot("25-cevrimdisi");
   await tap(/^Talep takvimi/, reach); await wait(1500); back();
   await tap(/^Sonuçlar$/); await tap(/^Geçmiş test/, reach); await see(/Veri alınamadı/); shot("26-veri-yok");
   online(true); await wait(6000); await tap(/^Yeniden dene$/); await see(/gün önceden/, 60000); shot("27-geri-geldi"); back();
