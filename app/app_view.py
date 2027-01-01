@@ -556,7 +556,7 @@ def settings_form(db: Session, hotel: Hotel) -> dict:
         "boards": [{"id": "auto", "name": f"Otomatik ({found})"}, *options(BOARDS, True)],
         "calendars": [{"id": f.id, "label": f.label, "units": f.units, "error": f.error, "text": f.error or f"{len(f.busy or {})} dolu gece, {fmt_date(f.synced_at, 'datetime')}"} for f in v["feeds"]],
         "learning": {"on": ready["on"], "text": learning}, "measuring": ready["measuring"] if ready["on"] else None,
-        "average": None if ready["on"] else {"rooms": avg["rooms"] if avg and ready["average_fresh"] else None, "total": hotel.room_count,
+        "average": None if ready["shares"] else {"rooms": avg["rooms"] if avg and ready["average_fresh"] else None, "total": hotel.room_count,
                                               "text": (f"Yaklaşık {avg['rooms']} oda" if ready["average_fresh"] else "Yenilenmeli") if avg else "Girilmedi"},
     }
 

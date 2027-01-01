@@ -90,6 +90,7 @@ class Bench:
         self._calendars(view)
         for f in self.feeds:
             assert ical.sync_feed(f, today=view.today)
+            f.synced_at = _at(view.today)  # sanal gün: gerçek saat kalırsa takvim bayat sayılır
         if (view.today - CONNECTED).days % 5 == 0 or view.today == S.DAY0 - timedelta(days=1):
             self.scan(view)
 
@@ -203,13 +204,13 @@ def test_room_cost_raises_the_price_that_pays(cheap_hotel):
 
 
 def test_whole_floor_calendar_is_not_read_as_sales(monkeypatch):
-    """Beş odalık tek takvim ancak beşi de dolunca kapanır: satış sayısı çıkarılamaz, motor yalnız pazara bakar."""
+    """Beş odalık tek takvim ancak beşi de dolunca kapanır: satış sayısı da doluluk da çıkarılamaz, motor yalnız pazara bakar."""
     world = S.World(3, 0, kind="şehir", rooms=20, load=1.0, eta=2.0)
     bench = Bench(world, monkeypatch, units=5)
     S.run(world, None, days=1, connected=CONNECTED, observer=bench.observe)
     assert ical.sales_calendar(bench.db, bench.hotel, S.DAY0) is None
     assert own_sales.plan_hotel(bench.db, bench.hotel, S.DAY0, S.DAY0, S.DAY0 + timedelta(days=5)).nights == {}
-    assert ical.own_occupancy(bench.db, bench.hotel, S.DAY0, S.DAY0)  # doluluk bilgisi yine kullanılır
+    assert ical.own_occupancy(bench.db, bench.hotel, S.DAY0, S.DAY0) == {}  # açık takvim "boş otel" demek değildir
     bench.db.close()
 
 
@@ -231,6 +232,7 @@ def test_cancelled_night_leaves_a_trace(monkeypatch):
         for i, f in enumerate(bench.feeds):
             bench.texts[f.url] = f"BEGIN:VCALENDAR\r\n{event if i < busy else ''}END:VCALENDAR\r\n"
             assert ical.sync_feed(f, today=start + timedelta(days=day))
+            f.synced_at = _at(start + timedelta(days=day))  # sanal gün: gerçek saat kalırsa takvim bayat sayılır
         bench.db.flush()
     row = bench.db.execute(select(IcalRelease)).scalars().one()
     assert (row.night, row.closed_on, row.opened_on) == (night, start + timedelta(days=5), start + timedelta(days=12))

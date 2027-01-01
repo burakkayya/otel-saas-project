@@ -33,7 +33,7 @@
 </div></div>
 {% set named = comp_prices|selectattr('price')|list %}
 <div class="more-group">
-{% call ui.more("Fiyat nasıl oluştu?", r.comp_median|eur ~ " rakip fiyatından " ~ s.suggested_price|eur ~ " öneriye") %}
+{% call ui.more("Fiyat nasıl oluştu?", (r.normal.base if r.normal else r.calendar.base if r.calendar else r.comp_median)|eur ~ (" sakin gece fiyatından " if r.normal else " kendi fiyatınızdan " if r.calendar else " rakip fiyatından ") ~ s.suggested_price|eur ~ " öneriye") %}
   <div class="waterfall">
     {% for st in steps %}
     <div class="step"><span class="{{ 'cell-strong' if st.kind != 'delta' else 'ink-2' }}">{{ {'Rakip medyanı': 'Rakiplerin ortası', 'Konumlama endeksi': 'Fiyat konumunuz'}.get(st.label, st.label) }}</span>
@@ -70,6 +70,8 @@
     {% if r.demand_rooms %}<dt>Beklenen talep</dt><dd>{{ r.demand_rooms|num(0) }} oda <span class="muted small">(satılanlar dahil, bugünkü fiyat düzeyinizde{{ ('; takvimde ' ~ r.rooms ~ ' oda bağlı') if occ.calendar }})</span></dd>{% endif %}
     {% if r.level_factor %}<dt>Satışınızdan öğrenilen düzey</dt><dd>{{ r.level_factor|num(2) }} <span class="muted small">(1,00 düzeyiniz doğru)</span></dd>{% endif %}
     {% if r.trial_pct %}<dt>Fiyat denemesi</dt><dd>{{ r.trial_pct|pct(1, true) }} <span class="muted small">(kurayla; misafirin tepkisi ölçülüyor)</span></dd>{% endif %}
+    {% if r.normal %}<dt>Normal fiyatınız</dt><dd>{{ r.normal.typed|eur if r.normal.typed else "Girilmedi; görülen fiyatınız esas alındı" }}</dd>{% endif %}
+    {% if r.calendar %}<dt>Takviminiz</dt><dd>Son {{ r.calendar.all[1] }} gecenin {{ r.calendar.all[0] }} tanesinde {{ "bu oda tipi" if r.calendar.by_type else "bağlı odalarınızın hepsi" }} doldu{% if r.calendar.gap_pct is not none %}; puanı benzeyen otellere göre {{ r.calendar.gap_pct|pct(0, true) }}{% endif %}</dd>{% endif %}
     <dt>Toplam ayarlama</dt><dd>{{ r.adjustments_pct.total|pct(1, true) if r.adjustments_pct else '—' }}</dd>
     <dt>Tahmini üst sınır</dt><dd>{{ r.wtp_upper_estimate|eur }} <span class="muted small">{{ r.wtp_note }}</span></dd>
     {% if outcome and outcome.revpar_index is not none %}<dt>Rakiplere göre gelir (RevPAR endeksi)</dt><dd>{{ outcome.revpar_index|num(2) }}</dd>{% endif %}

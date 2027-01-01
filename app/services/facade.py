@@ -11,6 +11,12 @@ SHORT = ("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz")
 CONFIDENCE = {"high": "Yüksek güven", "medium": "Orta güven"}
 OUTCOME = {"applied": "Uygulandı", "partial": "Kısmen uygulandı", "not_applied": "Uygulanmadı"}
 OWN_SALES = "Kendi satışınıza göre"
+NORMAL, PLAIN, SQUEEZE = "Normal fiyatınız", "Zam öncesi fiyatınız", "Pazar bu gece sıkışık"
+MINE = "Kendi koyduğunuz fiyat"
+CALENDAR_PARTS = {"squeeze": SQUEEZE, "often": "Benzer geceler sık doluyor", "market_up": "Rakipler topluca pahalandı", "dip": "Rakipler bu gece daha ucuz",
+                  "market_down": "Rakipler topluca ucuzladı", "dear": "Benzer otellerden pahalısınız"}
+GUARDS = {"control": "Karşılaştırma gecesi", "full": "Doluluğunuz yüksek", "empty": "Odalarınız boş, gece yakın", "special": "Özel gece", "step": "Tek adım sınırı",
+          "type_full": "Bu oda tipi dolu", "wrong": "Yanlış görünen fiyatın düzeltmesi", "upper_room": "Üst oda ana odadan ucuz olmaz", "cost": "Girdiğiniz oda gideri"}
 DO = {"raise": "fiyatınızı yükseltin", "lower": "fiyatınızı indirin", "hold": "fiyatınızı koruyun"}
 
 
@@ -26,6 +32,9 @@ def price_sum(rationale: dict | None, suggested: float) -> list[list[str]]:
     """Rakiplerin ortasından önerilen fiyata toplama tablosu. Her satır yuvarlanmış ara toplamların farkıdır; satırlar tam tutar."""
     r = rationale or {}
     total = ["Önerilen fiyat", eur(suggested)]
+    if by_rule(r):
+        rows = [[label, eur(v) if i == 0 else signed(v)] for i, (label, v) in enumerate(rule_steps(r, suggested))]
+        return [*rows, total]
     if not r.get("comp_median"):
         return [total]
     median = float(r["comp_median"])
@@ -56,12 +65,36 @@ def price_sum(rationale: dict | None, suggested: float) -> list[list[str]]:
     return [*rows, total]
 
 
+def by_rule(r: dict) -> dict | None:
+    """Öneri otelin kendi fiyatından başlayan bir kuralla mı verildi: normal fiyat (iCal yok) ya da takvimin kanıtı (oda tipi takvimi)."""
+    return r.get("normal") or r.get("calendar")
+
+
+def rule_steps(r: dict, suggested: float) -> list[tuple[str, int]]:
+    """by_rule önerisinin satırları: önce otelin fiyatı, sonra ekler. Yuvarlanmış satırlar öneriye tam toplanır."""
+    if n := r.get("normal"):
+        label, parts = NORMAL if n["typed"] and n["base"] <= n["typed"] * 1.005 else PLAIN, [["squeeze", n["rise_pct"]]]
+    else:
+        n = r["calendar"]
+        label, parts = MINE, n["parts"]
+    rows, cur, exact = [(label, round(n["base"]))], round(n["base"]), float(n["base"])
+    for key, pct in parts:
+        exact *= 1 + pct / 100
+        rows.append((CALENDAR_PARTS[key], round(exact) - cur))
+        cur = round(exact)
+    rest = round(float(suggested)) - cur
+    if abs(rest) == 1 and len(rows) > 1 and rows[-1][1]:  # yuvarlama farkı ayrı satır olmaz
+        rows[-1], rest = (rows[-1][0], rows[-1][1] + rest), 0
+    rows.append((settle_label(r), rest))
+    return [x for i, x in enumerate(rows) if i == 0 or x[1]]
+
+
 def settle_label(r: dict) -> str:
     """Hesaplanan fiyattan önerilen fiyata son adımın adı."""
     if r.get("limited_by"):
         return "En düşük fiyat sınırınız" if r["limited_by"] == "min_price" else "En yüksek fiyat sınırınız"
     if r.get("guard"):
-        return {"control": "Karşılaştırma gecesi", "full": "Doluluğunuz yüksek", "empty": "Odalarınız boş, gece yakın", "special": "Özel gece", "step": "Tek adım sınırı"}[r["guard"]]
+        return GUARDS.get(r["guard"], "Sınırlar ve yuvarlama")
     if r.get("target_price") is not None and r.get("own_price"):
         return "Şu anki fiyatınıza yakınlık"
     return {"floor": "En düşük fiyat sınırınız", "ceiling": "En yüksek fiyat sınırınız"}.get(r.get("clamped"), "Sınırlar ve yuvarlama")

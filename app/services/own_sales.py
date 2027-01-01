@@ -19,6 +19,7 @@ SPECIAL_HOLIDAY, SPECIAL_EVENT = 40, 50  # tatil/etkinlik puanı bunun üstünde
 LEARN_DAYS = 365      # duyarlılık son bir yılın gecelerinden öğrenilir (yakın geceler talep düzeyinde ağır basar)
 MEASURE_DAYS = 180    # etki en çok son altı ayın gecelerinden ölçülür
 METHOD = "comparison_nights"
+AVERAGE_DAYS = 45  # yazılan ortalama bu kadar gün geçerlidir, sonra yeniden sorulur
 COMMISSION = 0.15      # kanalın aldığı pay: 100 €'luk satıştan otele 85 € kalır, oda gideri buna göre büyür
 
 
@@ -49,9 +50,6 @@ def room_cost(db: Session, hotel_id: int) -> float | None:
     """Otelin girdiği oda gideri (€, komisyon hariç); girilmediyse motor alışılmış fiyatın beşte birini varsayar."""
     row = db.get(AppSetting, f"room_cost:{hotel_id}")
     return float(row.value) if row and row.value else None
-
-
-AVERAGE_DAYS = 45  # yazılan ortalama bu kadar gün geçerlidir, sonra yeniden sorulur
 
 
 def average_full(db: Session, hotel: Hotel, today: date) -> float | None:
@@ -155,13 +153,13 @@ def held_between(db: Session, hotel: Hotel, start: date, end: date, today: date)
 
 
 def readiness(db: Session, hotel: Hotel, today: date | None = None) -> dict:
-    """Ayarlar ekranı için: satıştan öğrenmeye yetecek takvim var mı, eksik ne."""
-    fine = sum(f.units for f in ical.feeds_for(db, hotel.id) if f.synced_at and f.units <= ical.FINE_UNITS)
+    """Ekranlar için: satıştan öğrenmeye yetecek takvim var mı (on), hiç takvim okunuyor mu (shares: normal fiyat kuralı uygulanmaz), eksik ne."""
+    fine = sum(f.units for f in ical.feeds_for(db, hotel.id) if f.synced_at and ical.countable(f))
     need = max(ical.MIN_ROOMS, -(-(hotel.room_count or 0) // 2))
     today = today or date.today()
     told = db.get(AppSetting, f"average_rooms:{hotel.id}")
-    return {"on": ical.sales_calendar(db, hotel, today) is not None, "rooms": fine, "need": need, "measuring": measuring(db, hotel.id),
-            "average": told.value if told else None, "average_fresh": average_full(db, hotel, today) is not None}
+    return {"on": ical.sales_calendar(db, hotel, today) is not None, "shares": ical.hotel_calendar(db, hotel, today) is not None, "rooms": fine, "need": need,
+            "measuring": measuring(db, hotel.id), "average": told.value if told else None, "average_fresh": average_full(db, hotel, today) is not None}
 
 
 # ------------------------------------------------------------------------------------------------ etki ölçümü

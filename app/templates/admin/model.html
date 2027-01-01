@@ -38,8 +38,10 @@
 {% endcall %}
 {% call ui.more("Model nasıl çalışır?") %}
   <p>Her rakibin o geceki fiyatı, otelin o rakibe göre olağan farkıyla çarpılır; ortancası pazarın otele söylediği fiyattır. Üstüne talep, doluluk ve kalan oda için küçük ayarlar eklenir.</p>
+  <p>iCal paylaşmayan otelde öneri normal fiyatın altına inmez. Yalnız rakipler o geceye özgü pahalanır ya da dolarsa zam istenir; sıkışma geçince normal fiyata dönülür. Otelci odalarının yarısının boş olduğunu yazdıysa zam istenmez.</p>
+  <p>Oda tipi takvimi bağlı otelde bu taban yoktur. İndirim iki kanıt ister: benzer geceler dolmuyor ve pazar ucuzladı ya da otel, puanı benzeyen otellerden pahalı. Sık dolan tipe zam önerilir. Aynı kural, oda oda bağlı otelde satış öğrenilene dek geçerlidir.</p>
   <p>Oda takvimleri bağlı otelde fiyat otelin kendi satışına göre de ayarlanır: gecenin beklenen talebi, misafirin fiyata duyarlılığı ve kalan oda birlikte hesaplanır. Duyarlılık her fiyat değişikliğinden öğrenilir: aynı gecenin rezervasyonu yeni fiyatla hızlandı mı, yavaşladı mı? Az bilinirken otelin kendi fiyatından uzaklaşılmaz.</p>
-  <p>Fark pazardaki olağan oynamadan küçükse mevcut fiyat korunur. Dolu otele ve özel geceye indirim, son günlerde boş otele zam önerilmez; tek öneride değişiklik en çok %25 artış, %15 indirimdir. Oda takvimleri bağlı otelde fiyat otelin kendi satışından öğrenildiği için sınır %35 artış, %22 indirimdir.</p>
+  <p>Fark pazardaki olağan oynamadan küçükse mevcut fiyat korunur. Dolu otele ve özel geceye indirim, son günlerde boş otele zam önerilmez; tek öneride değişiklik en çok %35 artış, %22 indirimdir.</p>
 {% endcall %}
 {% call ui.more("Sürüm geçmişi", by_version|length ~ " sürüm", flush=True) %}
   <table class="data"><thead><tr><th>Sürüm</th><th class="num">Öneri sayısı</th></tr></thead><tbody>

@@ -793,3 +793,55 @@ Denenip bırakılan: otelci ortalama doluluğunu yazdığında da aynı kısmay�
   Hesap silinince ad, e-posta ve oturumlar hemen gider; otelin başka kullanıcısı yoksa takvimler, kurallar, öneriler ve bildirimler de silinir, faturalar kalır.
 - **Güvenlik (site için de geçerli):** oturum parolanın özetine bağlıdır; çıkış yapılan oturum sunucuda da kapanır (`ended_sessions`).
 - **Test:** `tests/integration/test_app_api.py` sunucuyu, `mobile/test/android.mjs` öykünücüyü, `mobile/test/ios/OtelRadarTest.swift` GitHub Actions'taki iPhone benzeticisini baştan sona dener.
+
+## 36. iCal'e göre üç yol: normal fiyat tabanı ve oda tipi takvimi (31 Aralık 2026, motor v6-normal)
+
+| Otel | Kural |
+|---|---|
+| iCal paylaşmıyor | Otelci oda tipine göre **normal fiyat** girer. Öneri bunun altına inmez; yalnız rakipler o geceye özgü pahalanır ya da dolarsa zam istenir, sonra normal fiyata dönülür (`normal_price`). Odalarının ortalama yarısından azı dolu yazıldıysa zam istenmez. |
+| Takvimi var, satışı sayılamıyor (oda tipi bağlantısı ya da henüz öğrenilmedi) | Taban yok. İndirim iki kanıt ister: benzer geceler dolmuyor ve pazar ucuzladı ya da otel puanı benzeyenlerden pahalı. Sık dolan tipe zam (`calendar_price`). |
+| Oda oda bağlı | Kendi satışından öğrenen motor, değişmedi. |
+
+7 gündür okunamayan takvim sayılmaz. Odaların yarısından azını gösteren takvimle indirim önerilmez.
+
+**Oda tipi bağlantısı.** Kurulum ayarlarında tip seç, tek bağlantı yapıştır, oda sayısını yaz. Takvim yalnız "tip doldu ya da kapalı" der; satılan oda sayısı okunmaz. Kaynaklar (Booking.com sayfası 403 verdi, arama özetinden):
+[Booking.com](https://partner.booking.com/en-us/help/rates-availability/extranet-calendar/syncing-your-bookingcom-calendar-third-party-calendars) (tip başına tek oda, kanal yöneticisiyle yok),
+[AirHost](https://support.airhost.co/en/articles/9398580-channel-manager-how-to-use-icalendar-ical) (tip başına "dolu / boş"),
+[HotelRunner/Wix](https://support.wix.com/en/article/wix-hotels-by-hotelrunner-connecting-hotelrunner-ical-to-your-site),
+[Sirvoy](https://help.sirvoy.com/connecting-to-ical-channels-vrbo-flipkey-etc), [Airbnb](https://www.airbnb.com/help/article/99). Elektra için kamuya açık bilgi bulunamadı.
+
+**Ölçüm (benzetim, hiç kullanılmamış tohum 6000-6007, 192 otel, 84 gün).** "Kaybeden": %1'den çok. "Önce": takvimsiz eski motor.
+
+| Grup | Kâr artışı | Kaybeden | En kötü | Doluluk |
+|---|---|---|---|---|
+| Önce (iCal yok ve oda tipi) | %5,7 | 13 | −%13,6 | +2,6 |
+| iCal yok, normal fiyat yazdı | −%0,1 | 9 | −%4,4 | −0,2 |
+| iCal yok, yazmadı | %0,0 | 0 | −%0,8 | 0,0 |
+| Oda tipi iCal'i | %6,3 | 4 | −%4,0 | +3,0 |
+| Oda oda iCal (önce = sonra) | %17,3 | 4 | −%9,9 | +10,0 |
+
+- **Takvimsiz otel artık kazanmıyor.** Tabanın bedeli budur: kâr %5,7'den sıfıra indi, kaybeden azaldı. Kazanç için iCal gerekir.
+- Yazılan normal fiyatla kalan 9 kayıbın hepsi "sezon sonu": yoğun dönemde yazılan normal fiyat kışta yüksek kalıyor ve altına inilmiyor. Otelci normal fiyatı sakin döneme göre güncellemeli.
+- "Zarar yok" denemez; bunlar benzetim sonuçlarıdır. Oda oda takvimde kalan kayıplar için ayar tohumlarında denenen ihtiyat ayarları (CARE, PROBE, benzer otellere göre sınır) net iyileşme vermedi, motor değiştirilmedi.
+- Yeni bağlanan oda oda takvimi (ilk haftalar) bu tabloda ölçülmedi.
+- Tarayıcı (E2E) testleri bu geliştirme makinesinde çalıştırılamadı (test imajında tarayıcı yok).
+
+## 37. Normal fiyat ayda bir sorulur (1 Ocak 2027)
+
+Sezon sonunda eskiyen normal fiyat kayıp yaratıyordu. İki değişiklik:
+
+- Yazılan fiyat 30 gündür onaylanmamışsa **ve görülen fiyatlar daha düşükse** Bugün ekranı yeniden sorar. Taban kuralı aynıdır.
+- Kusur düzeltildi: "normale dönün" önerisine uyulan geceler, normal fiyat sonradan indirilse de eski yüksek fiyatta kalıyordu. Artık iner (otelin eski fiyatının altına inmez).
+
+Benzetim, takvimsiz ve normal fiyat yazan 192 otel; "kaybeden" %1'den çok. Otelcinin sorulunca yalnız indirdiği varsayıldı.
+
+| Tohum | Sormadan: kaybeden / en kötü | Sorarak: kaybeden / en kötü |
+|---|---|---|
+| 6000-6007 | 10 / −%4,4 | 4 / −%1,5 |
+| 7000-7007 | 8 / −%1,8 | 6 / −%1,9 |
+| 8000-8007 (kural seçildikten sonra ilk kez) | 6 / −%3,6 | 0 / −%0,9 |
+
+- Ortalama kâr iki durumda da yaklaşık sıfır.
+- Yeniden sorulunca yukarı da yazılabilirse sonuç kötüleşiyor (7000-7007: kaybeden 8'den 16'ya); bu yüzden yalnız düşükse sorulur.
+- Otelci soruyu yanıtlamazsa kazanım olmaz. Uygulamada bu soru henüz yok.
+

@@ -37,6 +37,7 @@ AGREE = (0.6, 0.9)      # rakiplerin bu payından çoğu aynı yönde ve belirgi
 CLEAR_MOVE = 0.10       # belirgin hareket
 UNKNOWN_NOISE = 0.05   # belirsizlik ölçülemediğinde
 MIN_NOISE = 0.015
+MOVED_RIVALS, MOVED_NIGHTS = 3, 10  # topluca kayma en az bu kadar rakibin bu kadar ortak gecesinden okunur
 MAD = 1.4826             # ortanca mutlak sapmayı standart sapmaya çevirir
 
 
@@ -211,3 +212,22 @@ def market_level(own: dict[date, float], rivals: dict[int, dict[date, float]], n
         price = level * (1 + n / (n + SHRINK) * move)
     ends = [price, raw if (raw - level) * (price - level) > 0 else price, *([weighted_median(held)] if len(held) >= 2 and shift != 1 else [])]
     return MarketLevel(round(price, 2), round(max(MIN_NOISE, noise), 4), n, round(level, 2), round(ends[1], 2), round(min(ends), 2), round(max(ends), 2), round(shift, 4))
+
+
+def moved(own: dict[date, float], rivals: dict[int, dict[date, float]], seen: Seen) -> float:
+    """Rakiplerin AYNI geceler için son haftalarda yaptığı toplu fiyat değişikliği, otelinki düşülmüş (log; 0: kayma yok ya da bilinmiyor).
+
+    Geceleri birbiriyle değil kendi eski fiyatıyla kıyaslar: market_level'daki shift otelin mevsimlik fiyat farkı varken kaymayı göremiyordu.
+    seen: kaç gün önce → o gün görülen fiyatlar; art arda bakışlar zincirlenir, çünkü iki ay önce bugünkü gecelerin fiyatı yoktu."""
+    looks = [seen[b] for b in sorted(seen, reverse=True)] + [(own, rivals)]
+    total = 0.0
+    for (mine, theirs), (mine_now, theirs_now) in zip(looks, looks[1:]):
+        steps = [m for j, p in theirs_now.items() if (m := _same_nights(theirs.get(j, {}), p)) is not None]
+        if len(steps) >= MOVED_RIVALS:
+            total += statistics.median(steps) - (_same_nights(mine, mine_now) or 0.0)
+    return round(total, 4)
+
+
+def _same_nights(old: dict[date, float], new: dict[date, float]) -> float | None:
+    both = [math.log(p / old[d]) for d, p in new.items() if d in old]
+    return statistics.median(both) if len(both) >= MOVED_NIGHTS else None

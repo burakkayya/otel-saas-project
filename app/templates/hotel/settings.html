@@ -6,6 +6,23 @@
 {% set f = form or {} %}
 {% set adv_err = fe and (fe.get('floor_below_p25_pct') or fe.get('ceiling_margin_pct') or fe.get('tolerance_pct')) %}
 {{ ui.errors_box(errors) }}
+{% if not ready.shares %}<div class="panel" id="normal-fiyatlar">
+  <div class="panel-body form">
+    <div>
+      <h2>Normal fiyatınız</h2>
+      <p class="muted">Pazar sakinken istediğiniz en düşük gecelik fiyat. Öneri bunun altına inmez; yalnız rakipler o gece dolar ya da pahalanırsa zam önerilir, sonra yine bu fiyata dönülür.</p>
+    </div>
+    {% if normals %}{% set nereden, rows = "ayarlar", normals %}{% include "partials/normal_prices.html" %}{% else %}<p>Oda tipleriniz ilk taramada burada görünür.</p>{% endif %}
+    {% call ui.more("Hangi fiyatı yazmalıyım?") %}
+      <p>Yıl boyu tek fiyat satıyorsanız onu yazın. Fiyatınız sezona ya da hafta sonuna göre değişiyorsa sakin dönemdeki fiyatınızı yazın: pahalı gecelerinizde fiyatınız zaten korunur, indirilmez. Yazdığınız fiyat yüksek kalırsa sakin gecelerde de o fiyat önerilir ve oda satamayabilirsiniz.</p>
+      <p>Boş bıraktığınız odada, satış kanalında görünen fiyatınız normal kabul edilir.</p>
+    {% endcall %}
+    {% call ui.more("Ortalama doluluk", ("Yaklaşık " ~ ready.average.rooms ~ " oda" if ready.average_fresh else "Yenilenmeli") if ready.average else "Girilmedi", id="doluluk") %}
+      <p class="muted">Son 30 gecede ortalama kaç odanız doluydu? Yaklaşık bir sayı yeter; ayda bir yenileyin. Odalarınızın yarısı boşken zam önerilmez.</p>
+      {% if hotel.room_count %}{% set nereden = "ayarlar" %}{% include "partials/average_rooms.html" %}{% else %}<p>Önce toplam oda sayınızı kaydedin.</p>{% endif %}
+    {% endcall %}
+  </div>
+</div>{% endif %}
 <form method="post" action="/panel/ayarlar">
   {{ ui.csrf() }}
   <div class="panel">
@@ -60,25 +77,36 @@
 </form>
 
 <div class="more-group" id="takvimler">
-{% if not ready.on %}{% call ui.more("Ortalama doluluk", ("Yaklaşık " ~ ready.average.rooms ~ " oda" if ready.average_fresh else "Yenilenmeli") if ready.average else "Girilmedi", id="doluluk") %}
-  <p class="muted">Takvim bağlamadıysanız, son 30 gecede ortalama kaç odanızın dolu olduğunu yazın. Yaklaşık bir sayı yeter; ayda bir yenileyin. Oteliniz yarı boşken zam önerileri küçülür.</p>
-  {% if hotel.room_count %}{% set nereden = "ayarlar" %}{% include "partials/average_rooms.html" %}{% else %}<p>Önce yukarıdan toplam oda sayınızı kaydedin.</p>{% endif %}
-{% endcall %}{% endif %}
 {% call ui.more("Doluluk takvimleri (iCal)", (feeds|length ~ " takvim bağlı") if feeds else "Bağlı takvim yok") %}
   <p class="muted">Booking.com, Airbnb gibi kanalların verdiği .ics bağlantısını ekleyin; dolu geceleriniz saatte bir okunur. Kapalı gece her zaman satış demek değildir.</p>
   {% if ready.on %}<p><strong>Öneriler kendi satışınızdan öğreniyor.</strong> Takvimlerden {{ ready.rooms }} odanızın satışı izleniyor.</p>
-  {% else %}<p><strong>Öneriler henüz kendi satışınızdan öğrenmiyor.</strong> Bunun için her odanın takvimini ayrı ayrı bağlayın: en az {{ ready.need }} oda gerekiyor, şu an {{ ready.rooms }} oda bağlı. Birçok odayı birlikte gösteren takvim ancak hepsi dolunca kapanır; satış sayısı ondan okunamaz.</p>{% endif %}
+  {% elif ready.shares %}<p><strong>Öneriler dolan gecelerinize bakıyor.</strong> İndirim ancak benzer geceleriniz dolmuyorsa ve rakipler de ucuzladıysa ya da siz benzer otellerden pahalıysanız önerilir. Kendi satışınızdan öğrenmesi için en az {{ ready.need }} odanın takvimi tek tek bağlanmalı, şu an {{ ready.rooms }} oda bağlı.</p>
+  {% else %}<p><strong>Takvim bağlarsanız öneriler dolan gecelerinizi de görür.</strong> Bağlı değilken öneri normal fiyatınızın altına inmez ve yalnız pazar sıkışınca zam ister.</p>{% endif %}
   {% if feeds %}<div class="table-wrap feeds"><table class="data"><thead><tr><th>Takvim</th><th class="num">Oda</th><th>Durum</th><th></th></tr></thead><tbody>
-  {% for f in feeds %}<tr><td>{{ f.label }}</td><td class="num">{{ f.units }}</td><td>{% if f.error %}<span class="badge">{{ f.error }}</span>{% else %}{{ (f.busy or {})|length }} dolu gece, {{ f.synced_at|dt('datetime') }}{% endif %}</td>
+  {% for f in feeds %}<tr><td>{{ f.label }}{% if f.room and f.room.whole %} <span class="muted small">oda tipi</span>{% endif %}</td><td class="num">{{ f.units }}</td><td>{% if f.error %}<span class="badge">{{ f.error }}</span>{% else %}{{ (f.busy or {})|length }} dolu gece, {{ f.synced_at|dt('datetime') }}{% endif %}</td>
     <td><form method="post" action="/panel/ayarlar/takvim/{{ f.id }}/sil">{{ ui.csrf() }}<button class="btn" type="submit" aria-label="{{ f.label }} takvimini kaldır">Kaldır</button></form></td></tr>{% endfor %}
   </tbody></table></div>{% endif %}
+  <h3>Oda tipinin tek bağlantısını ekleyin</h3>
+  <p class="muted">Kanal yöneticiniz her oda tipi için bir bağlantı veriyorsa en kolayı budur. Bu takvim yalnız “tip doldu ya da kapalı” der: sık dolan tipe zam, dolmayan ve pahalı kalan tipe indirim önerilir. Kaç oda sattığınız ondan okunamaz.</p>
+  <form class="form" method="post" action="/panel/ayarlar/takvim">
+    {{ ui.csrf() }}<input type="hidden" name="kind" value="tip">
+    <div class="two">
+      <div class="field"><label for="tip_room">Oda tipi</label><select id="tip_room" name="room_type">{% for r in normals %}<option value="{{ r.id }}">{{ r.name }}</option>{% endfor %}<option value="">Listede yok, adını yazacağım</option></select></div>
+      <div class="field"><label for="tip_units">Bu tipten kaç odanız var?</label><input id="tip_units" type="number" name="units" min="1" max="500" required></div>
+    </div>
+    <div class="field"><label for="tip_new">Yeni oda tipinin adı</label><input id="tip_new" name="new_room" maxlength="200" placeholder="Yalnız listede yoksa"></div>
+    <div class="field"><label for="tip_url">Takvim bağlantısı</label><input id="tip_url" name="url" required maxlength="1000" placeholder="https://…/deluxe.ics" spellcheck="false" autocomplete="off"></div>
+    <button class="btn" type="submit">Oda tipini bağla</button>
+  </form>
+  <h3>Oda oda bağlayın</h3>
+  <p class="muted">Her odanın ayrı bağlantısı varsa bunu seçin: öneriler kendi satışınızdan öğrenir.</p>
   <form class="form" method="post" action="/panel/ayarlar/takvim">
     {{ ui.csrf() }}
     <div class="two">
       <div class="field"><label for="ical_label">Ad</label><input id="ical_label" name="label" maxlength="50" placeholder="Deniz manzaralı oda"></div>
       <div class="field"><label for="ical_units">Her takvimdeki oda sayısı</label><input id="ical_units" type="number" name="units" min="1" max="500" value="1"></div>
     </div>
-    <div class="field"><label for="ical_url">Takvim bağlantıları</label><textarea id="ical_url" name="url" rows="3" required placeholder="https://…/oda-1.ics" spellcheck="false"></textarea><div class="hint">Her satıra bir bağlantı. Oda oda bağlıyorsanız hepsini birlikte yapıştırabilirsiniz.</div></div>
+    <div class="field"><label for="ical_url">Takvim bağlantıları</label><textarea id="ical_url" name="url" rows="3" required placeholder="https://…/oda-1.ics" spellcheck="false"></textarea><div class="hint">Her satıra bir bağlantı; hepsini birlikte yapıştırabilirsiniz.</div></div>
     <button class="btn" type="submit">Takvim ekle</button>
   </form>
 {% endcall %}

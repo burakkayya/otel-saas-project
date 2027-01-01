@@ -4,7 +4,9 @@ Girdiler: rakiplerin o gece alışılmış fiyatlarına göre oynaması (market_
 tahmini doluluğu, kalan oda hızı, talep skoru.
 
 Otelin takvimi oda oda bağlıysa kendi satışından öğrenilen iki çarpan eklenir (demand_model): fiyat düzeyi doğru mu ve
-bu gece dolmak üzere mi. Bağlı değilse motor yalnız pazara bakar.
+bu gece dolmak üzere mi. Takvim var ama satış sayılamıyorsa (oda tipi takvimi ya da henüz öğrenilmedi) öneri, takvimin
+gösterdiği kanıtla iner ya da çıkar (calendar_price). iCal paylaşmayan otelde öneri normal fiyatın altına inmez ve yalnız
+pazar o gece sıkışınca zam istenir (normal_price).
 
 Karar sırası: pazarın söylediği fiyat → küçük yüzdelik ayarlar → taban/tavan → otelin kendi satışı → pazardaki belirsizlikten küçük
 farkların mevcut fiyata çekilmesi → mantık korumaları (dolu otele indirim yok, uzak geceye tam indirim yok,
@@ -17,6 +19,7 @@ gerçek ödeme istekliliği ölçülmez. Bu durum panelde açıkça belirtilir.
 """
 from __future__ import annotations
 
+import math
 import statistics
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
@@ -25,18 +28,18 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import AppSetting, CompetitorSet, Hotel, HotelSettings, PriceSuggestion, RoomType
-from app.services import guest_scores, ical, offers
-from app.services.blind_level import BlindLevel, judge, moved, seen_full
-from app.services.blind_level import headline as headline_of
+from app.services import calendar_price, guest_scores, ical, normal_price, offers
+from app.services.billing import calendar_rooms
 from app.services.compset import build_compset
 from app.services.demand import city_event, demand_level, demand_map
 from app.services.market import category_price_by_hotel, compset_ids, latest_observations
-from app.services.market_level import EARLY_LOOKS, LEAD_BAND, LOOKS, SOLD_OUT, UNKNOWN_NOISE, market_level
+from app.services.market_level import EARLY_LOOKS, LEAD_BAND, LOOKS, MIN_COMMON, UNKNOWN_NOISE, market_level
+from app.services.market_level import moved as market_moved
 from app.services.occupancy import compset_occupancy, expected_occupancy, pace_curve
-from app.services.own_sales import HotelPlan, average_full, is_special, plan_hotel
+from app.services.own_sales import COMMISSION, HotelPlan, average_full, is_special, plan_hotel, room_cost
 from app.services.seasonality import coefficient_for, monthly_coefficients, season_label
 
-MODEL_VERSION = "v5.4-etkinlik"
+MODEL_VERSION = "v6-normal"
 MIN_COMPS = 2  # piyasa kıyası için gereken en az rakip fiyatı (aynı kategori, aynı gece)
 HOLD_BAND_PCT = 3.0  # öneri mevcut fiyata bu kadar yakınsa "fiyatınızı koruyun"
 
@@ -50,6 +53,7 @@ DEFAULT_WEIGHTS = {
     "max_up": 0.30,
     "max_down": 0.25,
 }
+ADJUSTMENTS = ("demand", "inventory", "season", "occupancy", "pace", "compression")
 # --- mantık korumaları
 FULL_OCC = 0.85        # bu doluluğun üstünde fiyat indirilmez
 EARLY_LEAD = 21        # bundan uzak gecede indirimin bir bölümü ertelenir (60. günde yarısı)
@@ -63,8 +67,6 @@ EVIDENCE = 3
 MOVE_UP, MOVE_DOWN = 1.0, 0.5
 FARTHEST_UP, FARTHEST_DOWN = 1.5, 0.5
 BUSY_MOVE, BUSY_GONE = 0.40, 0.50  # rakipler bu kadar pahalandıysa ya da bu payı satışta görünmüyorsa gece yoğundur
-HOT_FROM, HOT_FULL = 1.10, 1.30  # pazar bu gece alışılmışın bu kadar üstündeyse sakin otelde de zam kısılmaz (arası kademeli)
-FAR_BELOW = 0.7                    # fiyat alışılmışın bunun altındaysa yazım yanlışı olabilir: düzeltmesi yarıya indirilmez
 WINDOW_BACK, WINDOW_AHEAD = 60, 30  # kıyas için okunan geceler
 STALE_DAYS = 21        # bundan eski gözlem gelecek gece için kullanılmaz
 SURE_LEVEL = 0.5       # düzey düzeltmesine "yüksek güven" için duyarlılığın en az bu kadarı otelin verisinden gelmeli
@@ -116,10 +118,11 @@ class PricingInputs:
     own_level: float | None = None     # otelin bu dönemdeki alışılmış fiyatı
     special_night: bool = False        # bayram, yılbaşı, uzun hafta sonu ya da büyük etkinlik
     level_factor: float | None = None  # otelin kendi satışından öğrenilen düzey düzeltmesi (demand_model); 1 = düzey doğru
-    blind_factor: float = 1.0          # takvimsiz otelde düzey düzeltmesi (blind_level): sık dolan otel ucuz, hiç dolmayan ve puanına göre pahalı olan yüksektir
-    rise_share: float = 1.0            # takvimsiz ve yarı boş otelde zammın istenen payı
+    normal: normal_price.Rule | None = None  # iCal paylaşmayan otelde: normal fiyat kuralı
+    evidence: calendar_price.Evidence | None = None  # iCal paylaşan ama satışı sayılamayan otelde: takvimin gösterdiği
+    room_cost: float | None = None     # dolu odanın otele gideri (komisyon dahil, €): takvim kuralının indirimi bunun altına inmez
     market_shift: float = 1.0          # pazar düzeyindeki topluca kayma; kalan fark yalnız bu gecenindir
-    blind_note: str | None = None      # onun gerekçesi
+    weekend: bool = False
     level_known: float = 1.0           # duyarlılığın ne kadarı otelin kendi verisinden öğrenildi (0–1)
     scarcity: float = 1.0              # bu gecenin talebi odalara göre: dolacak gecede 1'in üstünde, sakin gecede altında
     trial: float = 0.0                 # fiyat denemesi: misafirin tepkisini ölçmek için öneriye eklenen küçük pay
@@ -177,7 +180,7 @@ def pick_scenario(*, action: str, limited_by: str | None, unconstrained: float, 
                   market_move: float | None = None, guard: str | None = None, level: float | None = None,
                   scarcity: float = 1.0, demand_rooms: float | None = None, rooms: int | None = None,
                   trial: float = 0.0, busy: tuple[int, int] | None = None,
-                  own_price: float | None = None, own_level: float | None = None, upper_room: str | None = None, blind: str | None = None, blind_factor: float = 1.0) -> tuple[str, str]:
+                  own_price: float | None = None, own_level: float | None = None, upper_room: str | None = None) -> tuple[str, str]:
     """Önerinin arkasındaki TEK ana neden: (senaryo kodu, otelcinin okuyacağı başlık).
 
     Başlık her zaman fiille aynı yöndedir: "İndir" diyen bir önerinin başlığı fiyatı aşağı çeken
@@ -215,8 +218,6 @@ def pick_scenario(*, action: str, limited_by: str | None, unconstrained: float, 
     if level is not None and abs(level - 1) >= 0.04:
         learned.append((level - 1, ("level_low", "Fiyat düzeyiniz satışınıza göre düşük: fiyat artınca satışınız az değişiyor")
                         if level > 1 else ("level_high", "Boş odanız var ve fiyat düzeyiniz satışınıza göre yüksek")))
-    if blind and abs(blind_factor - 1) >= 0.03:
-        learned.append((blind_factor - 1, ("often_full" if blind_factor > 1 else "rarely_full", blind)))
     if abs(trial) >= 0.03:
         learned.append((trial, ("trial", f"Fiyat denemesi: öneri bu gece %{abs(trial) * 100:.0f} {'yukarıda' if trial > 0 else 'aşağıda'} tutuluyor, misafirin tepkisi ölçülüyor")))
     learned.sort(key=lambda x: -abs(x[0]))
@@ -395,6 +396,12 @@ def _whole(price: float) -> float:
     return round(price * 2) / 2 if price < SMALL_PRICE else round(price)
 
 
+def _whole_over(price: float, least: float) -> float:
+    """Aynı yuvarlama; sonuç least'in altında kalırsa yukarı: normal fiyatın kuruş farkıyla bile altına inilmez."""
+    k = 2 if price < SMALL_PRICE else 1
+    return out if (out := _whole(price)) >= least else math.ceil(price * k - 1e-9) / k
+
+
 def _with_strategy(inp: PricingInputs, mult: float) -> PricingInputs:
     """Temkinli: pazarın hareketinin %60'ı izlenir. Agresif: zamda az rakip payı düşülmez, hesabın tamamı istenir."""
     level = inp.own_level
@@ -406,18 +413,8 @@ def _with_strategy(inp: PricingInputs, mult: float) -> PricingInputs:
 def compute(inp: PricingInputs, weights: dict | None = None) -> PricingResult:
     w = {**DEFAULT_WEIGHTS, **(weights or {})}
     mult = STRATEGY_MULT.get(inp.strategy, 1.0)
-    if inp.market_price and inp.own_level and mult != 1:
+    if inp.market_price and inp.own_level and mult != 1 and not inp.normal and not inp.evidence:  # bu iki kuralda strateji değişikliğin payını belirler
         inp = _with_strategy(inp, mult)
-    if inp.blind_factor != 1 and inp.market_price and inp.own_level and inp.level_factor is None:
-        inp = replace(inp, **{k: v * inp.blind_factor for k in ("market_price", "market_raw", "market_low", "market_high", "own_level") if (v := getattr(inp, k))})
-    if inp.rise_share < 1 and inp.market_price and inp.own_level:
-        # Sakin otel de bölgenin yoğun gecesinde dolar: o gecenin kendine özgü zammı kısılmaz
-        tonight = inp.market_price / (inp.own_level * inp.market_shift)
-        hot = 1.0 if (inp.comp_gone if inp.comp_extra is None else inp.comp_extra) >= SOLD_OUT else max(0.0, min(1.0, (tonight - HOT_FROM) / (HOT_FULL - HOT_FROM)))
-        inp = replace(inp, rise_share=inp.rise_share + (1 - inp.rise_share) * hot)
-    if inp.rise_share < 1 and inp.own_price and inp.own_level and inp.market_price and inp.market_price > inp.own_price >= FAR_BELOW * inp.own_level:
-        k = (inp.own_price / inp.market_price) ** (1 - inp.rise_share)
-        inp = replace(inp, **{f: v * k for f in ("market_price", "market_raw", "market_low", "market_high") if (v := getattr(inp, f))})
     use_w = len(inp.comp_weights) == len(inp.comp_prices) and bool(inp.comp_weights)
     kept = [(p, (inp.comp_weights[i] if use_w else 1.0)) for i, p in enumerate(inp.comp_prices) if p and p > 0]
     prices = [p for p, _ in kept]
@@ -427,6 +424,19 @@ def compute(inp: PricingInputs, weights: dict | None = None) -> PricingResult:
     confidence = "high" if evidence >= 4 and noise <= 0.08 else "medium" if evidence >= EVIDENCE else "low"
     move = inp.market_price / inp.own_level - 1 if inp.market_price and inp.own_level and evidence >= EVIDENCE else 0.0
     busy = move >= BUSY_MOVE or evidence >= COMPRESSION_MIN_HOTELS and (inp.comp_gone if inp.comp_extra is None else inp.comp_extra) / evidence >= BUSY_GONE
+    rule = None
+    if inp.normal or inp.evidence:
+        now = normal_price.Market(inp.market_price / (inp.own_level * inp.market_shift) - 1 if inp.market_price and inp.own_level else 0.0,
+                                  inp.comp_gone if inp.comp_extra is None else inp.comp_extra, inp.comp_gone, evidence, inp.market_shift)
+        idle = inp.lead_days <= LAST_DAYS and inp.own_occ is not None and inp.own_occ < EMPTY_OCC and (inp.comp_occ or 0) < FULL_OCC and not busy
+        if inp.normal:
+            rule = normal_price.night(inp.own_price, inp.normal, inp.own_level, 0.0 if idle else normal_price.squeeze(now, mult))
+        else:
+            rule = calendar_price.night(inp.own_price, inp.evidence, now, inp.market_price if evidence >= EVIDENCE else None, inp.own_level,
+                                        special=inp.special_night, lead=inp.lead_days, bold=mult, idle=idle)
+    if rule:  # talep skoru, doluluk tahmini gibi küçük ayarlar bu kurallarda yoktur; normal fiyat üst sınırdan da önce gelir
+        w = {**w, **dict.fromkeys(ADJUSTMENTS, 0.0)}
+        inp = replace(inp, max_price=max(inp.max_price, rule.typed or 0) if inp.max_price else None)
     if confidence == "high" and inp.level_factor is not None and abs(inp.level_factor - 1) >= 0.04 and inp.level_known < SURE_LEVEL:
         confidence = "medium"  # düzey düzeltmesi henüz az geceyle öğrenildi
     # Otelin konumlaması (0,5–1,8) × odanın otelin en ucuz odasına oranı
@@ -498,14 +508,29 @@ def compute(inp: PricingInputs, weights: dict | None = None) -> PricingResult:
     if inp.own_price and inp.own_level and guard in (None, "step") and (
             min(target, inp.own_level) >= WRONG_LOW * inp.own_price or inp.own_price >= WRONG_HIGH * max(target, inp.own_level)):
         settled, guard = target, "wrong"  # 1000 yerine 100 yazılmış gibi: adım adım düzeltmenin anlamı yok
+    if rule:
+        target = market_target = rule.base
+        settled, guard = target * (1 + rule.rise), "wrong" if rule.wrong else None
+        if inp.own_price and not rule.wrong:
+            if inp.evidence and rule.full:
+                settled, guard = inp.own_price, "type_full"
+            elif inp.evidence and inp.room_cost and settled < min(inp.own_price, inp.room_cost):
+                settled, guard = min(inp.own_price, inp.room_cost), "cost"
+            elif inp.own_occ is not None and inp.own_occ >= FULL_OCC and inp.own_price > settled:
+                settled, guard = inp.own_price, "full"
+            elif idle and normal_price.squeeze(now, mult):
+                guard = "empty"
     if inp.upper_room and inp.own_price:
         settled, guard = inp.own_price, "upper_room"
     if inp.control and inp.own_price:
         settled, guard = inp.own_price, "control"
+    if rule:
+        settled = max(settled, rule.typed or 0)
     # Mevcut fiyat aralığın dışındaysa öneri ona doğru adım atar; aralık da öneriyi içine alır
-    floor, ceiling = min(floor, settled), max(ceiling, settled)
+    floor, ceiling = min(rule.base, settled) if rule else min(floor, settled), max(ceiling, settled)
     # Otelin kendi sınırları olmasaydı çıkacak fiyat (sınır öneriyi tutuyorsa otelciye söylenir)
-    unconstrained = _whole(settled)
+    least = rule.typed or 0 if rule else 0
+    unconstrained = _whole_over(settled, least)
     limited_by = None
     if inp.min_price and unconstrained < inp.min_price * 0.99:
         limited_by = "min_price"
@@ -518,13 +543,15 @@ def compute(inp: PricingInputs, weights: dict | None = None) -> PricingResult:
         floor = min(floor, max(ceiling, inp.min_price or 0))
     if ceiling < floor:
         ceiling = floor
-    price = _whole(max(floor, min(ceiling, settled)))
-    floor, ceiling = _whole(floor), _whole(ceiling)
+    price = _whole_over(max(floor, min(ceiling, settled)), least)
+    floor, ceiling = _whole_over(floor, least), _whole_over(ceiling, least)
     price = max(floor, min(ceiling, price))
     if inp.own_price and decide_action(max(floor, min(ceiling, settled)), inp.own_price) == "hold" and floor <= inp.own_price <= ceiling:
-        price = _whole(inp.own_price)  # 13,4 €'yu 13'e yuvarlamak "indir" demek değildir
+        price = _whole_over(inp.own_price, least)  # 13,4 €'yu 13'e yuvarlamak "indir" demek değildir
+        if decide_action(price, inp.own_price) != "hold":
+            price = inp.own_price
     clamped = "floor" if price == floor and raw < floor else "ceiling" if price == ceiling and raw > ceiling else None
-    market_move = round(inp.market_price / inp.own_level - 1, 3) if inp.market_price and inp.own_level else None
+    market_move = round(inp.market_price / (inp.own_level * (inp.market_shift if rule else 1.0)) - 1, 3) if inp.market_price and inp.own_level else None
 
     change_vs_own = round((price / inp.own_price - 1) * 100, 1) if inp.own_price else None
     change_vs_median = round((price / (median / pi) - 1) * 100, 1) if prices else None
@@ -533,9 +560,15 @@ def compute(inp: PricingInputs, weights: dict | None = None) -> PricingResult:
         action=action, busy=(inp.comp_gone, evidence) if busy else None, anchor=median if prices or inp.market_price else None, limited_by=limited_by, unconstrained=unconstrained, own_occ=inp.own_occ, comp_occ=inp.comp_occ,
         expected_occ=inp.expected_occ, median_change=median_change, demand_score=inp.demand_score,
         compression=inp.compression, market_move=market_move, guard=guard, level=inp.level_factor,
-        scarcity=inp.scarcity, demand_rooms=inp.demand_rooms, rooms=inp.rooms, trial=inp.trial, own_price=inp.own_price, own_level=inp.own_level, upper_room=inp.upper_room, blind=inp.blind_note, blind_factor=inp.blind_factor)
+        scarcity=inp.scarcity, demand_rooms=inp.demand_rooms, rooms=inp.rooms, trial=inp.trial, own_price=inp.own_price, own_level=inp.own_level, upper_room=inp.upper_room)
+    if rule and scenario not in ("control", "limit_min", "limit_max", "upper_room") and guard not in ("full", "empty"):
+        compared = bool(prices or inp.market_price)
+        scenario, headline = (normal_price.reason(rule, now, action, inp.own_price, inp.own_level, compared) if inp.normal
+                              else calendar_price.reason(rule, inp.evidence, now, action, inp.own_price, compared, inp.weekend))
+    elif (inp.normal or inp.evidence) and not rule:
+        scenario, headline = "no_normal", "Fiyatınızı göremiyoruz; bu yalnız rakip fiyatlarına göre bir tahmin" + (". Ayarlar'dan normal fiyatınızı girin" if inp.normal else "")
 
-    if inp.city_event and action != "lower" and scenario not in ("control", "limit_min", "limit_max", "upper_room", "wrong_price", "hold_empty"):
+    if inp.city_event and action != "lower" and scenario not in ("control", "limit_min", "limit_max", "upper_room", "wrong_price", "hold_empty", "type_full", "below_normal"):
         headline += f"; bu tarihte şehirde {inp.city_event} var"
 
     parts = []
@@ -585,6 +618,8 @@ def compute(inp: PricingInputs, weights: dict | None = None) -> PricingResult:
         "demand_rooms": inp.demand_rooms,
         "rooms": inp.rooms,
         "guard": guard,
+        "normal": rule.note() if rule and inp.normal else None,
+        "calendar": rule.note() | inp.evidence.note() if rule and inp.evidence else None,
         "position_index": round(pi_cat, 3),
         "room_premium": round(premium, 3),
         "comp_p25": round(p25 / pi, 2) if prices else None,
@@ -689,7 +724,7 @@ def generate_for_hotel(
     own_sales: bool = True,
 ) -> list[PriceSuggestion]:
     """category verilirse yalnız o kategorideki odalar için öneri üretilir. own_sales=False: otelin takvimindeki satıştan
-    öğrenilen düzey katılmaz (geçmiş test yalnız pazar tahminini sınar)."""
+    öğrenilen düzey, takvim kuralı ve normal fiyat kuralı katılmaz (geçmiş test yalnız pazar tahminini sınar)."""
     as_of = as_of or date.today()
     comp_ids = compset_ids(db, hotel.id)
     if not comp_ids:
@@ -751,11 +786,27 @@ def generate_for_hotel(
         if priced.get(hotel.id):
             before[back] = (priced.pop(hotel.id), priced)
 
-    blind = BlindLevel()
-    if not calendar_occ and learned.fit is None and not any(v.get("own") is not None for v in occ.values()):
-        looked = {d: o.price_eur for (rid, d), o in own_latest.items() if rid == base.id and d < as_of and (d - o.observed_at.date()).days <= 2}
-        blind = judge(*seen_full(looked, as_of), guest_scores.gap(db, hotel, own_prices.get(base.id, {}), as_of) if same.own != "all" else None,
-                      moved(own_prices.get(base.id, {}), rival_prices, as_of), average_full(db, hotel, as_of))
+    # Satışı sayılamayan otelin kendi koyduğu fiyatlar, önerilerimiz çıkarılmış. iCal paylaşmıyorsa normal fiyat kuralı
+    # (normal_price), paylaşıyorsa takvimin gösterdiği kanıt (calendar_price)
+    whole = ical.hotel_calendar(db, hotel, as_of) if own_sales else None
+    types = ical.type_calendars(db, hotel, as_of) if whole else {}
+    average = average_full(db, hotel, as_of) if own_sales and not whole else None
+    typed = normal_price.typed_prices(db, [r.id for r in all_rts]) if own_sales else {}
+    notes = normal_price.last_notes(db, [r.id for r in all_rts], min(wide_start, as_of - timedelta(days=max(LOOKS))), wide_end, as_of, "calendar" if whole else "normal") if own_sales else {}
+    chosen = calendar_price.own_choice if whole else normal_price.unraised
+    mine = own_prices.get(base.id, {})
+    if own_sales:
+        mine = {d: chosen(p, notes.get((base.id, d)))[0] for d, p in mine.items()}
+        if base.id in typed and len(mine) < MIN_COMMON:  # fiyatı Google'da görülmeyen otel: rakiplerin oynaması yazılan fiyata göre ölçülür
+            mine = {wide_start + timedelta(days=i): typed[base.id] for i in range((wide_end - wide_start).days + 1)}
+    ladder = typed.get(base.id) or (statistics.median(mine.values()) if mine else None)
+    unseen = {r: round(p / ladder, 3) for r, p in typed.items() if r not in ratios and ladder}  # fiyatı hiç görülmeyen oda: farkı yazılan fiyatlardan
+    moved, gap, spent = 0.0, None, None
+    if whole:
+        before = {b: ({d: chosen(p, notes.get((base.id, d)))[0] for d, p in own.items()}, theirs) for b, (own, theirs) in before.items()}
+        moved = market_moved(mine, rival_prices, before)
+        gap = guest_scores.gap(db, hotel, mine, as_of) if same.own != "all" else None
+        spent = room_cost(db, hotel.id)
 
     def night(d: date) -> tuple[PricingInputs, dict | None]:
         """En ucuz odanın o geceki girdileri."""
@@ -764,7 +815,7 @@ def generate_for_hotel(
         closed = sum(1 for o in comp_now if o is not None and o.price_eur is None)
         own = own_latest.get((base.id, d))
         ds = demand.get(d)
-        level = market_level(own_prices.get(base.id, {}), rival_prices, d, comp_w, gone=gone.get(d, (0, 0))[0], extra=unusual_gone(gone, d), today=as_of, seen=before)
+        level = market_level(mine, rival_prices, d, comp_w, gone=gone.get(d, (0, 0))[0], extra=unusual_gone(gone, d), today=as_of, seen=before)
         expected = expected_occupancy(curves, d, (d - as_of).days,
                                       coefficient_for(coefs, d) / hist_coef if hist_coef else 1.0)
         if expected is None:
@@ -804,10 +855,8 @@ def generate_for_hotel(
             scarcity=lesson.scarcity if lesson else 1.0,
             trial=lesson.trial if lesson else 0.0,
             sales_change=lesson.change if lesson else None,
-            blind_factor=blind.factor,
             market_shift=level.shift if level else 1.0,
-            rise_share=blind.rise,
-            blind_note=headline_of(blind) if blind.factor != 1 else None,
+            weekend=d.weekday() in (4, 5),
             demand_rooms=lesson.advice.demand if lesson else None,
             rooms=learned.rooms or None,
             control=d in learned.held,
@@ -827,22 +876,35 @@ def generate_for_hotel(
             inp.comp_prices, inp.comp_weights = [], []
         return inp, same.note([c for c, o in zip(comp_ids, comp_now) if o and o.price_eur])
 
+    partial = bool(whole and hotel.room_count and calendar_rooms(db, hotel.id) < hotel.room_count * ical.MIN_COVERAGE)
+
+    def shown(rt: RoomType, d: date) -> calendar_price.Evidence:
+        cal, back = types.get(rt.id, whole), calendar_price.WINDOW
+        if partial and rt.id not in types:
+            return calendar_price.Evidence(gap=gap, moved=moved, by_type=False, partial=True, last=notes.get((rt.id, d)))
+        return calendar_price.Evidence(d in cal.closed, cal.filled(as_of, back, d), cal.filled(as_of, back), gap, moved, rt.id in types, last=notes.get((rt.id, d)))
+
     days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
     nights = {d: night(d) for d in days}
     for rt in own_rts:
-        ratio = ratios.get(rt.id)
+        ratio = ratios.get(rt.id) or unseen.get(rt.id)
         if ratio is None:
             continue  # odanın en ucuz odaya göre farkı bilinmiyor: uydurma öneri verilmez
         for d in days:
             first, note = nights[d]
+            by_rule = own_sales and d not in learned.nights
+            if rt.id in unseen and not by_rule:
+                continue
             own = own_latest.get((rt.id, d))
             usual = first.own_level if first.upper_room else first.own_price  # görünen fiyat üst odanınsa en ucuz odanınki bilinmiyor
             own_price = own.price_eur if own else usual * ratio if rt.id in read_only and usual else None
-            if not first.comp_prices and own_price is None and not first.market_price:
+            if not first.comp_prices and own_price is None and not first.market_price and rt.id not in typed:
                 continue  # ne rakip fiyatı ne kendi fiyatınız var: uydurma bir sayı önermek yerine o gün boş kalır
             inp = replace(first, own_price=own_price, upper_room=first.upper_room if rt.id == base.id else None, room_premium=ratio, market_price=first.market_price * ratio if first.market_price else None,
                           **{k: v * ratio for k in ("market_raw", "market_low", "market_high") if (v := getattr(first, k))},
-                          own_level=first.own_level * ratio if first.own_level else None)
+                          own_level=first.own_level * ratio if first.own_level else None,
+                          normal=normal_price.Rule(typed.get(rt.id), notes.get((rt.id, d)), average) if by_rule and not whole else None,
+                          evidence=shown(rt, d) if by_rule and whole else None, room_cost=spent / (1 - COMMISSION) if spent else None)
             res = compute(inp, weights)
             ds = demand.get(d)
             res.rationale["as_of"] = as_of.isoformat()

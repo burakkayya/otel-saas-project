@@ -44,8 +44,8 @@ Yapılanlar için: [`YAPILANLAR.md`](YAPILANLAR.md).
 | 3.5 | Gelişmiş zaman serisi modelleri. | O | Bilinçli olarak kapsam dışı (doküman 2.3); veri biriktikçe değerlendirilecek. |
 | 3.6 | Uçuş ve arama sinyalinin çözünürlüğü. | O | Uçuş: 2/4/6/8 hafta örnekleri, ±7 güne yayılır; daha uzak tarihler nötr. Arama ilgisi il başına tek değer: son dört hafta, önceki iki yılın aynı haftalarına göre. |
 | 3.7 | Geçmiş veri. | O | Öneri ilk günden, rakiplerin önümüzdeki 60 gecelik fiyatından üretilir. "7 günde değişim" ikinci haftada, geçmiş test birkaç hafta sonra anlamlı olur. |
-| 3.8 | Otelin sezon boyu yanlış olan genel fiyat düzeyi. | — | **Oda takvimleri bağlı otelde çözüldü** (YAPILANLAR §23). Takvim yoksa motor hâlâ otelin rakiplere göre alışılmış konumunu korur: satışı görmeden düzeyin yanlış olduğu bilinemez. |
-| 3.9 | Canlıda otelin kendi satışı. | Y | Yalnız iCal takvimiyle bilinir. En az 4 oda ve odaların en az yarısı, oda başına ayrı takvimle bağlanmalı; kurulum adımlarına eklendi. Oda sayısı çok olan otelde tek tek takvim zahmetlidir: PMS ya da kanal yöneticisi bağlantısı gerekir. Kapatılan (satılmayan) oda ile satılan oda takvimde ayrılamaz; uzun kapanışlar elenir, kısa olanlar satış sayılır. |
+| 3.8 | Otelin sezon boyu yanlış olan genel fiyat düzeyi. | — | Oda takvimleri bağlı otelde satıştan, oda tipi takvimli otelde dolan gecelerden düzeltilir (YAPILANLAR §23, §36). iCal paylaşmayan otelde düzeltilmez: öneri normal fiyatın altına inmez. |
+| 3.9 | Canlıda otelin kendi satışı. | Y | Yalnız iCal'le bilinir. Satış sayısı için en az 4 oda ve odaların yarısı, oda başına ayrı takvim gerekir. Oda tipi bağlantısı kolaydır ama yalnız "tip doldu" der (§36). Kapatılan oda ile satılan oda ayrılamaz; uzun kapanışlar elenir. |
 
 ## 4. Teknik
 
@@ -69,7 +69,7 @@ Yapılanlar için: [`YAPILANLAR.md`](YAPILANLAR.md).
 | 4.17 | Google Places ve fiyat raporu canlı denenmedi. | O | Denemede Places kapalıydı (ücretli); rapor aynı arama ve takvim kodunu kullanır. |
 | 4.18 | Gün içi ikinci bakış canlı denenmedi. | O | Kod hazır, yönetim panelinde kapalı duruyor. İlçe başına günde bir istek, yaklaşık 0,36 $/ay (YAPILANLAR §33). Açmadan önce bakiye yüklenmeli (0,21 $ kaldı). |
 | 4.19 | Misafir puanı ekranda gösterilmiyor. | D | Fiyat düzeyini sınamakta kullanılıyor (YAPILANLAR §33); rakip listesinde gösterilmesi ayrı iş. |
-| 4.20 | Takvimsiz otelde kayıp tümüyle bitmedi. | O | Hiç bakılmamış 128 denemede 6 otel %1'den çok kaybetti, en kötüsü %3,8 (önce 9 ve %7,0). Ayar yapılan grupta bir otel hâlâ %7,0 kaybediyor. Kesin çözüm iCal. |
+| 4.20 | Kayıp tümüyle bitmedi. | O | Görülmemiş 192 otelde %1'den çok kaybeden: takvimsiz, normal fiyat yazan 9 (hepsi sezon sonu, en kötü %4,4); oda tipi takvimi 4 (%4,0); oda oda 4 (%9,9). Sezona göre normal fiyat girişi takvimsizdeki kaybı azaltabilir. |
 | 4.21 | Oynak şehirde dolan rakipler. | D | Beyoğlu'nda beş rakip dolup kalanlar pahalanınca "koruyun" denen gece %21 → %8 (YAPILANLAR §34). |
 | 4.22 | Etkinlik listesi eksik olabilir. | O | Google yalnız öne çıkanları veriyor; tarihi ya da adı belirsiz olan atlanıyor. Bu yüzden etkisi sınırlı, "özel gece" saydırmaz. Kaçan etkinlik yönetimden elle eklenir. |
 | 4.9 | Python sürümü. | O | Geliştirme makinesinde sistem Python'u 3.10; proje 3.12 istediği için `.venv` uv ile kurulan 3.12.16'dan oluşturuldu. Docker imajı 3.12. |
