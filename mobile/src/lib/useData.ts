@@ -75,13 +75,15 @@ export function useData<T>(path: string): Data<T> {
     check();
   }, [check, path]);
 
-  // Giriş sonrası ilk açılan ekrana "odaklandı" bildirimi gelmeyebiliyor: kısa süre sonra ekrandaysa veri yine istenir.
+  // Giriş sonrası ilk açılan ekrana "odaklandı" bildirimi gelmeyebiliyor: kısa süre sonra ekrandaysa veri yine istenir
+  // ve işlemlerden sonra yenilenecek ekranlara yazılır (yoksa kaydettikten sonra ekran eski kalır).
   // Görünmeyen sekmeler de kurulur; onlar açılana kadar beklenir
   const navigation = useNavigation();
   useEffect(() => {
-    const timer = setTimeout(() => { if (navigation.isFocused()) open(); }, 300);
-    return () => clearTimeout(timer);
-  }, [open, navigation]);
+    const timer = setTimeout(() => { if (navigation.isFocused()) { open(); watching.add(reload); } }, 300);
+    const left = navigation.addListener("blur", () => { watching.delete(reload); });
+    return () => { clearTimeout(timer); left(); watching.delete(reload); };
+  }, [open, reload, navigation]);
   useFocusEffect(useCallback(() => {
     open();
     watching.add(reload);
