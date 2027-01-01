@@ -145,7 +145,7 @@ def today(db: Session, hotel: Hotel) -> dict:
             {"id": n["i"], "look": n["c"], "day": n["d"], "price": n["p"], "now": n["n"], "head": n["h"], "why": n["y"], "confidence": n["g"],
              "outcome": n["o"], "label": n["l"], "sum": n["m"]} for n in r["nights"]]} for r in v["rooms"]],
         "setup": bool(hotel.settings and not hotel.settings.onboarding_done),
-        "ask_rooms": {"total": hotel.room_count} if panel.asks_average(hotel, ready, tonight) else None,
+        "ask_rooms": {"total": hotel.room_count} if panel.asks_average(hotel, ready) else None,
         "focus": {
             "text": f"Önümüzdeki 30 günde {action_sentence(counts, '', '')}." if counts["raise"] or counts["lower"]
             else "Önümüzdeki 30 gün fiyatlarınız yerinde." if priced else "Şu anki fiyatınız henüz gözlenmedi.",

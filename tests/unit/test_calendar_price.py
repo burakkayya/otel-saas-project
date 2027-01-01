@@ -1,4 +1,4 @@
-"""Takvimi bağlı ama satışı sayılamayan otelin kuralı: indirim iki kanıtla, taban yok, "normal fiyat" sözü yok."""
+"""Satışı sayılamayan otelin kuralı (takvimli ya da takvimsiz): indirim iki kanıtla, "normal fiyat" sözü yok."""
 import math
 import random
 
@@ -9,7 +9,6 @@ from app.services.calendar_price import Evidence, Plan, own_choice
 from app.services.facade import price_sum
 from app.services.guest_scores import MIN_PEERS, value_gap
 from app.services.market_level import moved
-from app.services.normal_price import Night
 from app.services.pricing import PricingInputs, compute
 
 EMPTY, SOME, BUSY = dict(alike=(0, 25), all=(0, 35)), dict(alike=(4, 25), all=(5, 35)), dict(alike=(22, 25), all=(30, 35))
@@ -90,7 +89,6 @@ def test_own_price_is_told_apart_from_our_advice():
     cut, raised = Plan(100, [("dip", -0.2)]).note(), Plan(100, [("squeeze", 0.4)]).note()
     assert own_choice(80, cut) == (100, True) == own_choice(140, raised) and own_choice(100, cut) == (100, False)
     assert own_choice(60, cut) == (60, False) and own_choice(130, cut) == (130, False), "otelcinin kendi değişikliği kendi fiyatıdır"
-    assert own_choice(140, Night(100, 0.4).note()) == (100, True), "takvim bağlanmadan önceki zam da bizimdir"
 
 
 def test_reason_gone_returns_to_the_own_price():
@@ -147,3 +145,34 @@ def test_value_gap_compares_with_hotels_of_the_same_score():
     assert abs(value_gap(me, peers)) < 0.08 and value_gap({**me, "price": 150}, peers) == pytest.approx(0.5, abs=0.12)
     assert value_gap({**me, "price": 150, "rating": 9}, peers) < 0.1, "puanı yüksek otelin fiyatı da yüksek olabilir"
     assert value_gap(me, peers[: MIN_PEERS - 1]) is None is value_gap({**me, "rating": None}, peers)
+
+
+# ------------------------------------------------------------------ takvimi olmayan otel: ortalama doluluk
+def told(average, **more):
+    pair = cp.from_average(average)
+    p = more.get("level", 100.0) * (1 + more.get("move", 0.0))
+    e = Evidence(False, pair, pair, more.get("gap"), more.get("shift", 0.0), False, calendar=False, average=average)
+    return compute(PricingInputs(comp_prices=[90, 100, 110, 120, 130], market_price=p, market_raw=p, market_low=p, market_high=p, own_level=more.get("level", 100.0),
+                                 own_price=100.0, comp_known=8, lead_days=14, evidence=e))
+
+
+def test_average_answer_stands_in_for_the_calendar():
+    assert cp.from_average(0.2) == (0, cp.WINDOW) and cp.from_average(1.0)[0] > cp.from_average(0.8)[0] > cp.from_average(0.5)[0] == 0
+    half, full = told(0.4, move=-0.25), told(0.9, move=-0.25)
+    assert half.rationale["action"] == "lower" and "ortalama %40'i dolu" in half.rationale["headline"]
+    assert full.price >= 100, "çok dolan otelde rakip ucuzladı diye indirilmez"
+    assert told(0.95).price > 100 and told(0.95).rationale["scenario"] == "often"
+
+
+def test_without_the_answer_nothing_is_lowered_and_it_is_asked_for():
+    r = told(None, move=-0.3, gap=0.9)
+    assert r.price == 100 and r.rationale["scenario"] == "no_average" and "doluluğunuzu girerseniz" in r.rationale["headline"]
+
+
+def test_hotel_without_a_calendar_is_never_told_about_one():
+    rng = random.Random(4)
+    for _ in range(2000):
+        r = told(rng.choice([None, rng.random()]), move=rng.uniform(-0.6, 1), gap=rng.choice([None, rng.uniform(-0.5, 1.5)]), shift=rng.uniform(-0.5, 0.5))
+        text = r.rationale["headline"] + r.rationale["text"] + str(price_sum(r.rationale, r.price))
+        assert "takvim" not in text.lower() and "gecesinde" not in text, text
+        assert r.price >= 100 * (1 - cp.CUT_MOST) - 1

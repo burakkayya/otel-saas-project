@@ -19,14 +19,14 @@ def test_scenario(s: S):
     assert verdict == "iyi" or (verdict == "zayıf" and s.name in SLOW), f"kendi {own}, doğru {s.right}, öneri {price} ({action}): {x and x.rationale['headline']}"
 
 
-def play(rival=None, days=10, share=1.0, normal=None):
+def play(rival=None, days=10, share=1.0):
     """Öneriler her gün uygulanır: gün → (gece → fiyatın olağana oranı)."""
     price, was, notes, chosen, rng, seen = {}, {}, {}, {}, random.Random(1), []
     for i in range(days):
         was[N(i)] = dict(price)
-        for d, x in suggest(S("", "", None, today=N(i), rival=rival, normal=normal or {}), days=30, own_now=price or None, was=was, notes=notes).items():
+        for d, x in suggest(S("", "", None, today=N(i), rival=rival), days=30, own_now=price or None, was=was, notes=notes).items():
             price.setdefault(d, x.rationale["own_price"])
-            notes[d] = x.rationale["normal"]
+            notes[d] = x.rationale["calendar"]
             if x.rationale["action"] in ("raise", "lower") and chosen.setdefault(d, rng.random()) < share:
                 price[d] = float(x.suggested_price)
         seen.append({d: p / we(d) for d, p in price.items()})
@@ -42,7 +42,7 @@ def test_following_the_advice_every_day_does_not_drift():
 
 
 @pytest.mark.parametrize("m", [1.3, 0.75])
-def test_market_wide_move_never_touches_the_normal_price(m):
+def test_market_wide_move_alone_changes_nothing(m):
     """Bütün geceler birlikte oynadıysa sıkışma değildir: ne zam ne indirim."""
     assert 96 <= level(play(lambda j, d, s: m if s >= N(2) and d >= N(2) else 1.0)[-1]) <= 106
 
@@ -53,7 +53,7 @@ def test_last_minute_discounts_do_not_lower_the_price():
 
 @pytest.mark.parametrize("share", [1.0, 0.5])
 def test_squeeze_is_followed_and_then_the_price_comes_back(share):
-    days = play(lambda j, d, s: 1.8 if d == N(20) and N(2) <= s < N(6) else 1.0, share=share, normal={"": 100})
+    days = play(lambda j, d, s: 1.8 if d == N(20) and N(2) <= s < N(6) else 1.0, share=share)
     assert share < 1 or max(p[N(20)] for p in days) >= 140
     assert 97 <= days[-1][N(20)] <= 103
     assert all(p[d] >= 97 for p in days for d in p)

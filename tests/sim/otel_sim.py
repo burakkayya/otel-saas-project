@@ -379,38 +379,6 @@ def engine_inputs(v: View, d: date, level, occ_near: float | None, occ: float, *
                          compression=v.squeeze(d), comp_gone=v.gone(d), expected_occ=occ_near, **extra)
 
 
-def normal_engine(world: World, typed: float | None = None, since: date | None = None, average: float | None = None,
-                  ask: int | None = None):
-    """iCal paylaşmayan otelin motoru (normal_price): normal fiyatın altına inmez, yalnız pazar o gece sıkışınca zam ister.
-    typed: otelcinin yazdığı normal fiyat, önündeki 60 gecenin bu yüzdeliği (None: yazmadı). average: "ortalama kaç odanız doluydu" cevabı (0–1).
-    ask: normal fiyat bu kadar günde bir yeniden sorulur; otelci o günden sonraki kendi fiyat listesine bakar, yalnız düşükse değiştirir."""
-    from app.services import normal_price
-    from app.services.pricing import compute
-
-    notes: dict[date, dict] = {}
-    state = {"typed": None, "asked": None}
-
-    def policy(v: View) -> dict[date, float]:
-        if typed is not None and (state["typed"] is None or ask and (v.today - state["asked"]).days >= ask):
-            listed = v.price if state["typed"] is None else world.own
-            ahead = sorted(listed[v.today + timedelta(days=k)] for k in range(normal_price.START_DAYS))
-            state["asked"] = v.today
-            new = round(ahead[int(typed * (len(ahead) - 1))])
-            state["typed"] = new if state["typed"] is None else min(state["typed"], new)  # soru yalnız indirmek için sorulur
-        own = {d: normal_price.unraised(p, notes.get(d))[0] for d, p in v.price.items() if -40 <= (d - v.today).days <= HORIZON}
-        out = {}
-        for k in range(HORIZON + 1):
-            d = v.today + timedelta(days=k)
-            rule = normal_price.Rule(state["typed"], notes.get(d), average)
-            level = v.level(d, own, world, since)
-            res = compute(engine_inputs(v, d, level, None, None, normal=rule, comp_extra=v.gone_more(d)))
-            notes[d] = res.rationale["normal"]
-            if res.rationale["action"] != "hold":
-                out[d] = res.price
-        return out
-    return policy
-
-
 class Watched:
     """Takvimi bağlı ama satışı sayılamayan otelin gördüğü (calendar_price.Evidence): yalnız hangi gecelerin tamamen dolduğu.
     since: takvimin bağlandığı gün. rated: otelin Google puanı biliniyor; puanı benzeyen otellerin fiyatı doğru düzeyi kaba bir
@@ -418,6 +386,7 @@ class Watched:
 
     def __init__(self, world: World, since: date | None = None, rated: bool = True, rating_error: float = 0.35):
         self.world, self.since, self.rated, self.notes = world, since, rated, {}
+        self.average: float | None = None  # takvimi olmayan otelin söylediği ortalama doluluk
         self.fair = math.exp(random.Random(f"puan{world.seed}").gauss(0, rating_error)) * world.best_ratio
 
     def chosen(self, p: float, d: date) -> float:
@@ -450,16 +419,27 @@ class Watched:
             return sum(v.sold(x) >= v.rooms for x in same), len(same)
 
         seen = Evidence(v.sold(d) >= v.rooms, nights(d), nights(None), self.now, self.shift, last=self.notes.get(d))
+        if self.average is not None:
+            from app.services.calendar_price import from_average
+
+            pair = from_average(self.average)
+            seen = Evidence(False, pair, pair, self.now, self.shift, False, calendar=False, average=self.average, last=self.notes.get(d))
         res = compute(engine_inputs(v, d, self.level(v, d), None, None, evidence=seen, comp_extra=v.gone_more(d)))
         self.notes[d] = res.rationale["calendar"]
         return res
 
 
-def calendar_rule(world: World, since: date | None = None, rated: bool = True, rating_error: float = 0.35):
-    """Oda tipi takvimi bağlı otelin motoru (calendar_price)."""
+def calendar_rule(world: World, since: date | None = None, rated: bool = True, rating_error: float = 0.35, average_error: float | None = None):
+    """Oda tipi takvimi bağlı otelin motoru (calendar_price). average_error verilirse takvim yoktur: otelci ayda bir son 30 gecenin
+    ortalama doluluğunu bu kadar (0,1 = 10 puan) yanlış söyler."""
     watched = Watched(world, since, rated, rating_error)
+    asked: list[date] = []
 
     def policy(v: View) -> dict[date, float]:
+        if average_error is not None and (not asked or (v.today - asked[-1]).days >= 30):
+            full = statistics.fmean(v.sold(v.today - timedelta(days=k)) / world.rooms for k in range(1, 31))
+            watched.average = min(1.0, max(0.0, full + average_error))
+            asked.append(v.today)
         watched.look(v)
         told = {d: watched.advise(v, d) for d in (v.today + timedelta(days=k) for k in range(HORIZON + 1))}
         return {d: r.price for d, r in told.items() if r.rationale["action"] != "hold"}

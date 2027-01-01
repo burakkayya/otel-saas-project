@@ -153,7 +153,7 @@ def held_between(db: Session, hotel: Hotel, start: date, end: date, today: date)
 
 
 def readiness(db: Session, hotel: Hotel, today: date | None = None) -> dict:
-    """Ekranlar için: satıştan öğrenmeye yetecek takvim var mı (on), hiç takvim okunuyor mu (shares: normal fiyat kuralı uygulanmaz), eksik ne."""
+    """Ekranlar için: satıştan öğrenmeye yetecek takvim var mı (on), hiç takvim okunuyor mu (shares: ortalama doluluk sorulmaz), eksik ne."""
     fine = sum(f.units for f in ical.feeds_for(db, hotel.id) if f.synced_at and ical.countable(f))
     need = max(ical.MIN_ROOMS, -(-(hotel.room_count or 0) // 2))
     today = today or date.today()

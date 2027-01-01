@@ -274,26 +274,6 @@ def settings_page(request: Request, hc: HotelContext = Depends(require_hotel), d
     return render(request, "hotel/settings.html", **ctx(request, hc, db, "settings", errors=[], **state))
 
 
-async def _fields(request: Request) -> dict[str, str]:
-    return {k: str(v) for k, v in (await request.form()).items()}
-
-
-@router.post("/ayarlar/normal-fiyatlar", dependencies=[Depends(csrf_protect)])
-def normal_prices_save(request: Request, form: dict = Depends(_fields), hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):
-    """normal_<oda no> alanları; boş alan silinir."""
-    typed = {k: v for k, v in form.items() if k.startswith("normal_") and k[7:].isdigit()}
-    try:
-        message = panel.save_normal_prices(db, hc.hotel, {int(k[7:]): v for k, v in typed.items()})
-    except panel.Refused as exc:
-        return render(request, "hotel/settings.html", status_code=422,
-                      **ctx(request, hc, db, "settings", errors=list(dict.fromkeys(exc.fields.values())), fe=exc.fields, typed=typed, **panel.settings_state(db, hc.hotel)))
-    except LookupError as exc:
-        raise HTTPException(404) from exc
-    audit(db, request, hc.user, "normal_prices_saved", "hotel", hc.hotel.id, {"rooms": len(typed)})
-    db.commit()
-    return redirect("/panel" if form.get("nereden") == "panel" else "/panel/ayarlar#normal-fiyatlar", request, message)
-
-
 @router.post("/ayarlar/takvim", dependencies=[Depends(csrf_protect)])
 def calendar_add(request: Request, label: str = Form(""), url: str = Form(""), units: int = Form(1, ge=1, le=500), kind: str = Form(""),
                  room_type: str = Form(""), new_room: str = Form(""), hc: HotelContext = Depends(require_hotel), db: Session = Depends(get_db)):

@@ -11,7 +11,7 @@ SHORT = ("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz")
 CONFIDENCE = {"high": "Yüksek güven", "medium": "Orta güven"}
 OUTCOME = {"applied": "Uygulandı", "partial": "Kısmen uygulandı", "not_applied": "Uygulanmadı"}
 OWN_SALES = "Kendi satışınıza göre"
-NORMAL, PLAIN, SQUEEZE = "Normal fiyatınız", "Zam öncesi fiyatınız", "Pazar bu gece sıkışık"
+SQUEEZE = "Pazar bu gece sıkışık"
 MINE = "Kendi koyduğunuz fiyat"
 CALENDAR_PARTS = {"squeeze": SQUEEZE, "often": "Benzer geceler sık doluyor", "market_up": "Rakipler topluca pahalandı", "dip": "Rakipler bu gece daha ucuz",
                   "market_down": "Rakipler topluca ucuzladı", "dear": "Benzer otellerden pahalısınız"}
@@ -66,17 +66,14 @@ def price_sum(rationale: dict | None, suggested: float) -> list[list[str]]:
 
 
 def by_rule(r: dict) -> dict | None:
-    """Öneri otelin kendi fiyatından başlayan bir kuralla mı verildi: normal fiyat (iCal yok) ya da takvimin kanıtı (oda tipi takvimi)."""
-    return r.get("normal") or r.get("calendar")
+    """Öneri otelin kendi fiyatından başlayan kanıt kuralıyla mı verildi (calendar_price)."""
+    return r.get("calendar")
 
 
 def rule_steps(r: dict, suggested: float) -> list[tuple[str, int]]:
     """by_rule önerisinin satırları: önce otelin fiyatı, sonra ekler. Yuvarlanmış satırlar öneriye tam toplanır."""
-    if n := r.get("normal"):
-        label, parts = NORMAL if n["typed"] and n["base"] <= n["typed"] * 1.005 else PLAIN, [["squeeze", n["rise_pct"]]]
-    else:
-        n = r["calendar"]
-        label, parts = MINE, n["parts"]
+    n = r["calendar"]
+    label, parts = MINE, n["parts"]
     rows, cur, exact = [(label, round(n["base"]))], round(n["base"]), float(n["base"])
     for key, pct in parts:
         exact *= 1 + pct / 100
