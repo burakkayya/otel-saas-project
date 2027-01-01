@@ -392,11 +392,12 @@ def test_half_empty_hotel_is_not_asked_for_a_raise(bench):
 
 def test_normal_price_is_asked_again_after_a_month(bench):
     bench.see()
-    panel.save_normal_prices(bench.db, bench.hotel, {bench.std.id: "100", bench.dlx.id: "150"})
+    panel.save_normal_prices(bench.db, bench.hotel, {bench.std.id: "120", bench.dlx.id: "150"})  # görülen: 100 ve 150
     rows = panel.normal_prices(bench.db, bench.hotel)
     assert panel.to_ask(bench.db, rows) == []
-    bench.db.get(RoomNormal, bench.std.id).updated_at -= timedelta(days=normal_price.ASK_DAYS + 1)
+    for rt in (bench.std, bench.dlx):
+        bench.db.get(RoomNormal, rt.id).updated_at -= timedelta(days=normal_price.ASK_DAYS + 1)
     bench.db.flush()
-    assert [r["id"] for r in panel.to_ask(bench.db, rows)] == [bench.std.id]
-    panel.save_normal_prices(bench.db, bench.hotel, {bench.std.id: "100"})  # aynı fiyatı onaylamak da yeter
+    assert [r["id"] for r in panel.to_ask(bench.db, rows)] == [bench.std.id]  # deluxe'ün fiyatı düşmedi: sorulmaz
+    panel.save_normal_prices(bench.db, bench.hotel, {bench.std.id: "120"})    # aynı fiyatı onaylamak da yeter
     assert panel.to_ask(bench.db, panel.normal_prices(bench.db, bench.hotel)) == []

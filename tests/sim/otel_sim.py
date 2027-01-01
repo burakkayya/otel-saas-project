@@ -383,7 +383,7 @@ def normal_engine(world: World, typed: float | None = None, since: date | None =
                   ask: int | None = None):
     """iCal paylaşmayan otelin motoru (normal_price): normal fiyatın altına inmez, yalnız pazar o gece sıkışınca zam ister.
     typed: otelcinin yazdığı normal fiyat, önündeki 60 gecenin bu yüzdeliği (None: yazmadı). average: "ortalama kaç odanız doluydu" cevabı (0–1).
-    ask: normal fiyat bu kadar günde bir yeniden sorulur; otelci o günden sonraki kendi fiyat listesine bakarak aynı yolla yazar."""
+    ask: normal fiyat bu kadar günde bir yeniden sorulur; otelci o günden sonraki kendi fiyat listesine bakar, yalnız düşükse değiştirir."""
     from app.services import normal_price
     from app.services.pricing import compute
 
@@ -395,7 +395,8 @@ def normal_engine(world: World, typed: float | None = None, since: date | None =
             listed = v.price if state["typed"] is None else world.own
             ahead = sorted(listed[v.today + timedelta(days=k)] for k in range(normal_price.START_DAYS))
             state["asked"] = v.today
-            state["typed"] = round(ahead[int(typed * (len(ahead) - 1))])
+            new = round(ahead[int(typed * (len(ahead) - 1))])
+            state["typed"] = new if state["typed"] is None else min(state["typed"], new)  # soru yalnız indirmek için sorulur
         own = {d: normal_price.unraised(p, notes.get(d))[0] for d, p in v.price.items() if -40 <= (d - v.today).days <= HORIZON}
         out = {}
         for k in range(HORIZON + 1):

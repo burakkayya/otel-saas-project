@@ -825,3 +825,23 @@ Denenip bırakılan: otelci ortalama doluluğunu yazdığında da aynı kısmay�
 - "Zarar yok" denemez; bunlar benzetim sonuçlarıdır. Oda oda takvimde kalan kayıplar için ayar tohumlarında denenen ihtiyat ayarları (CARE, PROBE, benzer otellere göre sınır) net iyileşme vermedi, motor değiştirilmedi.
 - Yeni bağlanan oda oda takvimi (ilk haftalar) bu tabloda ölçülmedi.
 - Tarayıcı (E2E) testleri bu geliştirme makinesinde çalıştırılamadı (test imajında tarayıcı yok).
+
+## 37. Normal fiyat ayda bir sorulur (1 Ocak 2027)
+
+Sezon sonunda eskiyen normal fiyat kayıp yaratıyordu. İki değişiklik:
+
+- Yazılan fiyat 30 gündür onaylanmamışsa **ve görülen fiyatlar daha düşükse** Bugün ekranı yeniden sorar. Taban kuralı aynıdır.
+- Kusur düzeltildi: "normale dönün" önerisine uyulan geceler, normal fiyat sonradan indirilse de eski yüksek fiyatta kalıyordu. Artık iner (otelin eski fiyatının altına inmez).
+
+Benzetim, takvimsiz ve normal fiyat yazan 192 otel; "kaybeden" %1'den çok. Otelcinin sorulunca yalnız indirdiği varsayıldı.
+
+| Tohum | Sormadan: kaybeden / en kötü | Sorarak: kaybeden / en kötü |
+|---|---|---|
+| 6000-6007 | 10 / −%4,4 | 4 / −%1,5 |
+| 7000-7007 | 8 / −%1,8 | 6 / −%1,9 |
+| 8000-8007 (kural seçildikten sonra ilk kez) | 6 / −%3,6 | 0 / −%0,9 |
+
+- Ortalama kâr iki durumda da yaklaşık sıfır.
+- Yeniden sorulunca yukarı da yazılabilirse sonuç kötüleşiyor (7000-7007: kaybeden 8'den 16'ya); bu yüzden yalnız düşükse sorulur.
+- Otelci soruyu yanıtlamazsa kazanım olmaz. Uygulamada bu soru henüz yok.
+

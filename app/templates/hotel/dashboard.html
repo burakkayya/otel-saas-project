@@ -49,7 +49,7 @@
 <section class="panel" aria-labelledby="normal-title">
   {% set again = ask_normal|selectattr("price")|list %}
   <div class="panel-head"><div><h2 id="normal-title">{{ 'Normal fiyatınız hâlâ geçerli mi?' if again else 'Normal fiyatınızı girin' }}</h2>
-    <p>{{ 'Sezon değiştiyse güncelleyin; aynıysa kaydedin. Yüksek kalırsa oda satamayabilirsiniz.' if again else 'Pazar sakinken istediğiniz en düşük gecelik fiyat. Öneriler bunun altına inmez.' }}</p></div></div>
+    <p>{{ 'Görülen fiyatlarınız daha düşük. Sezon değiştiyse indirin; aynıysa kaydedin.' if again else 'Pazar sakinken istediğiniz en düşük gecelik fiyat. Öneriler bunun altına inmez.' }}</p></div></div>
   <div class="panel-body">{% set nereden, rows = "panel", ask_normal %}{% include "partials/normal_prices.html" %}</div>
 </section>
 {% elif ask_average %}

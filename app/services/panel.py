@@ -128,9 +128,10 @@ def unasked(rows: list[dict]) -> list[dict]:
 
 
 def to_ask(db: Session, rows: list[dict]) -> list[dict]:
-    """Hiç yazılmadıysa sorulur; yazıldıysa ayda bir yeniden (sezon sonunda eskiyen fiyat zarar ettirir)."""
+    """Hiç yazılmadıysa sorulur. Yazıldıysa ayda bir, yalnız görülen fiyatlar artık daha düşükse yeniden (sezon sonunda eskiyen fiyat zarar ettirir;
+    yukarı doğru sormanın ölçümde zararı arttı)."""
     old = normal_price.old(db, [r["id"] for r in rows])
-    return unasked(rows) or [r for r in rows if r["id"] in old]
+    return unasked(rows) or [r for r in rows if r["id"] in old and r["start"] and r["start"] < r["price"]]
 
 
 def save_normal_prices(db: Session, hotel: Hotel, values: dict[int, str]) -> str:
