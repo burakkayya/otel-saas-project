@@ -172,7 +172,7 @@ def test_room_type_link_is_connected_and_read_honestly(bench, monkeypatch):
     bench.see()
     nights = [TODAY + timedelta(days=k) for k in (4, 5, 11)]
     links(monkeypatch, {"https://k.test/dlx.ics": nights})
-    added, message, level = panel.add_type_calendar(bench.db, bench.hotel, bench.dlx.id, "", " https://k.test/dlx.ics ", 8)
+    added, message, level, _ = panel.add_type_calendar(bench.db, bench.hotel, bench.dlx.id, "", " https://k.test/dlx.ics ", 8)
     assert (added, level) == (1, "success") and message == "Deluxe Oda takvimi bağlandı: önümüzdeki dönemde 3 gece dolu ya da satışa kapalı."
     feed = bench.db.execute(select(IcalFeed)).scalar_one()
     assert (feed.room.room_type_id, feed.room.whole, feed.units, feed.label) == (bench.dlx.id, True, 8, "Deluxe Oda")
@@ -215,7 +215,7 @@ def test_unreadable_link_leaves_no_room_type_behind(bench, monkeypatch):
         raise ical.IcalError("Takvim adresine ulaşılamadı.")
 
     monkeypatch.setattr(ical, "fetch", broken)
-    added, message, level = panel.add_type_calendar(bench.db, bench.hotel, None, "Teras Suit", "https://a.test/1.ics", 2)
+    added, message, level, _ = panel.add_type_calendar(bench.db, bench.hotel, None, "Teras Suit", "https://a.test/1.ics", 2)
     assert (added, level) == (0, "error") and message == "Takvim adresine ulaşılamadı."
     bench.db.commit()
     assert not bench.db.execute(select(RoomType).where(RoomType.raw_name == "Teras Suit")).first() and not bench.db.execute(select(IcalFeed)).first()
@@ -388,3 +388,15 @@ def test_half_empty_hotel_is_not_asked_for_a_raise(bench):
     assert bench.advise()[("std", night)].rationale["action"] == "raise"
     with pytest.raises(panel.Refused):
         panel.set_average_rooms(bench.db, bench.hotel, "21")
+
+
+def test_normal_price_is_asked_again_after_a_month(bench):
+    bench.see()
+    panel.save_normal_prices(bench.db, bench.hotel, {bench.std.id: "100", bench.dlx.id: "150"})
+    rows = panel.normal_prices(bench.db, bench.hotel)
+    assert panel.to_ask(bench.db, rows) == []
+    bench.db.get(RoomNormal, bench.std.id).updated_at -= timedelta(days=normal_price.ASK_DAYS + 1)
+    bench.db.flush()
+    assert [r["id"] for r in panel.to_ask(bench.db, rows)] == [bench.std.id]
+    panel.save_normal_prices(bench.db, bench.hotel, {bench.std.id: "100"})  # aynı fiyatı onaylamak da yeter
+    assert panel.to_ask(bench.db, panel.normal_prices(bench.db, bench.hotel)) == []

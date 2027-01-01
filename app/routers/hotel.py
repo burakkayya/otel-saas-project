@@ -300,9 +300,9 @@ def calendar_add(request: Request, label: str = Form(""), url: str = Form(""), u
     """kind="tip": oda tipinin tek bağlantısı; değilse her satır bir oda."""
     try:
         if kind == "tip":
-            added, message, level = panel.add_type_calendar(db, hc.hotel, int(room_type) if room_type.isdigit() else None, new_room, url, units)
+            added, message, level, _ = panel.add_type_calendar(db, hc.hotel, int(room_type) if room_type.isdigit() else None, new_room, url, units)
         else:
-            added, message, level = panel.add_calendars(db, hc.hotel, label, url, units)
+            added, message, level, _ = panel.add_calendars(db, hc.hotel, label, url, units)
     except panel.Refused as exc:
         return redirect("/panel/ayarlar#takvimler", request, str(exc), exc.level)
     except LookupError as exc:

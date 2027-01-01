@@ -36,6 +36,7 @@ HALF_EMPTY = 0.50  # otelcinin yazdığı ortalama doluluk bunun altındaysa zam
 SHIFTED = 0.08     # pazar topluca bu kadar pahalandıysa normal fiyatın gözden geçirilmesi istenir
 ABOVE, BELOW = 1.15, 0.80  # tek gecenin fiyatı alışılmışın bu kadar üstünde ya da altında kalmışsa otelciye hatırlatılır
 WRONG_LOW, WRONG_HIGH = 2.0, 3.0  # fiyat olması gerekenin yarısı ya da üç katıysa yanlış girilmiş sayılır
+ASK_DAYS = 30      # yazılan normal fiyat bu kadar gün sonra yeniden sorulur: sezon değişince eskisi zarar ettirir
 START_DAYS = 60    # başlangıç değeri önümüzdeki bu kadar gecenin en düşük fiyatıdır
 
 
@@ -56,10 +57,12 @@ class Night:
     raised: bool = False         # otelin şu anki fiyatı önerdiğimiz bir zamdan kalma
     wrong: bool = False          # şu anki fiyat yanlış girilmiş görünüyor
     average: float | None = None  # otelin yarısı boş diye zam istenmedi: yazılan ortalama doluluk
+    was: float | None = None     # otelin normal fiyatın altındaki kendi fiyatı; yükseltme önerisine uyulduysa buradan bilinir
 
     def note(self) -> dict:
         """Öneriyle saklanır; ertesi gün otelin zamsız fiyatı buradan bilinir."""
-        return {"base": round(self.base, 2), "rise_pct": round(self.rise * 100, 1), "typed": self.typed, "raised": self.raised}
+        note = {"base": round(self.base, 2), "rise_pct": round(self.rise * 100, 1), "typed": self.typed, "raised": self.raised}
+        return {**note, "was": round(self.was, 2)} if self.was else note
 
 
 @dataclass
@@ -73,10 +76,15 @@ class Market:
 
 
 def unraised(own: float | None, last: dict | None) -> tuple[float | None, bool]:
-    """(otelin o gece için zamsız fiyatı, şu anki fiyat önerdiğimiz bir zamdan mı kalma). last: gecenin son önerisinin note() kaydı."""
+    """(otelin o gece için zamsız fiyatı, şu anki fiyat önerdiğimiz bir zamdan mı kalma). last: gecenin son önerisinin note() kaydı.
+
+    Normal fiyata yükseltme önerisine uyulduysa otelin eski fiyatı döner: otelci normal fiyatını sonradan indirirse o gece de iner."""
+    was = last.get("was") if last else None
+    if was and own is not None and own > was * KEEP and last["base"] / KEEP <= own <= last["base"] * KEEP:
+        return was, False
     if not last or own is not None and (own <= last["base"] * KEEP or not (last["raised"] or last["rise_pct"] > 0)):
         return own, False
-    return last["base"], own is not None
+    return was or last["base"], own is not None
 
 
 def squeeze(m: Market, bold: float = 1.0) -> float:
@@ -96,14 +104,15 @@ def night(own: float | None, rule: Rule, level: float | None, rise: float) -> Ni
     typed, empty = rule.typed, rule.average is not None and rule.average < HALF_EMPTY
     rise = 0.0 if empty else rise
     base, raised = unraised(own, rule.last)
-    usual = max(level or 0.0, typed or 0.0)
+    usual, chosen = max(level or 0.0, typed or 0.0), base
     if raised and level and level > base * MOVED:
         base = level
     wrong = bool(own and usual and (own * WRONG_LOW <= usual or own >= WRONG_HIGH * usual * (1 + rise)))
     base = usual if wrong else max(base or level or 0.0, typed or 0.0)
     if not base:
         return None
-    return Night(base, max(0.0, min(base, usual or base) * (1 + rise) / base - 1), typed, raised, wrong, rule.average if empty else None)
+    return Night(base, max(0.0, min(base, usual or base) * (1 + rise) / base - 1), typed, raised, wrong, rule.average if empty else None,
+                 chosen if chosen and not wrong and chosen * KEEP < base else None)
 
 
 def reason(n: Night, m: Market, action: str, own: float | None, level: float | None, compared: bool) -> tuple[str, str]:
@@ -144,6 +153,12 @@ def typed_prices(db: Session, room_ids: list[int]) -> dict[int, float]:
     """Oda → otelcinin yazdığı normal fiyat."""
     q = select(RoomNormal.room_type_id, RoomNormal.price_eur).where(RoomNormal.room_type_id.in_(room_ids or [0]))
     return {r: float(p) for r, p in db.execute(q)}
+
+
+def old(db: Session, room_ids: list[int]) -> set[int]:
+    """Normal fiyatı ASK_DAYS gündür onaylanmamış odalar: sezon değişmiş olabilir."""
+    q = select(RoomNormal.room_type_id).where(RoomNormal.room_type_id.in_(room_ids or [0]), RoomNormal.updated_at < utcnow() - timedelta(days=ASK_DAYS))
+    return set(db.execute(q).scalars())
 
 
 def save(db: Session, room_id: int, price: float | None) -> None:

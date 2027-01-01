@@ -38,7 +38,7 @@ blokları kendi bileşenleriyle çizer. Kod değil veri gider.
 | Öneriler | Liste ve takvim, oda ve dönem seçimi, yalnız değişecekler, yeniden hesaplama |
 | Pazar | Rakip fiyatları (gece gece), Rakiplerim (harita ve liste), Talep takvimi |
 | Sonuçlar | Etki, Geçmiş test, Raporlar (CSV, telefonun paylaşım penceresiyle) |
-| Ayarlar | Fiyat kuralları, takvimler, oda tipleri, hatırlatma, görünüm, abonelik, hesap, yasal metinler, çıkış |
+| Ayarlar | Fiyat kuralları, takvimler, oda tipleri, hatırlatma, abonelik, hesap, yasal metinler, çıkış |
 
 Sekmelerin üstüne açılanlar: öneri ayrıntısı, bildirimler, rakip ekleme, kurulum adımları.
 
@@ -47,7 +47,7 @@ Sekmelerin üstüne açılanlar: öneri ayrıntısı, bildirimler, rakip ekleme,
 ## Görünüm
 
 `DESIGN.md` renkleri ve iki yazı tipi. Yapı telefona ait: sekme çubuğu, başlık, geri hareketi, sistem uyarıları. Büyük rakam ve başlıkta
-Bricolage Grotesque, metinde Instrument Sans. Yazı boyutu telefonun ayarına uyar; açık ve koyu tema telefonu izler ya da elle seçilir.
+Bricolage Grotesque, metinde Instrument Sans. Yazı boyutu telefonun ayarına uyar; açık ve koyu tema telefonu izler.
 
 ## Mağaza kuralları
 

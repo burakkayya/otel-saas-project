@@ -124,6 +124,7 @@ def state(db: Session, user, hotel: Hotel) -> dict:
         "user": {"name": user.full_name, "email": user.email},
         "hotel": {"name": hotel.name, "place": f"{hotel.district}, {hotel.province}" if hotel.district else hotel.province, "rooms": hotel.room_count},
         "demo": settings.is_demo, "unread": unread_count(db, hotel.id), "scan": fmt_date(scan, "clock") if scan else None,
+        "support": settings.support_email or None,
     }
 
 
@@ -555,7 +556,7 @@ def settings_form(db: Session, hotel: Hotel) -> dict:
         "boards": [{"id": "auto", "name": f"Otomatik ({found})"}, *options(BOARDS, True)],
         "calendars": [{"id": f.id, "label": f.label, "units": f.units, "error": f.error, "text": f.error or f"{len(f.busy or {})} dolu gece, {fmt_date(f.synced_at, 'datetime')}"} for f in v["feeds"]],
         "learning": {"on": ready["on"], "text": learning}, "measuring": ready["measuring"] if ready["on"] else None,
-        "average": None if ready["on"] else {"rooms": avg["rooms"] if avg and ready["average_fresh"] else None, "total": hotel.room_count,
+        "average": None if ready["shares"] else {"rooms": avg["rooms"] if avg and ready["average_fresh"] else None, "total": hotel.room_count,
                                               "text": (f"Yaklaşık {avg['rooms']} oda" if ready["average_fresh"] else "Yenilenmeli") if avg else "Girilmedi"},
     }
 
@@ -601,11 +602,24 @@ def onboarding(db: Session, hotel: Hotel) -> dict:
     }
 
 
+BILLING_NOTES = {"Ücretsiz döneminiz": "Paketiniz kendiliğinden devam eder. İstemezseniz bu tarihten önce Abonelik ekranından iptal edin.",
+                 "Yeni dönem başladı": "Paketiniz yeni dönemde de sürüyor.", "Ödemeniz gecikti": "Önerileriniz sürüyor."}
+
+
+def _note(n: Notification) -> str:
+    """Abonelik bildirimleri site ve e-posta için fiyat ve ödeme bilgisi taşır; uygulamada bunlar yer almaz (mağaza kuralı)."""
+    if n.link != "/panel/abonelik":
+        return n.body
+    if n.title == "Oda sayınız güncellendi":
+        return n.body.split(" Paketiniz ")[0].removesuffix(" Yanlışsa bize yazın.") + " Yanlışsa bize yazın."
+    return next((text for start, text in BILLING_NOTES.items() if n.title.startswith(start)), "Ayrıntı Abonelik ekranında.")
+
+
 def notifications(db: Session, hotel: Hotel) -> list[dict]:
     found = db.execute(select(Notification).where(Notification.hotel_id == hotel.id).order_by(Notification.created_at.desc()).limit(100)).scalars()
-    return [{"id": n.id, "title": n.title, "body": n.body, "level": n.level, "read": n.is_read, "when": ago(n.created_at), "to": n.link} for n in found]
+    return [{"id": n.id, "title": n.title, "body": _note(n), "level": n.level, "read": n.is_read, "when": ago(n.created_at), "to": n.link} for n in found]
 
 
 def legal_texts() -> dict:
     return {"draft": legal.DRAFT_NOTE if legal.DRAFT else None,
-            "pages": [{"slug": k, "title": t, "parts": [{"title": a, "text": b} for a, b in legal.parts(k, settings.app_name)]} for k, t in legal.TITLES.items()]}
+            "pages": [{"slug": k, "title": t, "parts": [{"title": a, "text": b} for a, b in legal.parts(k, settings.app_name, settings.support_email)]} for k, t in legal.TITLES.items()]}

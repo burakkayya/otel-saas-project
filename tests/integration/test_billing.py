@@ -1,8 +1,10 @@
 """Oda sayısının doğrulanması, paketin ondan belirlenmesi ve aboneliğin kendiliğinden yenilenmesi."""
+import smtplib
+import time as time_
 from datetime import date, datetime, time, timedelta, timezone
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.models import AppSetting, Hotel, IcalFeed, Invoice, Notification, Plan, Subscription
 from app.services import billing, mail
@@ -143,7 +145,37 @@ def test_notice_is_mailed_when_smtp_is_set(db, demo_hotel, monkeypatch):
     monkeypatch.setattr(mail, "send", lambda to, subject, body: sent.append((to, subject)) or True)
     assert billing.notify(db, demo_hotel, "Deneme bildirimi", "Metin")
     assert not billing.notify(db, demo_hotel, "Deneme bildirimi", "Metin")
-    assert sent == [("otel@otelradar.local", "OtelRadar: Deneme bildirimi")]
+    db.rollback()
+    time_.sleep(0.2)
+    assert sent == []  # geri alınan işlem için e-posta çıkmaz
+    assert billing.notify(db, demo_hotel, "Deneme bildirimi", "Metin")
+    db.commit()
+    try:
+        for _ in range(50):
+            if sent:
+                break
+            time_.sleep(0.05)
+        assert sent == [("otel@otelradar.local", "OtelRadar: Deneme bildirimi")]
+    finally:
+        db.execute(delete(Notification).where(Notification.title == "Deneme bildirimi"))
+        db.commit()
+
+
+def test_refused_mail_address_stays_out_of_the_log(monkeypatch, caplog):
+    class Server:
+        def __init__(self, *_, **__): ...
+        def __enter__(self): return self
+        def __exit__(self, *_): ...
+        def starttls(self, **_): ...
+        def send_message(self, msg): raise smtplib.SMTPRecipientsRefused({"ad@ornek.test": (550, b"yok")})
+
+    monkeypatch.setattr(mail, "configured", lambda: True)
+    monkeypatch.setattr(mail.smtplib, "SMTP", Server)
+    monkeypatch.setattr(mail.settings, "smtp_from", "otelradar@ornek.test")
+    monkeypatch.setattr(mail.settings, "smtp_port", 587)
+    monkeypatch.setattr(mail.settings, "smtp_user", "")
+    assert mail.send("ad@ornek.test", "Konu", "Metin") is False
+    assert "550" in caplog.text and "ad@ornek.test" not in caplog.text
 
 
 def test_paid_invoice_reactivates_from_admin(admin_browser, db):

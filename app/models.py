@@ -176,7 +176,7 @@ class AppliedObservation(Base):
     stay_date: Mapped[date] = mapped_column(Date, nullable=False)
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     observed_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
-    suggestion_id: Mapped[int | None] = mapped_column(ForeignKey("price_suggestions.id", ondelete="SET NULL"))
+    suggestion_id: Mapped[int | None] = mapped_column(ForeignKey("price_suggestions.id", ondelete="SET NULL"), index=True)
     within_tolerance: Mapped[bool | None] = mapped_column(Boolean)
 
 
@@ -195,7 +195,7 @@ class StayOutcome(Base):
     hotel_id: Mapped[int] = mapped_column(ForeignKey("hotels.id", ondelete="CASCADE"), nullable=False, index=True)
     room_type_id: Mapped[int] = mapped_column(ForeignKey("room_types.id", ondelete="CASCADE"), nullable=False)
     stay_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
-    suggestion_id: Mapped[int | None] = mapped_column(ForeignKey("price_suggestions.id", ondelete="SET NULL"))
+    suggestion_id: Mapped[int | None] = mapped_column(ForeignKey("price_suggestions.id", ondelete="SET NULL"), index=True)
     status: Mapped[str] = mapped_column(Text, nullable=False, default="unobserved")
     first_suggested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

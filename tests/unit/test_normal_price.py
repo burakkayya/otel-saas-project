@@ -45,6 +45,21 @@ def test_the_price_before_our_raise_is_remembered():
     assert unraised(140, Night(100, 0.0, raised=True).note()) == (100, True)  # dönmesi istendi, daha dönmedi
 
 
+def test_lowering_the_normal_price_brings_a_followed_raise_back_down():
+    def at(own, typed, last=None):
+        return night(own, Rule(typed, last), 80.0, 0.0)
+
+    up = at(80.0, 100.0)                                 # kendi fiyatı normalin altında: yükselt
+    assert up.base == 100 and up.note()["was"] == 80
+    assert unraised(100, up.note()) == (80, False)       # uyuldu: eski fiyat hatırlanır
+    assert unraised(80, up.note()) == (80, False)        # uyulmadı
+    assert unraised(130, up.note()) == (130, False)      # otelci sonradan kendisi yükseltti
+    same = at(100.0, 100.0, up.note())
+    assert same.base == 100 and same.note()["was"] == 80  # normal fiyat aynıysa yerinde kalır
+    assert at(100.0, 85.0, same.note()).base == 85
+    assert at(100.0, 60.0, same.note()).base == 80       # otelin eski fiyatının altına inmez
+
+
 def test_whole_period_that_became_dearer_is_not_pulled_back():
     """Komşu geceler de pahalandıysa otelci o dönemin fiyatını yükseltmiştir; eski düşük fiyata dönülmez."""
     assert night(140, Rule(last=RAISED), 138, 0.0).base == 138

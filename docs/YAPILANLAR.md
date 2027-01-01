@@ -782,30 +782,17 @@ Denenip bırakılan: otelci ortalama doluluğunu yazdığında da aynı kısmay�
 
 ## 35. iOS ve Android uygulaması (30 Aralık 2026)
 
-`mobile/`: iki telefon için tek kabuk (Capacitor 8). Sitenin ekranlarını açar; ayrı arayüz ya da API yoktur. Ayrıntı ve komutlar `mobile/README.md` içinde.
+`mobile/`: iki telefon için gerçek uygulama (React Native 0.88, Expo 58, TypeScript). Ekranlar telefonun kendi bileşenleriyle çizilir, veriler sunucudan JSON olarak gelir; **uygulama siteyi hiçbir yerde açmaz**, içinde web görünümü yoktur. Komutlar `mobile/README.md` içinde.
+İlk sürüm siteyi gösteren bir kabuktu (Capacitor). Mağaza kuralına (Apple 4.2) takılabileceği ve istenen bu olmadığı için bütünüyle kaldırıldı.
 
-- **Uygulamaya özel:** 30 günlük oturum (sitede 12 saat), günlük hatırlatma, CSV'nin paylaşım penceresiyle açılması, bağlantı yok ekranı, geri tuşu ve kenardan kaydırma.
-- **Uygulamada yok:** kayıt, paket ve fiyat ekranları. Mağazalar uygulama dışı satın almaya yönlendirmeyi kabul etmez.
-- **Güvenlik (site için de geçerli):** oturum parolanın özetine bağlandı; parola değişince öbür cihazlardaki oturumlar kapanır.
-- **Test:** `mobile/test/android.mjs` öykünücüde, `mobile/test/ios/OtelRadarTest.swift` GitHub Actions'taki iPhone benzeticisinde baştan sona dener.
-
-Test ve incelemede yakalanıp düzeltilen kusurlar:
-
-| Kusur | Çözüm |
-|---|---|
-| Yanlış parolada çevrimdışı ekranı açılırdı (Capacitor her hata yanıtını bağlantı hatası sayıyor) | Yalnız sunucuya ulaşılamayınca açılır |
-| Hatırlatma, otelciyi "Alarmlar" sistem iznine gönderiyordu | Yaklaşık saatli bildirim; bu izin hiç istenmiyor |
-| Bağlantı gelince çevrimdışı ekranı kapanmıyordu | Site adresi derlemede ekranın içine yazılıyor |
-| Çıkıştan hemen sonra kapatılan uygulama oturumla açılıyordu (iki telefonda da) | Çıkış yapılan oturum sunucuda da kapanıyor (`ended_sessions`); sitede de geçerli |
-| iPhone'da kenardan kaydırınca önceki ekran görünüp geri kaçıyordu | Hareketi uygulama kendisi algılıyor |
-| iPhone'da hatırlatma saati kutusu panelden taşıyor, yatay ekranda kenarlar beyaz kalıyordu | Düzeltildi |
-| Site 502-504 verirken uygulama durmadan yeniden yükleniyordu (iPhone'da proxy'nin boş hata sayfası kalıyordu) | İki telefonda da çevrimdışı ekranı; denemeler arası en az 5 sn |
-| iPhone'da sayfa yüklenirken başka bağlantıya dokunulunca çevrimdışı ekranı araya giriyordu | İptal edilen yükleme hata sayılmıyor |
-| Tarayıcı çerezi, uygulama gibi görünerek 12 saat yerine 30 gün kullanılabiliyordu | Uygulama oturumları ayrı imzalanıyor |
-| Kendi parolasını sıfırlayan yönetici dışarıda kalıyor, geçici parolayı göremiyordu | Kendi oturumu açık kalıyor |
-| Oturum kapanmışken CSV'ye dokununca giriş sayfası dosya olarak paylaşılıyordu | Giriş ekranı açılıyor |
-
-Son beşi birleştirmeden önceki kod incelemesinde bulundu. App Store için gereken gizlilik bildirimi (`PrivacyInfo.xcprivacy`) eklendi; toplanan veri olarak ad ve e-posta yazıldı.
+- **Sunucu:** `/api/app/v1` (`routers/app_api.py`). Panelin mantığı `services/panel.py`'ye taşındı, site ve uygulama aynı işlevleri kullanır; ekran metinleri `app_view.py`'de.
+  Oturum telefonda güvenli alanda duran bir anahtardır, sunucuda yalnız özeti saklanır; 30 gün açılmazsa, parola değişince ya da çıkış yapılınca geçersiz olur. Yalnız otel hesabı girebilir.
+- **Ekranlar:** Bugün (otelin cephesi), Öneriler (liste ve takvim), Pazar, Sonuçlar, Ayarlar sekmeleri; gerekçe, rakipler ve harita, talep takvimi, geçmiş testi, raporlar, fiyat kuralları, takvimler, oda tipleri, abonelik, hesap, kurulum, bildirimler.
+- **Telefona özel:** günlük hatırlatma, raporun paylaşım penceresiyle açılması, internet yokken son görülen veri (tarihiyle), koyu tema, büyük yazı, yatay ekran.
+- **Mağaza kuralları:** kayıt, fiyat ve satın alma yolu yok; hesap uygulamadan silinir (Hesabım, "Hesabı sil"); yasal metinler girişten önce okunur; yalnız bildirim izni istenir.
+  Hesap silinince ad, e-posta ve oturumlar hemen gider; otelin başka kullanıcısı yoksa takvimler, kurallar, öneriler ve bildirimler de silinir, faturalar kalır.
+- **Güvenlik (site için de geçerli):** oturum parolanın özetine bağlıdır; çıkış yapılan oturum sunucuda da kapanır (`ended_sessions`).
+- **Test:** `tests/integration/test_app_api.py` sunucuyu, `mobile/test/android.mjs` öykünücüyü, `mobile/test/ios/OtelRadarTest.swift` GitHub Actions'taki iPhone benzeticisini baştan sona dener.
 
 ## 36. iCal'e göre üç yol: normal fiyat tabanı ve oda tipi takvimi (31 Aralık 2026, motor v6-normal)
 
@@ -838,4 +825,3 @@ Son beşi birleştirmeden önceki kod incelemesinde bulundu. App Store için ger
 - "Zarar yok" denemez; bunlar benzetim sonuçlarıdır. Oda oda takvimde kalan kayıplar için ayar tohumlarında denenen ihtiyat ayarları (CARE, PROBE, benzer otellere göre sınır) net iyileşme vermedi, motor değiştirilmedi.
 - Yeni bağlanan oda oda takvimi (ilk haftalar) bu tabloda ölçülmedi.
 - Tarayıcı (E2E) testleri bu geliştirme makinesinde çalıştırılamadı (test imajında tarayıcı yok).
-

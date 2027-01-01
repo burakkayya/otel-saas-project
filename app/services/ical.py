@@ -5,7 +5,9 @@ Takvim adresini kullanıcı girdiği için yalnızca herkese açık https adresl
 from __future__ import annotations
 
 import ipaddress
+import logging
 import socket
+import time
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from urllib.parse import urljoin, urlsplit
@@ -17,7 +19,12 @@ from sqlalchemy.orm import Session, object_session
 from app.models import Hotel, IcalFeed, IcalRelease, StayOutcome, utcnow
 from app.services.demand_model import Bookings
 
+# httpx INFO düzeyinde tam adresi yazar; otelin gizli takvim bağlantısı loglara düşmemeli
+logging.getLogger("httpx").setLevel(logging.WARNING)
+log = logging.getLogger(__name__)
+
 DEMO_URL = "demo:"
+FETCH_SECONDS = 15  # bir takvimin okunması toplam bu kadar sürebilir
 MAX_BYTES = 2_000_000
 MAX_FEEDS = 60
 HORIZON_DAYS = 400
@@ -27,6 +34,9 @@ KEEP_DAYS = 400     # geçmiş geceler bu kadar saklanır: kanallar geçen gecey
 FINE_UNITS = 2      # satış sayısı yalnız bir-iki odalık takvimlerden okunur; on odalık takvim ancak hepsi dolunca kapanır
 STALE_DAYS = 7      # bu kadar gündür okunamayan takvim sayılmaz: donmuş takvim "oda satılmıyor" gibi görünür
 SHUT_RUN, SHUT_RUN_UNKNOWN = 21, 45  # aynı gün topluca kapanan bu kadar gece satış değil, odanın satıştan çekilmesidir
+
+
+LATE = "Takvim adresi zamanında yanıt vermedi."
 
 
 class IcalError(ValueError):
@@ -51,11 +61,14 @@ def check_url(url: str) -> str:
 
 
 def fetch(url: str, client: httpx.Client | None = None) -> str:
-    client = client or httpx.Client(timeout=15.0)
-    for _ in range(4):
-        url = check_url(url)  # her yönlendirme yeniden denetlenir
-        try:
-            with client.stream("GET", url, follow_redirects=False) as resp:
+    if client is None:
+        with httpx.Client() as own:
+            return fetch(url, own)
+    end = time.monotonic() + FETCH_SECONDS
+    try:
+        for _ in range(4):
+            url = check_url(url)  # her yönlendirme yeniden denetlenir
+            with client.stream("GET", url, follow_redirects=False, timeout=max(1.0, end - time.monotonic())) as resp:
                 if resp.is_redirect:
                     url = urljoin(url, resp.headers.get("location", ""))
                     continue
@@ -66,12 +79,20 @@ def fetch(url: str, client: httpx.Client | None = None) -> str:
                     body += chunk
                     if len(body) > MAX_BYTES:
                         raise IcalError("Takvim dosyası çok büyük.")
-        except httpx.HTTPError as exc:
-            raise IcalError("Takvim adresine ulaşılamadı.") from exc
-        text = body.decode("utf-8", errors="replace")
-        if "BEGIN:VCALENDAR" not in text:
-            raise IcalError("Bu adres bir iCal takvimi değil.")
-        return text
+                    if time.monotonic() > end:  # damla damla gönderen sunucu işi tutamaz
+                        raise IcalError(LATE)
+            text = body.decode("utf-8", errors="replace")
+            if "BEGIN:VCALENDAR" not in text:
+                raise IcalError("Bu adres bir iCal takvimi değil.")
+            return text
+    except IcalError:
+        raise
+    except httpx.TimeoutException as exc:
+        raise IcalError(LATE) from exc
+    except httpx.HTTPError as exc:
+        raise IcalError("Takvim adresine ulaşılamadı.") from exc
+    except (httpx.InvalidURL, ValueError) as exc:
+        raise IcalError("Takvim adresi geçersiz.") from exc
     raise IcalError("Çok fazla yönlendirme.")
 
 
@@ -140,10 +161,20 @@ def sync_feed(feed: IcalFeed, client: httpx.Client | None = None, today: date | 
     return True
 
 
+def sync_safely(feed: IcalFeed, client: httpx.Client | None = None) -> bool:
+    """Beklenmeyen bir hata yalnız bu takvimi etkiler; ötekiler okunmaya devam eder."""
+    try:
+        return sync_feed(feed, client)
+    except Exception as exc:  # noqa: BLE001 - başka otellerin takvimi durmasın
+        log.error("Takvim okunamadı (%s): %s", feed.id, type(exc).__name__)  # hata metninde gizli adres olabilir
+        feed.error = "Takvim okunamadı."
+        return False
+
+
 def sync_all(db: Session, client: httpx.Client | None = None) -> tuple[int, int]:
     ok = failed = 0
     for feed in db.execute(select(IcalFeed)).scalars():
-        if sync_feed(feed, client):
+        if sync_safely(feed, client):
             ok += 1
         else:
             failed += 1

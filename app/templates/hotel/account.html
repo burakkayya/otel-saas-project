@@ -17,7 +17,7 @@
     </div>
   {% endcall %}
   {% call ui.more("Verileriniz") %}
-    <p>Hesabınızda yalnızca ad soyad ve e-posta adresiniz tutulur. Otelinizin iç sistemlerinden veri almıyoruz. KVKK talepleriniz için <a href="/yasal/kvkk">aydınlatma metnine</a> bakın.</p>
+    <p>Ad soyadınız, e-posta adresiniz ve oteliniz için girdikleriniz (fiyat sınırları, oda gideri, oda sayısı, ortalama doluluk, takvim bağlantıları) tutulur. Takvimlerden yalnızca dolu geceler okunur. Otelinizin iç sistemlerinden veri almıyoruz. KVKK talepleriniz için <a href="/yasal/kvkk">aydınlatma metnine</a> bakın.</p>
     <p class="note">Son giriş: {{ user.last_login_at|dt('datetime') if user.last_login_at else '—' }}</p>
   {% endcall %}
   </div>

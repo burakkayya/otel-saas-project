@@ -58,3 +58,7 @@ def init_db() -> None:
     from app import models  # noqa: F401  (tabloları kaydeder)
 
     Base.metadata.create_all(bind=engine)
+    # create_all var olan tabloya sonradan eklenen dizini kurmaz
+    for table in Base.metadata.sorted_tables:
+        for index in table.indexes:
+            index.create(bind=engine, checkfirst=True)

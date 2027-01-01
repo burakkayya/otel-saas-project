@@ -24,6 +24,7 @@ from app.models import CATEGORY_LABELS, AppSession, Hotel, IcalFeed, Notificatio
 from app.routers.auth import request_reset, sign_in_error
 from app.security import password_stamp, verify_password
 from app.services import panel
+from app.services.analytics import latest_suggestions
 from app.services.compset import build_compset, set_feedback
 from app.services.pipeline import ensure_hotel_settings
 from app.web import audit
@@ -145,7 +146,9 @@ def suggestion(suggestion_id: int, c: AppContext = Depends(signed_in), db: Sessi
     s = db.get(PriceSuggestion, suggestion_id)
     if s is None or s.room_type.hotel_id != c.hotel.id:
         raise HTTPException(404, "Bu öneri artık yok.")
-    return app_view.suggestion(db, c.hotel, s)
+    # Her hesaplama yeni kayıt açar: uygulamada açık kalan ya da eski listeden gelen kayıt yerine gecenin son önerisi gösterilir
+    newest = latest_suggestions(db, [s.room_type_id], s.stay_date, s.stay_date)[(s.room_type_id, s.stay_date)]
+    return app_view.suggestion(db, c.hotel, newest)
 
 
 @api.post("/oneriler/yenile")
@@ -267,7 +270,11 @@ class SettingsForm(BaseModel):
 
 @api.post("/ayarlar")
 def settings_save(body: SettingsForm, request: Request, c: AppContext = Depends(signed_in), db: Session = Depends(get_db)):
-    message = panel.save_settings(db, c.hotel, {k: v[:50] for k, v in body.values.items() if k in panel.SETTINGS_FIELDS})
+    if c.hotel.room_count and not body.values.get("room_count", "1").strip():
+        raise panel.Refused("Toplam oda sayınızı yazın.", fields={"room_count": "Toplam oda sayınızı yazın."})
+    # Uygulama yalnız değiştirilen alanları gönderir; ötekiler şu anki değerinde kalır
+    values = {**app_view.settings_form(db, c.hotel)["values"], **body.values}
+    message = panel.save_settings(db, c.hotel, {k: v[:50] for k, v in values.items() if k in panel.SETTINGS_FIELDS})
     audit(db, request, c.user, "settings_updated", "hotel", c.hotel.id)
     db.commit()
     return {"message": message}
@@ -281,12 +288,12 @@ class Calendars(BaseModel):
 
 @api.post("/takvimler")
 def calendars_add(body: Calendars, request: Request, c: AppContext = Depends(signed_in), db: Session = Depends(get_db)):
-    added, message, _ = panel.add_calendars(db, c.hotel, body.label, body.url, body.units)
+    added, message, _, failed = panel.add_calendars(db, c.hotel, body.label, body.url, body.units)
     if not added:
         raise panel.Refused(message)
     audit(db, request, c.user, "calendar_added", "hotel", c.hotel.id, {"count": added})
     db.commit()
-    return {"message": message}
+    return {"message": message, "failed": failed}
 
 
 @api.delete("/takvimler/{feed_id}")
