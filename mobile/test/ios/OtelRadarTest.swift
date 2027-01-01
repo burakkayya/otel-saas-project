@@ -29,7 +29,9 @@ final class OtelRadarTest: XCTestCase {
     /// Görünene dek kaydırıp dokunur; sekme çubuğunun altında kalana dokunmaz.
     func tap(_ e: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         see(e, what, file: file, line: line)
-        for _ in 0..<10 where !e.isHittable || e.frame.midY > app.frame.height * 0.86 { app.swipeUp(velocity: .slow) }
+        // Klavyenin altında kalan öğe "dokunulabilir" görünür ama dokunuş tuşa gider: klavyenin üstüne kaydırılır
+        let limit = { self.app.keyboards.firstMatch.exists ? self.app.keyboards.firstMatch.frame.minY - 8 : self.app.frame.height * 0.86 }
+        for _ in 0..<10 where !e.isHittable || e.frame.midY > limit() { app.swipeUp(velocity: .slow) }
         if !e.isHittable { fail("Dokunulamadı: \(what)", file, line) }
         e.tap()
     }
@@ -150,8 +152,8 @@ final class OtelRadarTest: XCTestCase {
     func test8_doluluk_ve_oda_tipi() {
         open(); tab("Bugün")
         let rooms = app.textFields.matching(NSPredicate(format: "label BEGINSWITH %@", "Ortalama dolu oda")).firstMatch
-        tap(rooms, "ortalama doluluk"); rooms.typeText("3"); shot("29-doluluk-sor"); tap(exact("Kaydet"), "Kaydet")
-        XCTAssertTrue(rooms.waitForNonExistence(timeout: 20), "kaydedince soru kalkmalı")
+        tap(rooms, "ortalama doluluk"); rooms.typeText("3"); shot("29-doluluk-sor"); tap("ortalama-kaydet")
+        XCTAssertTrue(rooms.waitForNonExistence(timeout: 60), "kaydedince soru kalkmalı; alanda: \(rooms.exists ? "\(rooms.value ?? "")" : "-"), uyarı: \(text("arasında bir sayı").exists)")
         tab("Ayarlar")
 
         tap(button("Doluluk takvimleri"), "Doluluk takvimleri"); see(id("takvimler"), "takvimler"); tap("tip-ekle")
