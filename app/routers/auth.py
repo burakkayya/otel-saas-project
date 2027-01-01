@@ -38,6 +38,20 @@ def home_for(user: User) -> str:
     return "/admin" if user.role == "admin" else "/panel"
 
 
+def sign_in_error(db: Session, request: Request, email: str, password: str) -> tuple[User | None, int, str]:
+    """Site ve uygulama girişinin ortak denetimi: (kullanıcı, 200, "") ya da (None, durum kodu, hata metni)."""
+    email = email.lower().strip()
+    key = f"{request.client.host if request.client else '-'}:{email}"
+    if login_limiter.is_blocked(key):
+        return None, 429, "Çok fazla başarısız deneme. Lütfen 5 dakika sonra tekrar deneyin."
+    user = db.execute(select(User).where(User.email == email)).scalar_one_or_none()
+    if not user or not user.is_active or not verify_password(password, user.password_hash):
+        login_limiter.register_failure(key)
+        return None, 401, "E-posta veya parola hatalı."
+    login_limiter.reset(key)
+    return user, 200, ""
+
+
 @router.get("/giris")
 def login_page(request: Request, next: str | None = None, user: User | None = Depends(current_user)):
     if user:
@@ -48,17 +62,9 @@ def login_page(request: Request, next: str | None = None, user: User | None = De
 @router.post("/giris", dependencies=[Depends(csrf_protect)])
 def login(request: Request, email: str = Form(...), password: str = Form(...), next: str = Form(""),
           db: Session = Depends(get_db)):
-    email = email.lower().strip()
-    key = f"{request.client.host if request.client else '-'}:{email}"
-    if login_limiter.is_blocked(key):
-        return render(request, "public/login.html", status_code=429, next=next, email=email,
-                      error="Çok fazla başarısız deneme. Lütfen 5 dakika sonra tekrar deneyin.")
-    user = db.execute(select(User).where(User.email == email)).scalar_one_or_none()
-    if not user or not user.is_active or not verify_password(password, user.password_hash):
-        login_limiter.register_failure(key)
-        return render(request, "public/login.html", status_code=401, next=next, email=email,
-                      error="E-posta veya parola hatalı.")
-    login_limiter.reset(key)
+    user, status, error = sign_in_error(db, request, email, password)
+    if user is None:
+        return render(request, "public/login.html", status_code=status, next=next, email=email.lower().strip(), error=error)
     request.session.clear()
     sign_in(request, user)
     user.last_login_at = utcnow()
@@ -176,12 +182,16 @@ def complete(request: Request, background: BackgroundTasks, hotel_choice: str = 
 
 @router.get("/sifremi-unuttum")
 def forgot_page(request: Request):
-    return render(request, "public/forgot.html", sent=False, mail_on=mail.configured())
+    return render(request, "public/forgot.html", sent=None)
 
 
 @router.post("/sifremi-unuttum", dependencies=[Depends(csrf_protect)])
 def forgot(request: Request, background: BackgroundTasks, email: str = Form(...), db: Session = Depends(get_db)):
-    # Hesap varlığı sızdırılmaz: her durumda aynı yanıt; gönderim arka planda (süre farkı oluşmasın)
+    return render(request, "public/forgot.html", sent=request_reset(db, request, background, email))
+
+
+def request_reset(db: Session, request: Request, background: BackgroundTasks, email: str) -> str:
+    """Sıfırlama talebi. Hesap varlığı sızdırılmaz: her durumda aynı yanıt; gönderim arka planda (süre farkı oluşmasın)."""
     user = db.execute(select(User).where(User.email == email.lower().strip())).scalar_one_or_none()
     if user and not reset_limiter.is_blocked(user.email):
         reset_limiter.register_failure(user.email)
@@ -191,7 +201,9 @@ def forgot(request: Request, background: BackgroundTasks, email: str = Form(...)
         background.add_task(mail.send, user.email, f"{settings.app_name}: parola sıfırlama",
                             f"Parolanızı yenilemek için bağlantı (1 saat geçerli):\n{link}\n\n"
                             "Bu isteği siz yapmadıysanız bu iletiyi yok sayın.")
-    return render(request, "public/forgot.html", sent=True, mail_on=mail.configured())
+    if mail.configured():
+        return "Bu e-posta ile kayıtlı bir hesap varsa sıfırlama bağlantısı gönderildi. Bağlantı 1 saat geçerlidir."
+    return "Sıfırlama talebiniz alındı. Bu e-posta ile kayıtlı bir hesap varsa destek ekibimiz sıfırlama bağlantısını size iletir."
 
 
 def _reset_user(db: Session, token: str) -> User | None:

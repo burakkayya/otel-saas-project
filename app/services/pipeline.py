@@ -79,7 +79,8 @@ def upsert_hotel(db: Session, info: HotelInfo, providers: ProviderBundle | None 
     h.district = info.district or h.district
     h.address = info.address or h.address
     h.hotel_type = h.hotel_type or info.hotel_type  # elle seçilen tip korunur; kaynak vermiyorsa addan tespit edilir (hotel_type)
-    h.star_rating = info.star_rating or h.star_rating
+    if not get_setting(db, f"star:{h.id}"):  # otelcinin seçtiği yıldız korunur
+        h.star_rating = info.star_rating or h.star_rating
     h.room_count = (h.room_count if h.is_subscriber else None) or info.room_count or h.room_count  # abonenin sayısı kaydından ve takvimlerinden gelir
     if info.lat is not None:
         h.lat, h.lng = info.lat, info.lng
@@ -235,6 +236,7 @@ def job_daily(db: Session, today: date | None = None, tracker: UsageTracker | No
         for info in providers.rates.list_city(prov, near) if near else providers.rates.list_hotels(prov):
             infos[info.source_id] = info
             upsert_hotel(db, info, providers)
+        db.commit()  # otel satırları ağ istekleri boyunca kilitli kalmasın: otelci bu sırada ayar değiştirebilir
     observed = datetime.combine(today, time(6, 0), tzinfo=timezone.utc)
     store_listing_prices(db, infos, observed, providers.rates.name)
     guest_scores.store(db, infos, today)
@@ -247,12 +249,15 @@ def job_daily(db: Session, today: date | None = None, tracker: UsageTracker | No
     if own:
         ingest_rates(db, providers, own, stays, observed, infos, record_events=False)
     for h in fresh:
+        db.flush()
+        db.refresh(h)  # otelci bu sırada yıldızını ya da tipini düzeltmiş olabilir
         near = [(i.lat, i.lng) for i in infos.values() if i.district == h.district and i.lat is not None]
         if h.lat is None and near:  # adresten konum bulunamadı: ilçedeki otellerin ortası alınır ki rakip seçilebilsin
             h.lat, h.lng = (statistics.median(p[k] for p in near) for k in (0, 1))
             db.add(Notification(hotel_id=h.id, title="Konumunuz yaklaşık", level="warning", link="/panel/rakipler",
                                 body="Adresinizin yerini bulamadık; ilçenizin ortasını kullanıyoruz. Rakiplerinizi kontrol edin."))
         build_compset(db, h, today=today)
+        db.commit()  # rakip satırları uzun tarama boyunca kilitli kalmasın
     hotels = [h for h in scan_scope_hotels(db, only) if h.source_id]  # elle kaydolan otelin kaynakta karşılığı yoktur
     # Aynı gün ikinci kez çalıştırılırsa önceki gözlemlerin yerine yazar (idempotent)
     rt_ids = select(RoomType.id).where(RoomType.hotel_id.in_([h.id for h in hotels]))
@@ -284,9 +289,12 @@ def refresh_offers(db: Session, providers: ProviderBundle, today: date, subs: li
     n = offers.refresh(db, providers.offers, subs + [h for i, h in rivals.items() if i in ids], today)
     for h in subs:
         offers.sync_rooms(db, h, today)
+        db.flush()
+        db.refresh(h)
         mine = compset_ids(db, h.id)
         if n and offers.match(db, h, [rivals[c] for c in mine if c in rivals]).apart:
             build_compset(db, h, today=today)  # yeni okuma rakibin farklı kapsam sattığını gösterdi: yerine benzeri aranır
+            db.commit()
     return n
 
 

@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="tr"{% if in_app %} class="in-app"{% endif %}>
+<html lang="tr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1{{ ', viewport-fit=cover' if in_app }}">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token }}">
   <title>{% block title %}Otel fiyat önerileri{% endblock %} | {{ settings.app_name }}</title>
   <meta name="description" content="Otelinizin sistemlerine bağlanmadan, halka açık fiyat ve talep verisiyle günlük oda fiyatı önerisi.">
@@ -13,7 +13,7 @@
   <link rel="preload" href="/static/fonts/instrument-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/static/fonts/instrument-sans-latin-ext-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/static/fonts/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/static/css/app.css?v=31">
+  <link rel="stylesheet" href="/static/css/app.css?v=32">
   <link rel="icon" href="/static/img/favicon.svg?v=5" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png?v=4">
   {% block head %}{% endblock %}
@@ -22,7 +22,6 @@
 <a class="skip-link" href="#icerik">İçeriğe geç</a>
 {% block body %}{% endblock %}
 <script src="/static/js/app.js?v=11"></script>
-{% if in_app %}<script src="/static/js/native.js?v=3"></script>{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>

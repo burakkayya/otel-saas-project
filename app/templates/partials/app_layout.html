@@ -44,7 +44,7 @@
         <details class="menu user-menu"><summary aria-label="{{ who }}, hesap menüsü">{{ ui.avatar(who, 'sm') }}<span>{{ who }}</span></summary>
           <div class="menu-list">
             <div class="menu-who"><b>{{ user.full_name }}</b><span>{% if hotel and not admin %}{{ hotel.district ~ ', ' if hotel.district }}{{ hotel.province }}{% else %}Yönetici{% endif %}</span></div>
-            {% if not admin %}<a href="/panel/hesap">{{ ui.icon('user') }}Hesabım</a><a href="/panel/abonelik">{{ ui.icon('card') }}Abonelik</a>{% if in_app %}<a href="/panel/hesap#hatirlatma">{{ ui.icon('bell') }}Günlük hatırlatma</a>{% endif %}{% endif %}
+            {% if not admin %}<a href="/panel/hesap">{{ ui.icon('user') }}Hesabım</a><a href="/panel/abonelik">{{ ui.icon('card') }}Abonelik</a>{% endif %}
             <button type="button" data-theme-toggle>{{ ui.icon('moon') }}Açık/koyu tema</button>
             <form method="post" action="/cikis">{{ ui.csrf() }}<button type="submit">{{ ui.icon('logout') }}Çıkış yap</button></form>
           </div></details>

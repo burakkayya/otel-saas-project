@@ -4,7 +4,11 @@ from __future__ import annotations
 import logging
 import smtplib
 import ssl
+import threading
 from email.message import EmailMessage
+
+from sqlalchemy import event
+from sqlalchemy.orm import Session
 
 from app.config import settings
 
@@ -34,6 +38,25 @@ def send(to: str, subject: str, body: str) -> bool:
                 server.login(settings.smtp_user, settings.smtp_password)
             server.send_message(msg)
         return True
-    except (OSError, smtplib.SMTPException):
-        log.exception("E-posta gönderilemedi")
+    except (OSError, smtplib.SMTPException) as exc:
+        # Hata metninde alıcının adresi olabilir: yalnız türü ve kodu yazılır
+        codes = [c for c, _ in getattr(exc, "recipients", {}).values()] or [getattr(exc, "smtp_code", "")]
+        log.error("E-posta gönderilemedi: %s %s", type(exc).__name__, *codes[:1])
         return False
+
+
+def after_commit(db: Session, messages: list[tuple[str, str, str]]) -> None:
+    """Kayıt kesinleşince arka planda gönderir: istek SMTP'yi beklemez, geri alınan işlem için e-posta çıkmaz."""
+    db.info.setdefault("mail", []).extend(messages)
+
+
+@event.listens_for(Session, "after_commit")
+def _send_waiting(db: Session) -> None:
+    waiting = db.info.pop("mail", None)
+    if waiting:
+        threading.Thread(target=lambda: [send(*m) for m in waiting]).start()  # süreç kapanırken gönderimin bitmesi beklenir
+
+
+@event.listens_for(Session, "after_rollback")
+def _forget_waiting(db: Session) -> None:
+    db.info.pop("mail", None)

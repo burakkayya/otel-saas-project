@@ -1,7 +1,12 @@
 node_modules/
-www/
+.expo/
+/android/
+/ios/
+dist/
+expo-env.d.ts
 test/cikti/
-build/
-build-cihaz/
-test/ios/*.xcodeproj
-test/ios/Info.plist
+*.keystore
+*.jks
+*.p8
+*.p12
+*.mobileprovision

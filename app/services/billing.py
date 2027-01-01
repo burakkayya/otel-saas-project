@@ -111,8 +111,8 @@ def notify(db: Session, hotel: Hotel, title: str, body: str, level: str = "info"
     db.add(Notification(hotel_id=hotel.id, title=title, body=body, level=level, link="/panel/abonelik"))
     db.flush()
     if mail.configured():
-        for email in db.execute(select(User.email).where(User.hotel_id == hotel.id, User.is_active.is_(True))).scalars():
-            mail.send(email, f"{settings.app_name}: {title}", f"{body}\n\n{settings.public_url}/panel/abonelik")
+        emails = db.execute(select(User.email).where(User.hotel_id == hotel.id, User.is_active.is_(True))).scalars()
+        mail.after_commit(db, [(email, f"{settings.app_name}: {title}", f"{body}\n\n{settings.public_url}/panel/abonelik") for email in emails])
     return True
 
 

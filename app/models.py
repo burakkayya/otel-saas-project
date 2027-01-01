@@ -166,7 +166,7 @@ class AppliedObservation(Base):
     stay_date: Mapped[date] = mapped_column(Date, nullable=False)
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     observed_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
-    suggestion_id: Mapped[int | None] = mapped_column(ForeignKey("price_suggestions.id", ondelete="SET NULL"))
+    suggestion_id: Mapped[int | None] = mapped_column(ForeignKey("price_suggestions.id", ondelete="SET NULL"), index=True)
     within_tolerance: Mapped[bool | None] = mapped_column(Boolean)
 
 
@@ -185,7 +185,7 @@ class StayOutcome(Base):
     hotel_id: Mapped[int] = mapped_column(ForeignKey("hotels.id", ondelete="CASCADE"), nullable=False, index=True)
     room_type_id: Mapped[int] = mapped_column(ForeignKey("room_types.id", ondelete="CASCADE"), nullable=False)
     stay_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
-    suggestion_id: Mapped[int | None] = mapped_column(ForeignKey("price_suggestions.id", ondelete="SET NULL"))
+    suggestion_id: Mapped[int | None] = mapped_column(ForeignKey("price_suggestions.id", ondelete="SET NULL"), index=True)
     status: Mapped[str] = mapped_column(Text, nullable=False, default="unobserved")
     first_suggested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -485,8 +485,20 @@ class ComplianceItem(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
+class AppSession(Base):
+    """Telefon uygulamasında açık oturum. Anahtarın kendisi yalnız telefondadır; burada özeti durur."""
+
+    __tablename__ = "app_sessions"
+
+    id: Mapped[int] = mapped_column(BigId, primary_key=True, autoincrement=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    stamp: Mapped[str] = mapped_column(Text, nullable=False)  # parola değişince oturum düşer
+    used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)
+
+
 class EndedSession(Base):
-    """Çıkış yapılan oturumlar. Telefon silinen çerezi diske geç yazarsa eski çerez yeniden gelebilir."""
+    """Çıkış yapılan site oturumları: çerezin eski bir kopyası yeniden gelirse kabul edilmez."""
 
     __tablename__ = "ended_sessions"
 

@@ -45,7 +45,7 @@ class Settings:
     data_provider: str = field(default_factory=lambda: os.getenv("DATA_PROVIDER", "demo"))
     password_iterations: int = field(default_factory=lambda: int(os.getenv("PASSWORD_ITERATIONS", "200000")))
     session_max_age: int = 60 * 60 * 12
-    app_session_max_age: int = 60 * 60 * 24 * 30  # telefon uygulaması: 30 gün açılmazsa yeniden giriş istenir
+    app_session_max_age: int = 60 * 60 * 24 * 30  # telefon uygulaması 30 gün açılmazsa yeniden giriş ister
     scheduler_enabled: bool = field(default_factory=lambda: _bool("SCHEDULER_ENABLED", False))
     secure_cookies: bool = field(default_factory=lambda: _bool("SECURE_COOKIES", False))
 
@@ -82,6 +82,7 @@ class Settings:
     smtp_user: str = field(default_factory=lambda: os.getenv("SMTP_USER", ""))
     smtp_password: str = field(default_factory=lambda: os.getenv("SMTP_PASSWORD", ""))
     smtp_from: str = field(default_factory=lambda: os.getenv("SMTP_FROM", ""))
+    support_email: str = field(default_factory=lambda: os.getenv("SUPPORT_EMAIL", ""))  # otellerin yazacağı adres: uygulamada ve yasal metinlerde görünür
     # E-postalardaki bağlantıların kökü (istek başlığına güvenilmez)
     public_url: str = field(default_factory=lambda: os.getenv("PUBLIC_URL", "http://localhost:8000"))
 
@@ -104,6 +105,7 @@ class Settings:
             "Google Places": bool(self.google_maps_key),
             "LLM (oda eşleme)": bool(self.llm_api_key),
             "E-posta (SMTP)": bool(self.smtp_host and self.smtp_from),
+            "Destek e-postası (SUPPORT_EMAIL)": bool(self.support_email),
         }
 
 

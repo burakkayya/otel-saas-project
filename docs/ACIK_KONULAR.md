@@ -93,10 +93,10 @@ denetimi kapatıldı.
 
 ## 4c. Telefon uygulaması (ayrıntı: `mobile/README.md`)
 
-- **Mağazaya çıkış:** https ile yayında bir alan adı, Google Play ve Apple Developer hesapları, imza anahtarları ve inceleme için deneme hesabı gerekiyor. Uygulama kimliği `com.otelradar.app`; ilk yüklemeden sonra değiştirilemez.
+- **Mağazaya çıkış:** https ile yayında bir alan adı, Google Play ve Apple Developer hesapları, imza anahtarları ve inceleme için deneme hesabı gerekiyor. Uygulama kimliği `com.otelradar.app`; ilk yüklemeden sonra değiştirilemez. Yeni kişisel Google hesabında önce 12 kişiyle 14 gün kapalı deneme şart.
+- **Yasal metinler:** hukukçu onayından sonra `app/services/legal.py` içinde `DRAFT = False` yapılmalı; taslak uyarısıyla mağazaya gönderilmez.
+- **Onay:** uygulama kurallara göre yazıldı ama kararı mağaza verir; önceden kesin söz verilemez.
 - **Anlık bildirim:** şimdilik telefonun kendi günlük hatırlatması var. Sunucudan bildirim için Firebase ve Apple anahtarları gerekir.
-- **Apple incelemesi:** siteyi gösteren uygulamalar "yetersiz işlev" gerekçesiyle reddedilebilir (madde 4.2). Hatırlatma, paylaşım ve çevrimdışı ekranı bunun için var; anlık bildirim eklemek kabul olasılığını artırır.
-- **Sürüm:** Capacitor 9, Node 24 ve Xcode 27 istiyor; Apple yeni Xcode'u zorunlu tuttuğunda geçilecek.
 
 ## 5. Doküman yol haritasına göre durum
 

@@ -87,7 +87,7 @@ def tr_key(text: str) -> list[int]:
 
 
 AUDIT_LABELS = {
-    "login": "Giriş", "register": "Kayıt", "password_changed": "Parola değiştirildi",
+    "login": "Giriş", "account_deleted": "Hesap silindi", "register": "Kayıt", "password_changed": "Parola değiştirildi",
     "password_reset_requested": "Parola sıfırlama talebi", "password_reset_by_admin": "Parola yönetici tarafından sıfırlandı",
     "impersonate_hotel": "Yönetici otel paneline baktı", "hotel_updated": "Otel güncellendi", "settings_updated": "Fiyat kuralları güncellendi",
     "competitor_added": "Rakip eklendi", "competitor_removed": "Rakip çıkarıldı", "competitor_confirmed": "Rakip onaylandı",
@@ -308,8 +308,6 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> User | None
     if (sid := request.session.get("sid")) and db.get(EndedSession, sid):
         request.session.clear()
         return None
-    if in_app(request.headers) and request.session.get("day") != str(date.today()):
-        request.session["day"] = str(date.today())  # çerez yenilenir: 30 gün son açılıştan sayılır
     return user
 
 
@@ -322,18 +320,13 @@ def sign_in(request: Request, user: User) -> None:
 def sign_out(request: Request, db: Session) -> None:
     """Çerezi siler, oturumu sunucuda da kapatır: çerezin eski bir kopyası artık işe yaramaz."""
     if sid := request.session.get("sid"):
-        db.execute(delete(EndedSession).where(EndedSession.ended_at < utcnow() - timedelta(seconds=settings.app_session_max_age)))
+        db.execute(delete(EndedSession).where(EndedSession.ended_at < utcnow() - timedelta(seconds=settings.session_max_age)))
         db.add(EndedSession(sid=sid))
         try:
             db.commit()
         except IntegrityError:  # çıkışa iki kez dokunuldu; oturum zaten kapalı
             db.rollback()
     request.session.clear()
-
-
-def in_app(headers) -> bool:
-    """İstek OtelRadar'ın telefon uygulamasından mı geliyor (mobile/capacitor.config.js bu adı ekler)."""
-    return "OtelRadarApp/" in headers.get("user-agent", "")
 
 
 def require_user(request: Request, user: User | None = Depends(current_user)) -> User:
@@ -399,7 +392,6 @@ def render(request: Request, template: str, status_code: int = 200, **ctx) -> HT
         "flashes": session.pop("flash", []),
         "path": request.url.path,
         "is_demo": settings.is_demo,
-        "in_app": in_app(request.headers),
     }
     if template.startswith("public/") and "scene" not in ctx:  # giriş ve kayıt ekranlarının yanındaki örnek harita
         base["scene"] = samples.scene(samples.DEFAULT, date.today())

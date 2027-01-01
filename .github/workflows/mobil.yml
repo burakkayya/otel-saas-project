@@ -12,12 +12,16 @@ concurrency:
   group: mobil-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    working-directory: mobile
+
 jobs:
   ios:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 75
     env:
-      OTELRADAR_URL: http://localhost:8020
+      OTELRADAR_SUNUCU: http://localhost:8020
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -25,35 +29,33 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip }
       - name: Demo sunucu
+        working-directory: .
         run: |
           pip install -q -r requirements.txt
           nohup python mobile/test/sunucu.py > sunucu.log 2>&1 &
-      - name: Uygulamayı derle
-        working-directory: mobile
+      - name: Projeyi üret
         run: |
           npm ci --no-audit --no-fund
-          npm run sync -- ios
-          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
-      - name: Gerçek cihaz için de derlenir
-        working-directory: mobile
+          npx expo prebuild --platform ios --no-install
+          (cd ios && pod install)
+      - name: Benzetici için derle
         run: |
-          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos \
-            -destination 'generic/platform=iOS' -derivedDataPath build-cihaz CODE_SIGNING_ALLOWED=NO -quiet build
+          xcodebuild -workspace ios/OtelRadar.xcworkspace -scheme OtelRadar -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO -quiet build  # imzasız uygulama anahtarlığa yazamaz
       - name: Benzeticide baştan sona dene
-        working-directory: mobile
         run: |
           brew install -q xcodegen
           (cd test/ios && xcodegen -q)
           xcrun simctl boot "iPhone 17" || true
           xcrun simctl bootstatus "iPhone 17" -b
-          xcrun simctl install "iPhone 17" build/Build/Products/Debug-iphonesimulator/App.app
+          xcrun simctl install "iPhone 17" build/Build/Products/Release-iphonesimulator/OtelRadar.app
           for i in $(seq 60); do grep -q HAZIR ../sunucu.log && break; sleep 3; done; tail -3 ../sunucu.log
+          export TEST_RUNNER_EPOSTA=$(sed -nE 's/^HOTEL_EMAIL, HOTEL_PASSWORD = "([^"]+)".*/\1/p' ../tests/conftest.py)
+          export TEST_RUNNER_PAROLA=$(sed -nE 's/^HOTEL_EMAIL, HOTEL_PASSWORD = "[^"]+", "([^"]+)".*/\1/p' ../tests/conftest.py)
           xcodebuild test -project test/ios/OtelRadarTest.xcodeproj -scheme OtelRadarTest \
-            -destination 'platform=iOS Simulator,name=iPhone 17' -resultBundlePath sonuc.xcresult | tee test.log | grep -E "error:|failed|passed|Görünmedi|Bulunamadı" ; test ${PIPESTATUS[0]} -eq 0
+            -destination 'platform=iOS Simulator,name=iPhone 17' -resultBundlePath sonuc.xcresult | tee test.log | grep -E "error:|failed|passed|Görünmedi|Dokunulamadı" ; test ${PIPESTATUS[0]} -eq 0
       - name: Ekran görüntüleri
         if: always()
-        working-directory: mobile
         run: xcrun xcresulttool export attachments --path sonuc.xcresult --output-path goruntu || true
       - uses: actions/upload-artifact@v4
         if: always()
@@ -64,22 +66,55 @@ jobs:
             mobile/test.log
             sunucu.log
 
+  ios-cihaz:
+    # Mağazaya gidecek derleme türü: gerçek iPhone için, imzasız
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      OTELRADAR_SUNUCU: https://ornek.test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm, cache-dependency-path: mobile/package-lock.json }
+      - run: |
+          npm ci --no-audit --no-fund
+          npx expo prebuild --platform ios --no-install
+          (cd ios && pod install)
+          xcodebuild -workspace ios/OtelRadar.xcworkspace -scheme OtelRadar -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
+      - name: Mağaza denetimi
+        run: |
+          APP=build/Build/Products/Release-iphoneos/OtelRadar.app
+          test -f $APP/PrivacyInfo.xcprivacy
+          plutil -p $APP/Info.plist > bilgi.txt
+          if grep -E "(NSAllowsArbitraryLoads|NSAllowsLocalNetworking)\" => (1|true)" bilgi.txt; then echo "::error::http izni kalmış"; exit 1; fi
+          if grep -E "react-native-webview|ExpoDomWebView" ios/Podfile.lock; then echo "::error::Uygulamada site görünümü var"; exit 1; fi
+          grep -E "MinimumOSVersion|CFBundleShortVersionString|UsageDescription|ITSAppUses" bilgi.txt || true
+
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
     env:
-      OTELRADAR_URL: http://10.0.2.2:8020
+      OTELRADAR_SUNUCU: https://ornek.test
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm, cache-dependency-path: mobile/package-lock.json }
       - uses: actions/setup-java@v5
-        with: { distribution: temurin, java-version: 21, cache: gradle }
-      - name: Derle
-        working-directory: mobile
+        with: { distribution: temurin, java-version: 17, cache: gradle, cache-dependency-path: mobile/package-lock.json }
+      - name: Denetle ve derle
         run: |
           npm ci --no-audit --no-fund
-          npm run sync -- android
-          cd android && ./gradlew assembleDebug bundleRelease lintDebug --console=plain
+          npm run typecheck
+          npm test
+          npx expo prebuild --platform android --no-install
+          cd android && ./gradlew bundleRelease --console=plain -q
+      - name: Mağaza denetimi
+        run: |
+          M=$(find android/app/build/intermediates/merged_manifests/release -name AndroidManifest.xml | head -1)
+          grep -E "uses-permission|targetSdkVersion|usesCleartextTraffic" "$M"
+          # Birden çok özelliği olan izin birkaç satıra yazılır: önce satırlar birleştirilir
+          if tr '\n' ' ' < "$M" | grep -oE '<uses-permission[^>]*>' | grep -E 'SCHEDULE_EXACT_ALARM|SYSTEM_ALERT_WINDOW|EXTERNAL_STORAGE|c2dm.permission.RECEIVE'; then echo "::error::Gereksiz izin var"; exit 1; fi
+          if grep 'usesCleartextTraffic="true"' "$M"; then echo "::error::http izni kalmış"; exit 1; fi
       - uses: actions/upload-artifact@v4
-        with: { name: android-apk, path: mobile/android/app/build/outputs/apk/debug/app-debug.apk }
+        with: { name: android-paket, path: mobile/android/app/build/outputs/bundle/release/app-release.aab }

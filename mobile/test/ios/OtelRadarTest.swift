@@ -1,152 +1,159 @@
 import XCTest
 
 /// Uygulamayı benzeticide baştan sona dener. Demo sunucu 8020'de, denetim ucu 8021'de olmalı (../sunucu.py).
+/// Giriş bilgisi TEST_RUNNER_EPOSTA ve TEST_RUNNER_PAROLA ile verilir (tests/conftest.py'deki demo hesap).
 final class OtelRadarTest: XCTestCase {
     let app = XCUIApplication(bundleIdentifier: "com.otelradar.app")
     let phone = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-    var web: XCUIElement { app.webViews.firstMatch }
+    let email = ProcessInfo.processInfo.environment["EPOSTA"] ?? ""
+    let password = ProcessInfo.processInfo.environment["PAROLA"] ?? ""
 
     override func setUp() { continueAfterFailure = false }
 
+    // MARK: yardımcılar
     func shot(_ name: String) {
-        sleep(2)
+        sleep(1)
         let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         a.name = "ios-" + name; a.lifetime = .keepAlways
         add(a)
     }
+    func fail(_ text: String, _ file: StaticString, _ line: UInt) { shot("HATA"); print(app.debugDescription); XCTFail(text, file: file, line: line) }
+    func id(_ name: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: name).firstMatch }
+    func text(_ part: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }
 
-    func see(_ text: String, _ timeout: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) {
-        let found = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch
-        if !found.waitForExistence(timeout: timeout) { shot("HATA"); print(app.debugDescription); XCTFail("Görünmedi: \(text)", file: file, line: line) }
+    func see(_ e: XCUIElement, _ what: String, _ timeout: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) {
+        if !e.waitForExistence(timeout: timeout) { fail("Görünmedi: \(what)", file, line) }
     }
+    func see(_ part: String, _ timeout: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) { see(text(part), part, timeout, file: file, line: line) }
 
-    func tap(_ e: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        if !e.waitForExistence(timeout: 20) { shot("HATA"); print(app.debugDescription); XCTFail("Bulunamadı: \(e)", file: file, line: line) }
+    /// Görünene dek kaydırıp dokunur; sekme çubuğunun altında kalana dokunmaz.
+    func tap(_ e: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        see(e, what, file: file, line: line)
+        for _ in 0..<10 where !e.isHittable || e.frame.midY > app.frame.height * 0.86 { app.swipeUp(velocity: .slow) }
+        if !e.isHittable { fail("Dokunulamadı: \(what)", file, line) }
         e.tap()
     }
-
-    func type(_ e: XCUIElement, _ text: String) {
-        tap(e)
-        if let old = e.value as? String, !old.isEmpty, e.elementType == .textField { e.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count)) }
-        e.typeText(text)
+    func tap(_ name: String, file: StaticString = #filePath, line: UInt = #line) { tap(id(name), name, file: file, line: line) }
+    func button(_ part: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }
+    /// Seçenek düğmeleri (radio) iPhone'da "button" türünde sayılmaz.
+    func exact(_ label: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch }
+    func tab(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let b = app.tabBars.buttons[name]
+        see(b, "sekme \(name)", file: file, line: line); b.tap()
     }
-
+    func type(_ name: String, _ value: String, file: StaticString = #filePath, line: UInt = #line) {
+        let e = id(name)
+        see(e, name, file: file, line: line); e.tap()
+        if let old = e.value as? String, !old.isEmpty { e.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: max(old.count, 30))) }
+        guard let first = value.first else { return }
+        // Benzeticinin klavyesi ilk harften sonra kısa süre takılır ve ardından gelen harfleri düşürür: ilki yazılır, beklenir, kalanı yazılır
+        e.typeText(String(first)); usleep(700_000)
+        if value.count > 1 { e.typeText(String(value.dropFirst())) }
+        let typed = e.value as? String ?? ""
+        if e.elementType == .secureTextField { XCTAssertEqual(typed.count, value.count, "\(name): yazılan harf sayısı", file: file, line: line) }
+        else { XCTAssertEqual(typed, value, "\(name): alandaki yazı", file: file, line: line) }
+    }
     func server(_ path: String) {
         let done = expectation(description: path)
         URLSession.shared.dataTask(with: URL(string: "http://localhost:8021/" + path)!) { _, _, _ in done.fulfill() }.resume()
         wait(for: [done], timeout: 90)
     }
-
+    /// Aşağı çekip yeniler: swipeDown kısa kalır, yenileme başlamaz.
+    func pull() {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+    }
     /// iOS parola kaydetmeyi sorabilir; test hesabı kaydedilmez.
     func dismissPasswordOffer() {
         for host in [phone, app] {
             for name in ["Not Now", "Şimdi Değil", "Şimdi değil"] where host.buttons[name].waitForExistence(timeout: 2) { host.buttons[name].tap(); return }
         }
     }
+    func signIn(_ word: String) {
+        type("eposta", email); type("parola", word)
+        app.typeText("\n") // klavyenin Git tuşu
+    }
+    func open(file: StaticString = #filePath, line: UInt = #line) {
+        server("basla"); app.launch()
+        if id("eposta").waitForExistence(timeout: 8) { signIn(password); dismissPasswordOffer() }
+        see(id("cephe"), "Bugün ekranı", 60, file: file, line: line)
+    }
 
-    func test1_giristen_cikisa() {
-        app.launch()
-        see("Giriş yapın", 60); sleep(3); shot("01-giris")
-        XCTAssertFalse(web.links["Ücretsiz deneyin"].exists)
+    // MARK: denemeler
+    func test1_giris_ve_sekmeler() {
+        server("basla"); app.launch()
+        see(id("eposta"), "giriş", 60); sleep(2); shot("01-giris")
+        XCTAssertEqual(app.webViews.count, 0, "uygulamada web görünümü olmamalı")
+        for word in ["Ücretsiz den", "Kayıt ol", "€", "₺"] { XCTAssertFalse(text(word).exists, "girişte satış metni: \(word)") }
 
-        let mail = web.textFields.firstMatch, pass = web.secureTextFields.firstMatch
-        type(mail, "otel@otelradar.local"); type(pass, "yanlis-parola"); tap(web.buttons["Giriş yap"])
-        see("E-posta veya parola hatalı"); shot("02-yanlis-parola")
+        signIn("yanlis-parola"); see("hatalı"); shot("02-yanlis-parola"); dismissPasswordOffer()
+        type("parola", password); app.typeText("\n"); dismissPasswordOffer()
+        see(id("cephe"), "Bugün ekranı", 60); shot("03-bugun")
 
-        dismissPasswordOffer()
-        type(web.secureTextFields.firstMatch, "Demo1234!"); tap(web.buttons["Giriş yap"])
-        dismissPasswordOffer()
-        XCTAssertTrue(web.links["Öneriler"].waitForExistence(timeout: 40)); shot("03-bugun")
+        let before = id("baslik").label + id("fiyat").label
+        id("pencere-2").tap(); sleep(1)
+        XCTAssertNotEqual(id("baslik").label + id("fiyat").label, before, "başka gece seçilince cevap değişmeli")
 
-        for (tab, text, name) in [("Öneriler", "Fiyat önerileri", "04-oneriler"), ("Pazar", "Rakip fiyatları", "05-pazar"),
-                                  ("Sonuçlar", "Etki", "06-sonuclar"), ("Ayarlar", "Fiyat kuralları", "07-ayarlar"), ("Bugün", "Bugün", "08-bugun")] {
-            tap(web.links[tab]); see(text); shot(name)
-            let nav = web.links["Ayarlar"].frame
-            XCTAssertLessThan(nav.maxY, app.frame.maxY - 15, "alt menü ana ekran çizgisinin üstünde olmalı")
-            XCTAssertGreaterThan(nav.maxY, app.frame.maxY - 110, "alt menü ekranın dibinde olmalı")
+        for (name, screen, file) in [("Öneriler", "oneriler", "04-oneriler"), ("Pazar", "pazar", "05-pazar"), ("Sonuçlar", "sonuclar", "06-sonuclar"), ("Ayarlar", "ayarlar", "07-ayarlar"), ("Bugün", "bugun", "08-bugun")] {
+            tab(name); see(id(screen), name); sleep(1); shot(file)
+            XCTAssertEqual(app.webViews.count, 0, "\(name): web görünümü olmamalı")
         }
     }
 
-    /// Her deneme oturumu açık uygulamadan başlar; biri kalırsa öbürleri yine çalışır.
-    func open() {
-        server("basla")
-        app.launch()
-        if !web.links["Öneriler"].waitForExistence(timeout: 40) { shot("HATA"); print(app.debugDescription); XCTFail("panel açılmadı") }
+    func test2_gerekce_ve_kenardan_geri() {
+        open(); tap("gerekce"); see(id("oneri"), "gerekçe"); sleep(1); shot("09-gerekce"); app.swipeUp(); shot("10-gerekce-alt")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.6)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.6)))
+        XCTAssertTrue(id("bugun").waitForExistence(timeout: 10) && id("oneri").waitForNonExistence(timeout: 10), "kenardan kaydırınca geri dönmeli")
+        tab("Öneriler"); exact("Takvim").tap(); sleep(1); shot("11-oneri-takvimi")
     }
 
-    func test2_kenardan_kaydirma() {
-        open(); tap(web.links["Sonuçlar"]); see("Geçmiş test"); tap(web.links["Ayarlar"]); see("Fiyat sınırlarınız"); sleep(1)
-        let before = web.links["Geçmiş test"]
-        for x in [0.0, 0.004, 0.015] where !before.exists {
-            app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.7))
-                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.7)), withVelocity: 600, thenHoldForDuration: 0.1)
-            print("kaydırma x=\(x):", before.waitForExistence(timeout: 6))
-        }
-        shot("09-geri-kaydirma")
-        XCTAssertTrue(before.exists, "kenardan kaydırınca önceki ekran gelmeli")
+    func test3_rakipler_ve_talep() {
+        open(); tab("Pazar"); tap("rakiplere-git"); see(id("harita"), "harita zemini"); see("OpenStreetMap katkıcıları"); shot("12-rakipler")
+        tap(button("rakibimiz değil"), "Çıkar"); see(app.alerts.firstMatch, "onay penceresi"); shot("13-onay"); app.alerts.buttons["Vazgeç"].tap()
+        app.navigationBars.buttons.firstMatch.tap(); tap(button("Talep takvimi"), "Talep takvimi"); see(id("talep"), "talep"); sleep(1); shot("14-talep")
     }
 
-    func test3_csv() {
-        open()
-        // CSV: telefonun paylaşım penceresi
-        tap(web.links["Sonuçlar"]); tap(web.links["Raporlar"]); see("Öneriye uyum")
-        tap(web.links.matching(NSPredicate(format: "label CONTAINS 'indir'")).firstMatch)
+    func test4_kurallar_ve_rapor() {
+        open(); tab("Ayarlar"); tap("fiyat-kurallari")
+        type("min_price_eur", "900"); type("max_price_eur", "100"); tap("kaydet")
+        see(id("min_price_eur-hata"), "alan hatası"); sleep(6) // alttaki sonuç yazısı kaybolur; ekran hatalı alana kendisi kaymış olmalı
+        XCTAssertTrue(id("min_price_eur").isHittable, "ekran hatalı alana kaymalı")
+        see("Minimum fiyat, maksimum fiyattan küçük olmalı", 5); shot("15-alan-hatasi")
+        type("min_price_eur", ""); type("max_price_eur", ""); tap("kaydet"); see("Ayarlar kaydedildi"); shot("16-kurallar")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        tab("Sonuçlar"); tap("raporlara-git"); see(id("raporlar"), "raporlar"); tap(button("dosyayı al"), "dosya")
         let sheet = app.otherElements["ActivityListView"]
-        if !sheet.waitForExistence(timeout: 60) { shot("HATA"); print(app.debugDescription); XCTFail("paylaşım penceresi açılmadı") }
-        shot("10-csv-paylas")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap() // pencerenin dışı
-        if !sheet.waitForNonExistence(timeout: 10) {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.59)).press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
-        }
+        see(sheet, "paylaşım penceresi", 60); shot("17-paylas")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 20), "paylaşım penceresi kapanmalı")
-        see("Öneriye uyum")
     }
 
-    func test4_hatirlatma() {
-        open()
-        // günlük hatırlatma ve izin penceresi
-        tap(web.links["Ayarlar"]); tap(web.links["Hesabım"]); see("Günlük hatırlatma")
-        let box = web.switches.firstMatch.exists ? web.switches.firstMatch : web.checkBoxes.firstMatch
-        tap(box)
+    func test5_hatirlatma() {
+        open(); tab("Ayarlar"); tap("hatirlatma"); tap("hatirlatma-ac")
         let allow = phone.alerts.buttons.matching(NSPredicate(format: "label IN {'Allow','İzin Ver'}")).firstMatch
-        XCTAssertTrue(allow.waitForExistence(timeout: 15)); allow.tap()
-        see("için kuruldu"); shot("11-hatirlatma")
-
-        // kapatıp açınca oturum ve hatırlatma sürer
-        sleep(2); app.terminate(); app.launch()
-        XCTAssertTrue(web.links["Öneriler"].waitForExistence(timeout: 40))
-        tap(web.links["Ayarlar"]); tap(web.links["Hesabım"]); see("Günlük hatırlatma")
-        let again = web.switches.firstMatch.exists ? web.switches.firstMatch : web.checkBoxes.firstMatch
-        XCTAssertEqual("\(again.value ?? "")", "1", "hatırlatma kurulu görünmeli")
+        see(allow, "bildirim izni", 15); allow.tap()
+        see("için hatırlatma kuruldu"); shot("18-hatirlatma")
+        tap(button("Saat: "), "saat"); see("Hatırlatma saati"); shot("19-saat"); app.buttons["Kapat"].tap()
+        sleep(1); app.terminate(); app.launch(); see(id("cephe"), "oturum sürmeli", 60)
+        tab("Ayarlar"); tap("hatirlatma"); see(id("hatirlatma-ac"), "anahtar")
+        XCTAssertEqual("\(id("hatirlatma-ac").value ?? "")", "1", "hatırlatma kurulu görünmeli")
     }
 
-    func test5_baglanti() {
-        open()
-        // bağlantı kopar, gelince kendiliğinden döner
-        server("dur"); tap(web.links["Pazar"])
-        see("Bağlantı kurulamadı"); shot("12-cevrimdisi")
-        server("basla")
-        XCTAssertTrue(web.links["Öneriler"].waitForExistence(timeout: 40)); shot("13-geri-geldi")
-
-        // sunucu 503 verirken de aynı ekran, düzelince kendiliğinden döner
-        server("bozuk"); tap(web.links["Pazar"])
-        see("Bağlantı kurulamadı")
-        server("basla")
-        XCTAssertTrue(web.links["Öneriler"].waitForExistence(timeout: 40))
-
-        // sayfa yüklenirken başka bağlantıya dokunulursa ikincisi açılır, çevrimdışı ekranı araya girmez
-        server("dondur"); tap(web.links["Pazar"]); sleep(1); tap(web.links["Ayarlar"]); sleep(1); server("coz")
-        see("Fiyat kuralları")
+    func test6_baglanti() {
+        open(); tab("Pazar"); see(id("pazar"), "pazar"); sleep(1)
+        server("dur"); pull(); see("Gösterilen veri"); shot("20-cevrimdisi")
+        tab("Sonuçlar"); tap(button("Geçmiş test"), "Geçmiş test"); see("Veri alınamadı"); shot("21-veri-yok")
+        server("basla"); button("Yeniden dene").tap(); see("gün önceden", 60); shot("22-geri-geldi"); app.navigationBars.buttons.firstMatch.tap() // üstteki ekranda sekme çubuğu yok
+        server("bozuk"); tab("Bugün"); see(id("bugun"), "bugün"); pull(); see("Gösterilen veri"); server("basla")
     }
 
-    func test6_yatay_ve_cikis() {
+    func test7_koyu_yatay_ve_cikis() {
         open()
-        // yatay
-        XCUIDevice.shared.orientation = .landscapeLeft; shot("14-yatay"); XCUIDevice.shared.orientation = .portrait; sleep(1)
-
-        // çıkış
-        tap(web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'hesap menüsü'")).firstMatch)
-        shot("15-menu"); tap(web.buttons["Çıkış yap"]); see("Giriş yapın")
-        app.terminate(); app.launch(); see("Giriş yapın", 40)
+        XCUIDevice.shared.appearance = .dark; sleep(1); shot("23-koyu-bugun"); tab("Öneriler"); shot("24-koyu-oneriler"); tab("Pazar"); shot("25-koyu-pazar"); XCUIDevice.shared.appearance = .light
+        tab("Bugün"); XCUIDevice.shared.orientation = .landscapeLeft; sleep(1); shot("26-yatay"); XCUIDevice.shared.orientation = .portrait; sleep(1)
+        tab("Ayarlar"); tap("hesabim"); see(id("hesap"), "hesap"); shot("27-hesap"); tap("hesabi-sil"); see("kalıcı olarak silinir"); shot("28-hesap-sil")
+        app.navigationBars.buttons.firstMatch.tap(); app.navigationBars.buttons.firstMatch.tap()
+        tap("cikis"); app.alerts.buttons["Çıkış yap"].tap(); see(id("eposta"), "giriş")
+        app.terminate(); app.launch(); see(id("eposta"), "yeniden açılınca giriş istenmeli", 60)
     }
 }

@@ -175,6 +175,7 @@ def test_new_subscriber_gets_rivals_and_prices_on_the_first_day(db, monkeypatch)
         def rates(self, day):
             return {"EUR": 1.0}
 
+    monkeypatch.setattr(db, "commit", db.flush)  # ortak test verisi kalıcı değişmesin
     monkeypatch.setattr(pipeline, "get_providers",
                         lambda tracker=None: ProviderBundle(Rates(), NeutralDemand(), NullPlaces(), Fx(), mode="live"))
     for h in db.execute(select(Hotel).where(Hotel.is_subscriber.is_(True))).scalars():
@@ -216,7 +217,7 @@ def test_room_types_all_categorized(db):
 
 
 def test_daily_pipeline_is_idempotent(db):
-    run_job(db, "daily_pipeline")
+    assert run_job(db, "daily_pipeline").status == "success"
     first = db.execute(select(func.count(RateSnapshot.id))).scalar()
-    run_job(db, "daily_pipeline")
+    assert run_job(db, "daily_pipeline").status == "success"
     assert db.execute(select(func.count(RateSnapshot.id))).scalar() == first

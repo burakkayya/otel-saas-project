@@ -3,7 +3,7 @@
 {% block content %}
 <h1>Parolanızı mı unuttunuz?</h1>
 {% if sent %}
-<div class="alert info" style="margin:16px 0">{{ ui.icon('info') }}<span>{% if mail_on %}Bu e-posta ile kayıtlı bir hesap varsa sıfırlama bağlantısı gönderildi. Bağlantı 1 saat geçerlidir.{% else %}Sıfırlama talebiniz alındı. Bu e-posta ile kayıtlı bir hesap varsa destek ekibimiz sıfırlama bağlantısını size iletir.{% endif %}</span></div>
+<div class="alert info" style="margin:16px 0">{{ ui.icon('info') }}<span>{{ sent }}</span></div>
 <a class="btn" href="/giris">Girişe dön</a>
 {% else %}
 <p class="sub">E-posta adresinizi girin, sıfırlama talebinizi iletelim.</p>
