@@ -9,12 +9,12 @@ const FRESH = 60_000; // bir dakikadan yeni veri ekrana dönüşte yeniden isten
 const LATE = 1_500; // yeni veri bu kadar gecikirse görünen kopyanın zamanı yazılır
 
 let version = 0;
-const watching = new Set<() => Promise<void>>();
+const mounted = new Set<() => Promise<void> | undefined>(); // kurulu ekranlar; yalnız görünen yeniden ister
 
 /** Bir işlem öneriyi, rakibi ya da ayarı değiştirdi: görünen ekran hemen, ötekiler bir sonraki bakışta yenilenir. */
 export async function markChanged(): Promise<void> {
   version += 1;
-  await Promise.all([...watching].map((load) => load()));
+  await Promise.all([...mounted].map((load) => load()));
 }
 
 export type Data<T> = {
@@ -75,20 +75,21 @@ export function useData<T>(path: string): Data<T> {
     check();
   }, [check, path]);
 
-  // Giriş sonrası ilk açılan ekrana "odaklandı" bildirimi gelmeyebiliyor: kısa süre sonra ekrandaysa veri yine istenir
-  // ve işlemlerden sonra yenilenecek ekranlara yazılır (yoksa kaydettikten sonra ekran eski kalır).
+  // Giriş sonrası ilk açılan ekrana "odaklandı" bildirimi gelmeyebiliyor: kısa süre sonra ekrandaysa veri yine istenir.
   // Görünmeyen sekmeler de kurulur; onlar açılana kadar beklenir
   const navigation = useNavigation();
   useEffect(() => {
-    const timer = setTimeout(() => { if (navigation.isFocused()) { open(); watching.add(reload); } }, 300);
-    const left = navigation.addListener("blur", () => { watching.delete(reload); });
-    return () => { clearTimeout(timer); left(); watching.delete(reload); };
-  }, [open, reload, navigation]);
-  useFocusEffect(useCallback(() => {
-    open();
-    watching.add(reload);
-    return () => { watching.delete(reload); };
-  }, [open, reload]));
+    const timer = setTimeout(() => { if (navigation.isFocused()) open(); }, 300);
+    return () => clearTimeout(timer);
+  }, [open, navigation]);
+  useFocusEffect(useCallback(() => { open(); }, [open]));
+
+  // İşlemden sonra yenileme odak bildirimine bağlı değildir: o an ekranda olup olmadığı sorulur
+  useEffect(() => {
+    const load = () => (navigation.isFocused() ? reload() : undefined);
+    mounted.add(load);
+    return () => { mounted.delete(load); };
+  }, [reload, navigation]);
 
   useEffect(() => {
     const sub = AppState.addEventListener("change", (s) => { if (s === "active") check(); });
